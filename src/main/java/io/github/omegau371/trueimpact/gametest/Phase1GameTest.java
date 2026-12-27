@@ -24,8 +24,8 @@ import org.joml.Vector3d;
  * → DeferredDamageQueue → onServerTickPost → BlockDamageAccumulator → destroyBlock.
  *
  * Template: sable:physicstest.gravity — Sable's built-in flat platform.
- * Floor layer is at template-relative y=1. Sublevel spawns at relative (0.5, N, 0.5),
- * falls straight down to x=0/z=0 → floor BlockPos is (0, 1, 0) in template-local coords.
+ * Floor layer is at template-relative y=1. Sublevel spawns at relative (2.5, N, 2.5),
+ * falls straight down to x=2/z=2 → floor BlockPos is (2, 1, 2) in template-local coords.
  */
 @GameTestHolder("true_impact")
 @PrefixGameTestTemplate(false)
@@ -36,7 +36,7 @@ public final class Phase1GameTest {
     private static final int    TIMEOUT     = 120;
 
     // Floor block directly below the sublevel spawn point (relative coords).
-    private static final BlockPos FLOOR_POS = new BlockPos(0, 1, 0);
+    private static final BlockPos FLOOR_POS = new BlockPos(2, 1, 2);
 
     // ── High-impact: glass world block should be destroyed ──────────────────
     //
@@ -46,7 +46,7 @@ public final class Phase1GameTest {
     // class: 15×5). One hit (75 J) exceeds 51.6 J → CRITICAL → destroyBlock.
     // Proves the full Path 1 pipeline: capture → queue → apply → destroyBlock.
 
-    @GameTest(templateNamespace = TEMPLATE_NS, template = TEMPLATE, timeoutTicks = TIMEOUT)
+    @GameTest(batch = "ti_world", templateNamespace = TEMPLATE_NS, template = TEMPLATE, timeoutTicks = TIMEOUT)
     public static void highImpact_worldGlassBreaks(GameTestHelper helper) {
         ImpactRuntimeConfig.ENABLE_BLOCK_BREAKING = true;
 
@@ -65,7 +65,7 @@ public final class Phase1GameTest {
                 SubLevelContainer.getContainer(helper.getLevel());
 
         // Stone sublevel 6 blocks above floor; -120 m/s → kImpact >> 45 J.
-        Vector3d spawnPos = SableTestHelper.absolutePosition(helper, new Vector3d(0.5, 6.5, 0.5));
+        Vector3d spawnPos = SableTestHelper.absolutePosition(helper, new Vector3d(2.5, 6.5, 2.5));
         ServerSubLevel sl = SableTestHelper.spawnSingleBlockSubLevel(
                 container, spawnPos, Blocks.STONE.defaultBlockState());
 
@@ -97,7 +97,7 @@ public final class Phase1GameTest {
     //
     // Nudge at -0.5 m/s: kImpact << 40 J global detection gate → no damage recorded.
 
-    @GameTest(templateNamespace = TEMPLATE_NS, template = TEMPLATE, timeoutTicks = TIMEOUT)
+    @GameTest(batch = "ti_world", templateNamespace = TEMPLATE_NS, template = TEMPLATE, timeoutTicks = TIMEOUT)
     public static void lowImpact_worldGlassSurvives(GameTestHelper helper) {
         helper.setBlock(FLOOR_POS, Blocks.GLASS.defaultBlockState());
 
@@ -105,7 +105,7 @@ public final class Phase1GameTest {
                 SubLevelContainer.getContainer(helper.getLevel());
 
         // Spawn closer to floor so it settles before the gentle nudge.
-        Vector3d spawnPos = SableTestHelper.absolutePosition(helper, new Vector3d(0.5, 3.5, 0.5));
+        Vector3d spawnPos = SableTestHelper.absolutePosition(helper, new Vector3d(2.5, 3.5, 2.5));
         ServerSubLevel sl = SableTestHelper.spawnSingleBlockSubLevel(
                 container, spawnPos, Blocks.STONE.defaultBlockState());
 

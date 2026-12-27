@@ -5,72 +5,84 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-/**
- * Per-substep registry of world block contacts from BlockSubLevelCollisionCallback.onCollision.
- *
- * DiagnosticCallbackWrapperMixin writes into this registry for EVERY block that is hit
- * by a physics body (not just FRAGILE blocks). SableImpactCapture reads it after
- * clearCollisions() to distribute the total impact energy across all contacted blocks.
- *
- * Lifecycle (per substep):
- *   SableEventBridge.onPreStep (substep 0) -> clear()
- *   Rapier3D.step() callbacks              -> record(...)
- *   SableImpactCapture.process()           -> snapshotAndClear()
- *
- * Threading: all calls happen on the physics/server thread. No synchronization needed.
- * No Minecraft imports -- safe to unit-test without the game runtime.
- */
 public final class TrueImpactBlockCallbackRegistry {
+   /**
+    * Half the side of one sublevel plot. Sable gives every sublevel a private 2048x2048 plot on a fixed
+    * grid, and a sublevel block's world position is plot.getCenterBlock() plus a local offset that stays
+    * inside +/-1024. Measured on a GameTest run: every plot-side callback landed at centre+8 on both axes
+    * (20481032 mod 2048 = 1032 = 1024 + 8), so no block sits further than 1016 from its centre.
+    */
+   private static final int PLOT_HALF_SIZE = 1024;
 
-    private TrueImpactBlockCallbackRegistry() {}
+   private static final Map<Long, TrueImpactBlockCallbackRegistry.BlockContact> contactsByPos = new LinkedHashMap<>();
 
-    public record BlockContact(int posX, int posY, int posZ, String blockId, double speed) {}
+   /** Plot centres (x, z) of every live sublevel this tick, refreshed by SableEventBridge.onPreStep. */
+   private static final List<int[]> plotCenters = new ArrayList<>();
 
-    // Keyed by (posX, posY, posZ) to deduplicate multiple Rapier contacts on the same block.
-    // When a block appears multiple times (e.g. two contact points on the same face),
-    // we keep the entry with the highest speed.
-    private static final Map<Long, BlockContact> contactsByPos = new LinkedHashMap<>();
+   private TrueImpactBlockCallbackRegistry() {
+   }
 
-    /**
-     * Records a block contact from sable$onCollision.
-     * Embedded-level coords (~4e7 offset) are filtered out.
-     * Duplicate contacts on the same block retain the highest speed.
-     */
-    public static void record(int x, int y, int z, String blockId, double speed) {
-        // Embedded-level coords live at ~4e7; world blocks stay within ~1e6.
-        if (Math.abs(x) > 1_000_000 || Math.abs(z) > 1_000_000) return;
-        long key = posKey(x, y, z);
-        BlockContact existing = contactsByPos.get(key);
-        if (existing == null || speed > existing.speed()) {
-            contactsByPos.put(key, new BlockContact(x, y, z, blockId, speed));
-        }
-    }
+   public static void record(int x, int y, int z, String blockId, double speed) {
+      if (isPlotSide(x, z)) {
+         return;
+      }
 
-    /**
-     * Returns a snapshot of all registered contacts and clears the registry.
-     * Called once per substep by SableImpactCapture after consuming the data.
-     */
-    public static List<BlockContact> snapshotAndClear() {
-        List<BlockContact> copy = new ArrayList<>(contactsByPos.values());
-        contactsByPos.clear();
-        return copy;
-    }
+      long key = posKey(x, y, z);
+      TrueImpactBlockCallbackRegistry.BlockContact existing = contactsByPos.get(key);
+      if (existing == null || speed > existing.speed()) {
+         contactsByPos.put(key, new TrueImpactBlockCallbackRegistry.BlockContact(x, y, z, blockId, speed));
+      }
+   }
 
-    /** True if at least one contact has been recorded since last clear. */
-    public static boolean hasContacts() {
-        return !contactsByPos.isEmpty();
-    }
+   /**
+    * True when (x, z) lies inside some live sublevel's plot — that is, the contact belongs to the moving
+    * structure rather than to the world.
+    *
+    * <p>Sable fires each collision twice with pos/otherPos swapped, so every hit delivers one plot-side and
+    * one world-side contact. This registry feeds Path 1, which damages blocks with world thresholds; feeding
+    * it the plot side made a moving structure shatter itself on contact instead of the terrain it hit.
+    *
+    * <p>A coordinate-range test cannot separate the sides: plot coords sit at ~2.05e7, inside the +/-3e7
+    * world border, and GameTest arenas drift across that same range. Plot membership can.
+    */
+   public static boolean isPlotSide(int x, int z) {
+      for (int[] c : plotCenters) {
+         if (Math.abs(x - c[0]) < PLOT_HALF_SIZE && Math.abs(z - c[1]) < PLOT_HALF_SIZE) {
+            return true;
+         }
+      }
 
-    /** Clears all contacts without returning them. Called from onPreStep at substep 0. */
-    public static void clear() {
-        contactsByPos.clear();
-    }
+      return false;
+   }
 
-    private static long posKey(int x, int y, int z) {
-        // Pack (x+512k, y+512, z+512k) into a 64-bit key.
-        // Ranges: x/z within ±1M (already filtered), y within ±512 (world bounds).
-        return ((long)(x & 0x3FFFFF) << 41)
-             | ((long)(y & 0x7FF)    << 22)
-             | ((long)(z & 0x3FFFFF));
-    }
+   public static void addPlotCenter(int x, int z) {
+      plotCenters.add(new int[]{x, z});
+   }
+
+   public static List<TrueImpactBlockCallbackRegistry.BlockContact> snapshotAndClear() {
+      List<TrueImpactBlockCallbackRegistry.BlockContact> copy = new ArrayList<>(contactsByPos.values());
+      contactsByPos.clear();
+      return copy;
+   }
+
+   public static boolean hasContacts() {
+      return !contactsByPos.isEmpty();
+   }
+
+   public static void clear() {
+      contactsByPos.clear();
+      plotCenters.clear();
+   }
+
+   /**
+    * Packs a position into a long. 26 bits per horizontal axis spans +/-33_554_431, which covers the full
+    * world border without aliasing. The previous 22 bits only spanned +/-4_194_303, so coords further
+    * apart than that collided.
+    */
+   private static long posKey(int x, int y, int z) {
+      return (long)(x & 67108863) << 37 | (long)(y & 2047) << 26 | (long)(z & 67108863);
+   }
+
+   public static record BlockContact(int posX, int posY, int posZ, String blockId, double speed) {
+   }
 }

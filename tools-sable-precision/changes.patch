@@ -1,0 +1,355 @@
+diff --git a/sable_rapier/src/main/rust/rapier/src/algo.rs b/sable_rapier/src/main/rust/rapier/src/algo.rs
+index 185e0a1..73d0bb2 100644
+--- a/sable_rapier/src/main/rust/rapier/src/algo.rs
++++ b/sable_rapier/src/main/rust/rapier/src/algo.rs
+@@ -54,7 +54,7 @@ struct StackObject {
+         let com = other_handle.center_of_mass.unwrap();
+         DVec3::new(com.x, com.y, com.z)
+     } else {
+-        DVec3::ZERO
++        sable_data.terrain_origin
+     };
+ 
+     current_level.push(StackObject {
+diff --git a/sable_rapier/src/main/rust/rapier/src/boxes.rs b/sable_rapier/src/main/rust/rapier/src/boxes.rs
+index ed1d051..13c7e49 100644
+--- a/sable_rapier/src/main/rust/rapier/src/boxes.rs
++++ b/sable_rapier/src/main/rust/rapier/src/boxes.rs
+@@ -36,6 +36,7 @@ pub extern "system" fn Java_dev_ryanhcode_sable_physics_impl_rapier_Rapier3D_cre
+     rigid_body.set_rotation(quat, false);
+ 
+     with_handle(handle, |scene| {
++        crate::prepare_region(scene, pose_arr[0], pose_arr[2]);
+         let origin = scene.origin;
+         rigid_body.set_translation(
+             Vec3::new(
+diff --git a/sable_rapier/src/main/rust/rapier/src/buoyancy.rs b/sable_rapier/src/main/rust/rapier/src/buoyancy.rs
+index a1f3168..5d9642a 100644
+--- a/sable_rapier/src/main/rust/rapier/src/buoyancy.rs
++++ b/sable_rapier/src/main/rust/rapier/src/buoyancy.rs
+@@ -46,8 +46,8 @@ pub fn compute_buoyancy(scene: &PhysicsScene) {
+         body.reset_forces(false);
+         body.reset_torques(false);
+ 
+-        let mut isometry = *body.position();
+-        isometry.translation += origin.as_vec3();
++        let isometry = *body.position();
++
+ 
+         let pairs = find_collision_pairs(
+             info,
+@@ -162,12 +162,10 @@ fn do_drag(
+ ) {
+     let point = body.position().transform_point(*point);
+ 
+-    // The static grid is absolute, while `point` is in the body's (rebased) frame.
+-    let point_abs = point + origin.as_vec3();
+-
+-    let overlap = Aabb::new(point_abs - size, point_abs + size)
+-        .intersection(&Aabb::new(static_pos.as_vec3(), static_pos.as_vec3() + 1.0));
+-
++    // Subtract in f64 before narrowing so the unit voxel retains both faces.
++    let base = (static_pos.as_dvec3() - origin).as_vec3();
++    let overlap = Aabb::new(point - size, point + size)
++        .intersection(&Aabb::new(base, base + Vec3::ONE));
+     if overlap.is_none() {
+         return;
+     }
+@@ -188,23 +186,10 @@ fn do_float(
+ ) {
+     let point = body.position().transform_point(*point);
+ 
+-    // The static grid is absolute, while `point` is in the body's (rebased) frame.
+-    let point_abs = point + origin.as_vec3();
+-
+-    let overlap =
+-        Aabb::new(point_abs - Vec3::splat(size), point_abs + Vec3::splat(size)).intersection(&Aabb::new(
+-            Vec3::new(
+-                static_pos.x as Real,
+-                static_pos.y as Real,
+-                static_pos.z as Real,
+-            ),
+-            Vec3::new(
+-                static_pos.x as Real + 1.0,
+-                static_pos.y as Real + 1.0,
+-                static_pos.z as Real + 1.0,
+-            ),
+-        ));
+-
++    // Subtract in f64 before narrowing so the unit voxel retains both faces.
++    let base = (static_pos.as_dvec3() - origin).as_vec3();
++    let overlap = Aabb::new(point - size, point + size)
++        .intersection(&Aabb::new(base, base + Vec3::ONE));
+     if overlap.is_none() {
+         return;
+     }
+diff --git a/sable_rapier/src/main/rust/rapier/src/contraptions.rs b/sable_rapier/src/main/rust/rapier/src/contraptions.rs
+index a2c7c19..e1ec7da 100644
+--- a/sable_rapier/src/main/rust/rapier/src/contraptions.rs
++++ b/sable_rapier/src/main/rust/rapier/src/contraptions.rs
+@@ -124,11 +124,7 @@ pub extern "system" fn Java_dev_ryanhcode_sable_physics_impl_rapier_Rapier3D_set
+     let center_of_mass_arr = extract_jdouble_array!(env, center_of_mass, 3);
+     let pose_arr = extract_jdouble_array!(env, pose, 7);
+     let velocities_arr = extract_jdouble_array!(env, velocities, 6);
+-    let translation = Vec3::new(
+-        pose_arr[0] as Real,
+-        pose_arr[1] as Real,
+-        pose_arr[2] as Real,
+-    );
++
+     let quat = Quat::from_xyzw(
+         pose_arr[3] as Real,
+         pose_arr[4] as Real,
+@@ -143,12 +139,16 @@ pub extern "system" fn Java_dev_ryanhcode_sable_physics_impl_rapier_Rapier3D_set
+         let info = get_kinematic_collider_info(&mut sable_data, id);
+         let collider_handle = info.collider;
+ 
++        let origin = if let Some(mount) = info.static_mount {
++            scene.origin + sim_data.rigid_body_set[mount].translation().as_dvec3()
++        } else { DVec3::ZERO };
+         let collider = sim_data.collider_set.get_mut(collider_handle);
+ 
+         if collider.is_none() {
+             return;
+         }
+ 
++        let translation = Vec3::new((pose_arr[0]-origin.x) as Real, (pose_arr[1]-origin.y) as Real, (pose_arr[2]-origin.z) as Real);
+         let isometry = Pose3 {
+             rotation: quat,
+             translation,
+@@ -166,8 +166,8 @@ pub extern "system" fn Java_dev_ryanhcode_sable_physics_impl_rapier_Rapier3D_set
+         // } else {
+         let collider = collider.unwrap();
+ 
+-        let mut isometry = isometry;
+-        isometry.translation -= scene.origin.as_vec3();
++
++
+         collider.set_position_wrt_parent(isometry);
+         // }
+ 
+diff --git a/sable_rapier/src/main/rust/rapier/src/dispatcher.rs b/sable_rapier/src/main/rust/rapier/src/dispatcher.rs
+index 8fdbe03..4aff944 100644
+--- a/sable_rapier/src/main/rust/rapier/src/dispatcher.rs
++++ b/sable_rapier/src/main/rust/rapier/src/dispatcher.rs
+@@ -259,7 +259,7 @@ fn static_world_vs_collider<ContactData: Default + Copy>(
+         let collider_info = g1
+             .id
+             .map(|id| &sable_data.level_colliders[&(id as LevelColliderID)]);
+-        let center_of_mass_1 = collider_info.map_or(DVec3::ZERO, |b| b.center_of_mass.unwrap());
++        let center_of_mass_1 = collider_info.map_or(sable_data.terrain_origin, |b| b.center_of_mass.unwrap());
+ 
+         let mut local_aabb = g2.compute_aabb(pos12);
+ 
+@@ -445,7 +445,7 @@ fn world_vs_world<ContactData: Default + Copy>(
+             .id
+             .map(|id| &sable_data.level_colliders[&(id as LevelColliderID)]);
+         let collider_info_2 = &sable_data.level_colliders[&(g2.id.unwrap() as LevelColliderID)];
+-        let center_of_mass_1 = collider_info_1.map_or(DVec3::ZERO, |b| b.center_of_mass.unwrap());
++        let center_of_mass_1 = collider_info_1.map_or(sable_data.terrain_origin, |b| b.center_of_mass.unwrap());
+         let center_of_mass_2 = collider_info_2.center_of_mass.unwrap();
+ 
+         let chunk_access_1: &dyn ChunkAccess = if let Some(info) = collider_info_1
+diff --git a/sable_rapier/src/main/rust/rapier/src/hooks.rs b/sable_rapier/src/main/rust/rapier/src/hooks.rs
+index 47cdd95..c8580f9 100644
+--- a/sable_rapier/src/main/rust/rapier/src/hooks.rs
++++ b/sable_rapier/src/main/rust/rapier/src/hooks.rs
+@@ -171,7 +171,7 @@ fn handle_block_params(
+                 ));
+             }
+ 
+-            let center_of_mass = collider_info.map_or(DVec3::ZERO, |b| b.center_of_mass.unwrap());
++            let center_of_mass = collider_info.map_or(sable_data.terrain_origin, |b| b.center_of_mass.unwrap());
+             let skip_contact_events = collider_info.is_some_and(|info| info.has_own_chunks());
+ 
+             (tangent_velo, center_of_mass, skip_contact_events)
+diff --git a/sable_rapier/src/main/rust/rapier/src/joints.rs b/sable_rapier/src/main/rust/rapier/src/joints.rs
+index 4d99b28..3866120 100644
+--- a/sable_rapier/src/main/rust/rapier/src/joints.rs
++++ b/sable_rapier/src/main/rust/rapier/src/joints.rs
+@@ -70,7 +70,7 @@ pub fn tick(scene: &PhysicsScene) {
+         {
+             rb_a.center_of_mass.unwrap()
+         } else {
+-            DVec3::ZERO
++            scene.origin
+         };
+ 
+         let local_anchor_1 = joint.pos_a - center_of_mass_1;
+@@ -86,7 +86,7 @@ pub fn tick(scene: &PhysicsScene) {
+         {
+             rb_b.center_of_mass.unwrap()
+         } else {
+-            DVec3::ZERO
++            scene.origin
+         };
+ 
+         let local_anchor_2 = joint.pos_b - center_of_mass_2;
+diff --git a/sable_rapier/src/main/rust/rapier/src/lib.rs b/sable_rapier/src/main/rust/rapier/src/lib.rs
+index d18da7a..8e7f17f 100644
+--- a/sable_rapier/src/main/rust/rapier/src/lib.rs
++++ b/sable_rapier/src/main/rust/rapier/src/lib.rs
+@@ -396,6 +396,7 @@ pub extern "system" fn Java_dev_ryanhcode_sable_physics_impl_rapier_Rapier3D_ini
+         .build();
+ 
+     let sable_data = Arc::new(RwLock::new(SableSceneData {
++        terrain_origin: DVec3::ZERO,
+         main_level_chunks: HashMap::<i64, ChunkSection>::new(),
+         octree_chunks: HashMap::<i64, OctreeChunkSection>::new(),
+         joint_set: SableJointSet::new(),
+@@ -669,6 +670,7 @@ pub extern "system" fn Java_dev_ryanhcode_sable_physics_impl_rapier_Rapier3D_cre
+     activation_params.normalized_linear_threshold = 0.15;
+ 
+     with_handle(handle, |scene| {
++        prepare_region(scene, pose_arr[0], pose_arr[2]);
+         let origin = scene.origin;
+         rigid_body.set_translation(
+             Vec3::new(
+@@ -1293,12 +1295,14 @@ pub extern "system" fn Java_dev_ryanhcode_sable_physics_impl_rapier_Rapier3D_cle
+             arr.push(collision.local_normal_b.x as jdouble);
+             arr.push(collision.local_normal_b.y as jdouble);
+             arr.push(collision.local_normal_b.z as jdouble);
+-            arr.push(collision.local_point_a.x as jdouble);
+-            arr.push(collision.local_point_a.y as jdouble);
+-            arr.push(collision.local_point_a.z as jdouble);
+-            arr.push(collision.local_point_b.x as jdouble);
+-            arr.push(collision.local_point_b.y as jdouble);
+-            arr.push(collision.local_point_b.z as jdouble);
++            let p = collision.local_point_a + if collision.body_a.is_none() { scene.origin } else { DVec3::ZERO };
++            arr.push(p.x);
++            arr.push(p.y);
++            arr.push(p.z);
++            let p = collision.local_point_b + if collision.body_b.is_none() { scene.origin } else { DVec3::ZERO };
++            arr.push(p.x);
++            arr.push(p.y);
++            arr.push(p.z);
+         }
+ 
+         reported.clear();
+@@ -1494,6 +1498,31 @@ pub extern "system" fn Java_dev_ryanhcode_sable_physics_impl_rapier_Rapier3D_res
+                 z
+             );
+ 
++            shift_scene(scene, new_origin);
++        });
++    }));
++
++    throw_on_panic(&mut env, result);
++}
++
++/// Returns the current floating origin of the scene.
++#[unsafe(no_mangle)]
++pub extern "system" fn Java_dev_ryanhcode_sable_physics_impl_rapier_Rapier3D_queryOrigin<
++    'local,
++>(
++    env: JNIEnv<'local>,
++    _class: JClass<'local>,
++    handle: jlong,
++    store: JDoubleArray<'local>,
++) {
++    with_handle(handle, |scene| {
++        let origin = scene.origin;
++        let arr: [jdouble; 3] = [origin.x, origin.y, origin.z];
++        env.set_double_array_region(&store, 0, &arr).unwrap();
++    })
++}
++
++fn shift_scene(scene: &mut PhysicsScene, new_origin: DVec3) {
+             let old_origin = scene.origin;
+             // rapier coords = world - origin, so when origin moves by `delta` the
+             // physical world must be translated by `-delta`.
+@@ -1517,26 +1546,31 @@ pub extern "system" fn Java_dev_ryanhcode_sable_physics_impl_rapier_Rapier3D_res
+                 );
+             }
+ 
++            // Keep the terrain shape in the local frame. Resolve its absolute voxel keys in f64.
++            for (_, col) in scene.sim_data.write().unwrap().collider_set.iter_mut() {
++                if col.parent().is_none() && col.shape().as_shape::<LevelCollider>().is_some_and(|c| c.id.is_none()) {
++                    col.set_translation(Vec3::ZERO);
++                }
++            }
++            if let Some(ground) = scene.ground_handle {
++                scene.sim_data.write().unwrap().rigid_body_set[ground].set_translation(Vec3::ZERO, false);
++            }
++            scene.sable_data.write().unwrap().terrain_origin = new_origin;
+             scene.origin = new_origin;
+-        });
+-    }));
+-
+-    throw_on_panic(&mut env, result);
+ }
+ 
+-/// Returns the current floating origin of the scene.
+-#[unsafe(no_mangle)]
+-pub extern "system" fn Java_dev_ryanhcode_sable_physics_impl_rapier_Rapier3D_queryOrigin<
+-    'local,
+->(
+-    env: JNIEnv<'local>,
+-    _class: JClass<'local>,
+-    handle: jlong,
+-    store: JDoubleArray<'local>,
+-) {
+-    with_handle(handle, |scene| {
+-        let origin = scene.origin;
+-        let arr: [jdouble; 3] = [origin.x, origin.y, origin.z];
+-        env.set_double_array_region(&store, 0, &arr).unwrap();
+-    })
+-}
++// Pick a local frame before downcasting the first absolute coordinates.
++// Keep one frame per physics scene and avoid oscillating between distant groups.
++fn prepare_region(scene: &mut PhysicsScene, x: f64, z: f64) {
++    if !x.is_finite() || !z.is_finite() || x.abs().max(z.abs()) > 30_000_000.0 {return;}
++    let distance = (x - scene.origin.x).abs().max((z - scene.origin.z).abs());
++    if distance < 32768.0 {return;}
++    {
++        let sim = scene.sim_data.read().unwrap();
++        if sim.rigid_body_set.iter().any(|(_,b)| b.is_dynamic() && !b.is_sleeping()
++            && b.translation().x.abs().max(b.translation().z.abs()) < 16384.0) { return; }
++    }
++    let frame = DVec3::new((x/256.).round()*256.,0.,(z/256.).round()*256.);
++    info!("TI local physics frame: {:?}",frame);
++    shift_scene(scene,frame);
++}
+\ No newline at end of file
+diff --git a/sable_rapier/src/main/rust/rapier/src/rope.rs b/sable_rapier/src/main/rust/rapier/src/rope.rs
+index be49dba..2dd3670 100644
+--- a/sable_rapier/src/main/rust/rapier/src/rope.rs
++++ b/sable_rapier/src/main/rust/rapier/src/rope.rs
+@@ -59,7 +59,7 @@ pub fn tick(scene: &PhysicsScene) {
+                         let rb_b = &sable_data.level_colliders[&id_b];
+                         rb_b.center_of_mass.unwrap()
+                     } else {
+-                        DVec3::ZERO
++                        scene.origin
+                     };
+ 
+                 let impulse_joint = sim
+@@ -79,7 +79,7 @@ pub fn tick(scene: &PhysicsScene) {
+                         let rb_b = &sable_data.level_colliders[&id_b];
+                         rb_b.center_of_mass.unwrap()
+                     } else {
+-                        DVec3::ZERO
++                        scene.origin
+                     };
+ 
+                 let impulse_joint = sim
+@@ -119,6 +119,7 @@ pub extern "system" fn Java_dev_ryanhcode_sable_physics_impl_rapier_Rapier3D_cre
+         .unwrap();
+ 
+     with_handle(handle, |scene| {
++        if coordinates.len() >= 3 { crate::prepare_region(scene, coordinates[0], coordinates[2]); }
+         let mut sim_data = scene.sim_data.write().unwrap();
+         let mut sable_data = scene.sable_data.write().unwrap();
+         let universal_drag = scene.universal_drag;
+diff --git a/sable_rapier/src/main/rust/rapier/src/scene.rs b/sable_rapier/src/main/rust/rapier/src/scene.rs
+index a77216d..d57790a 100644
+--- a/sable_rapier/src/main/rust/rapier/src/scene.rs
++++ b/sable_rapier/src/main/rust/rapier/src/scene.rs
+@@ -72,6 +72,7 @@ pub struct SimulationSceneData {
+ }
+ 
+ pub struct SableSceneData {
++    pub terrain_origin: DVec3,
+     /// A 3-dimensional map of chunk sections for collision.
+     /// chunk coordinates -> chunk section
+     pub main_level_chunks: ChunkMap,

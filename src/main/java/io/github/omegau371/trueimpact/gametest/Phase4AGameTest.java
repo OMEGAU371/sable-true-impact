@@ -38,7 +38,7 @@ import java.lang.reflect.Field;
  *      The motor provides live kinetic power so the bearing's speed stays non-zero
  *      when Create's tick() processes assembleNextTick (avoids speed-reset race condition).
  *   4. Wait 5 ticks for the kinetic network to propagate motor → bearing.
- *   5. Call assemble() on the bearing; SPAWN a stone sublevel at (0.5, 6.5, 0.5).
+ *   5. Call assemble() on the bearing; spawn a stone sublevel directly above the assembled block.
  *      Sublevel is spawned here (not at test start) so it is still airborne at the kick.
  *      Kicking a sleeping floor body does NOT reflect in getLinearVelocity() at the next
  *      PRE_STEP; kicking an airborne body does.
@@ -66,7 +66,7 @@ public final class Phase4AGameTest {
     private static final String TEMPLATE    = "physicstest.gravity";
     private static final int    TIMEOUT     = 200;
 
-    @GameTest(templateNamespace = TEMPLATE_NS, template = TEMPLATE, timeoutTicks = TIMEOUT)
+    @GameTest(batch = "ti_Phase4AGameTest", templateNamespace = TEMPLATE_NS, template = TEMPLATE, timeoutTicks = TIMEOUT)
     public static void contraption_anchorDestroyed_onHighImpact(GameTestHelper helper) {
         ImpactRuntimeConfig.ENABLE_BLOCK_BREAKING = true;
 
@@ -176,7 +176,7 @@ public final class Phase4AGameTest {
                 // Spawn sublevel now so it's only ~4 ticks old (still airborne) when kicked at tick 9.
                 ServerSubLevelContainer container = (ServerSubLevelContainer)
                     SubLevelContainer.getContainer(level);
-                Vector3d spawnPos = SableTestHelper.absolutePosition(helper, new Vector3d(0.5, 6.5, 0.5));
+                Vector3d spawnPos = SableTestHelper.absolutePosition(helper, new Vector3d(structureRelPos.getX() + 0.5, 6.5, structureRelPos.getZ() + 0.5));
                 ServerSubLevel sl = SableTestHelper.spawnSingleBlockSubLevel(
                     container, spawnPos, Blocks.STONE.defaultBlockState());
                 slRef.set(sl);

@@ -5,7 +5,8 @@
   "compatibilityLevel": "JAVA_21",
   "mixins": [
     "DiagnosticCallbackWrapperMixin",
-    "DiagnosticContactCaptureMixin"
+    "DiagnosticContactCaptureMixin",
+    "SimulatedHandleMassMixin"
   ],
   "client": [
     "TrueImpactOptionsScreenMixin"

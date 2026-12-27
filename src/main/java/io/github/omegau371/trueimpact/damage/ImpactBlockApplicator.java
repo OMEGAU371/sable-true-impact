@@ -2,115 +2,65 @@ package io.github.omegau371.trueimpact.damage;
 
 import java.util.concurrent.ThreadLocalRandom;
 
-/**
- * Phase 2A: applies real block effects for impact events in the deferred damage queue.
- *
- * Scope (Phase 2A only): SOFT_SOIL compaction, driven by the player-configurable rule list
- * in ImpactRuntimeConfig.COMPACTION_RULES (see CompactionRule and [advanced.compaction]
- * compactionRules in TrueImpactConfig). Blocks with no matching rule return APPLIED_NO_OP.
- *
- * All logic is expressed through the BlockView interface (MC-free).
- * The MC-dependent ServerLevelBlockView lives in TrueImpactMod.
- *
- * Two-stage design:
- *   checkGates(event)           -- fast pre-check, no world access, fully testable
- *   tryApply(view, event)       -- calls checkGates then performs block read/write
- *
- * DamageResolver remains NONE -- Phase 2A does not route through the resolver.
- * ImpactRuntimeConfig.ENABLE_COMPACTION must be true for any mutation to occur -- independent
- * of APPLY_BLOCK_EFFECTS (see [advanced.compaction] in TrueImpactConfig).
- *
- * No Minecraft imports -- safe to unit-test without the game runtime.
- */
 public final class ImpactBlockApplicator {
+   private ImpactBlockApplicator() {
+   }
 
-    private ImpactBlockApplicator() {}
+   public static CompactionRule findRule(String blockId) {
+      for (CompactionRule rule : ImpactRuntimeConfig.COMPACTION_RULES) {
+         if (rule.fromBlockId().equals(blockId)) {
+            return rule;
+         }
+      }
 
-    /** Returns the first configured rule for the given block ID, or null if none. */
-    public static CompactionRule findRule(String blockId) {
-        for (CompactionRule rule : ImpactRuntimeConfig.COMPACTION_RULES) {
-            if (rule.fromBlockId().equals(blockId)) return rule;
-        }
-        return null;
-    }
+      return null;
+   }
 
-    /** Returns the transformation target for the given block ID, or null if none. */
-    public static String compactionTarget(String blockId) {
-        CompactionRule rule = findRule(blockId);
-        return rule == null ? null : rule.toBlockId();
-    }
+   public static String compactionTarget(String blockId) {
+      CompactionRule rule = findRule(blockId);
+      return rule == null ? null : rule.toBlockId();
+   }
 
-    /**
-     * Fast pre-check: validates all gates without world access.
-     *
-     * Returns an ApplyOutcome if any gate fails, or null if all gates pass
-     * (meaning tryApply may proceed to world access).
-     *
-     * Fully MC-free and testable without a game level.
-     */
-    public static ApplyOutcome checkGates(DeferredDamageEvent event) {
-        if (!ImpactRuntimeConfig.ENABLE_COMPACTION) {
-            return ApplyOutcome.SKIP_EFFECTS_DISABLED;
-        }
-        if (!Double.isFinite(event.kImpact())) {
-            return ApplyOutcome.SKIP_INVALID_ENERGY;
-        }
-        if (event.materialClass() != MaterialThresholdProfile.MaterialClass.SOFT_SOIL) {
-            return ApplyOutcome.SKIP_MATERIAL_CLASS;
-        }
-        // A block with no configured rule has no threshold to check here -- it falls
-        // through to tryApply's target lookup, which returns APPLIED_NO_OP for it.
-        CompactionRule rule = findRule(event.victimBlock());
-        if (rule != null && event.kImpact() <= rule.thresholdJ()) {
-            return ApplyOutcome.SKIP_BELOW_THRESHOLD;
-        }
-        return null; // all gates passed
-    }
+   public static ApplyOutcome checkGates(DeferredDamageEvent event) {
+      if (!ImpactRuntimeConfig.ENABLE_COMPACTION) {
+         return ApplyOutcome.SKIP_EFFECTS_DISABLED;
+      } else if (!Double.isFinite(event.kImpact())) {
+         return ApplyOutcome.SKIP_INVALID_ENERGY;
+      } else if (event.materialClass() != MaterialThresholdProfile.MaterialClass.SOFT_SOIL) {
+         return ApplyOutcome.SKIP_MATERIAL_CLASS;
+      } else {
+         CompactionRule rule = findRule(event.victimBlock());
+         return rule != null && event.kImpact() <= rule.thresholdJ() ? ApplyOutcome.SKIP_BELOW_THRESHOLD : null;
+      }
+   }
 
-    /**
-     * Attempts to apply a block effect for the given event.
-     *
-     * 1. Runs checkGates (returns SKIP_* if any gate fails).
-     * 2. Checks hasChunkAt (returns SKIP_CHUNK_UNLOADED if not loaded).
-     * 3. Reads current block; verifies it is still SOFT_SOIL class
-     *    (stale events where another process already changed the block are skipped).
-     * 4. Looks up the configured rule for the victim block:
-     *    - If none: returns APPLIED_NO_OP (SOFT_SOIL but no compaction rule defined).
-     *    - If found: rolls the rule's probability; on success calls view.setBlock()
-     *      and returns APPLIED or SKIP_SET_FAILED, on a failed roll returns APPLIED_NO_OP
-     *      (this hit didn't transform the block, but may on a later hit).
-     */
-    public static ApplyOutcome tryApply(BlockView view, DeferredDamageEvent event) {
-        ApplyOutcome gate = checkGates(event);
-        if (gate != null) return gate;
-
-        int x = event.posX(), y = event.posY(), z = event.posZ();
-        if (!view.hasChunkAt(x, y, z)) return ApplyOutcome.SKIP_CHUNK_UNLOADED;
-
-        // Revalidate: current block must still be SOFT_SOIL class.
-        // If a previous tick already compacted grass->dirt, the current block is dirt
-        // (still SOFT_SOIL), so repeated impacts won't re-apply the same effect.
-        // If a completely different block replaced it, skip to avoid mismatched mutations.
-        String currentBlock = view.getBlockId(x, y, z);
-        MaterialThresholdProfile.MaterialClass currentClass =
-                MaterialThresholdProfile.classify(currentBlock);
-        if (currentClass != MaterialThresholdProfile.MaterialClass.SOFT_SOIL) {
-            return ApplyOutcome.SKIP_BLOCK_MISMATCH;
-        }
-
-        // Look up the rule by ORIGINAL victim block (not current block). The original
-        // block is recorded at enqueue time; use it to determine the effect even if the
-        // block has already been compacted to an intermediate state.
-        CompactionRule rule = findRule(event.victimBlock());
-        if (rule == null) {
-            // SOFT_SOIL but no compaction rule defined (e.g., dirt -> stays dirt)
-            return ApplyOutcome.APPLIED_NO_OP;
-        }
-        if (rule.probability() < 1.0 && ThreadLocalRandom.current().nextDouble() >= rule.probability()) {
-            return ApplyOutcome.APPLIED_NO_OP; // threshold cleared, but this hit's roll failed
-        }
-
-        boolean ok = view.setBlock(x, y, z, rule.toBlockId());
-        return ok ? ApplyOutcome.APPLIED : ApplyOutcome.SKIP_SET_FAILED;
-    }
+   public static ApplyOutcome tryApply(BlockView view, DeferredDamageEvent event) {
+      ApplyOutcome gate = checkGates(event);
+      if (gate != null) {
+         return gate;
+      } else {
+         int x = event.posX();
+         int y = event.posY();
+         int z = event.posZ();
+         if (!view.hasChunkAt(x, y, z)) {
+            return ApplyOutcome.SKIP_CHUNK_UNLOADED;
+         } else {
+            String currentBlock = view.getBlockId(x, y, z);
+            MaterialThresholdProfile.MaterialClass currentClass = MaterialThresholdProfile.classify(currentBlock);
+            if (currentClass != MaterialThresholdProfile.MaterialClass.SOFT_SOIL) {
+               return ApplyOutcome.SKIP_BLOCK_MISMATCH;
+            } else {
+               CompactionRule rule = findRule(event.victimBlock());
+               if (rule == null) {
+                  return ApplyOutcome.APPLIED_NO_OP;
+               } else if (rule.probability() < 1.0 && ThreadLocalRandom.current().nextDouble() >= rule.probability()) {
+                  return ApplyOutcome.APPLIED_NO_OP;
+               } else {
+                  boolean ok = view.setBlock(x, y, z, rule.toBlockId());
+                  return ok ? ApplyOutcome.APPLIED : ApplyOutcome.SKIP_SET_FAILED;
+               }
+            }
+         }
+      }
+   }
 }

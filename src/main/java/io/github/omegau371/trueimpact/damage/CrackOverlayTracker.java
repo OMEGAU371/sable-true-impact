@@ -4,183 +4,127 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Map.Entry;
 
-/**
- * Tracks per-block vanilla crack overlay state (progress 0..9).
- *
- * Converts accumulated damage ratio + DamageState to a vanilla block-breaking
- * progress stage (0-9) for use with ServerLevel.destroyBlockProgress().
- *
- * INTACT               -> -1 (no overlay)
- * CRITICAL             -> 9  (always max, regardless of ratio)
- * BRUISED / CRACKED    -> ratio-driven step table (0.10 per step):
- *   ratio < 0.10 -> -1 | 0.10..0.20 -> 0 | 0.20..0.30 -> 1 | ...
- *   0.90..1.00 -> 8    | >= 1.00     -> 9
- *
- * Rate-limited: suppresses re-sends of the same progress for the same block
- * within PER_BLOCK_UPDATE_COOLDOWN_TICKS to avoid packet spam.
- *
- * Fake breaker IDs are stable and always negative to avoid collision with
- * MC entity IDs (which are small positive integers).
- *
- * No Minecraft imports -- safe to unit-test without the game runtime.
- */
 public final class CrackOverlayTracker {
+   public static int PER_BLOCK_UPDATE_COOLDOWN_TICKS = 10;
+   private static final int FAKE_BREAKER_BASE = -1073741824;
+   private static final Map<BlockDamageAccumulator.AccKey, CrackOverlayTracker.CrackEntry> states = new HashMap<>();
+   private static long totalCrackOverlayUpdates;
+   private static int lastCrackProgress = -1;
 
-    private CrackOverlayTracker() {}
+   private CrackOverlayTracker() {
+   }
 
-    // Cooldown before re-sending the same progress for the same block (ticks).
-    public static int PER_BLOCK_UPDATE_COOLDOWN_TICKS = 10;
+   public static int ratioToProgress(DamageState state, double ratio) {
+      if (state == DamageState.INTACT) {
+         return -1;
+      } else if (state == DamageState.CRITICAL) {
+         return 9;
+      } else if (ratio < 0.1) {
+         return -1;
+      } else if (ratio < 0.2) {
+         return 0;
+      } else if (ratio < 0.3) {
+         return 1;
+      } else if (ratio < 0.4) {
+         return 2;
+      } else if (ratio < 0.5) {
+         return 3;
+      } else if (ratio < 0.6) {
+         return 4;
+      } else if (ratio < 0.7) {
+         return 5;
+      } else if (ratio < 0.8) {
+         return 6;
+      } else if (ratio < 0.9) {
+         return 7;
+      } else {
+         return ratio < 1.0 ? 8 : 9;
+      }
+   }
 
-    // Negative base for fake breaker IDs.
-    // Range: [Integer.MIN_VALUE/2, Integer.MIN_VALUE/2 + 0x3FFFFFFF].
-    // Always negative, never overlaps with MC entity IDs (small positive ints).
-    private static final int FAKE_BREAKER_BASE = Integer.MIN_VALUE / 2;
+   public static int fakeBreakerIdFor(BlockDamageAccumulator.AccKey key) {
+      return -1073741824 + (key.hashCode() & 1073741823);
+   }
 
-    private static final Map<BlockDamageAccumulator.AccKey, CrackEntry> states = new HashMap<>();
+   public static int tryUpdate(BlockDamageAccumulator.AccKey key, DamageState state, double ratio, long serverTick) {
+      if (!ImpactRuntimeConfig.ENABLE_DAMAGE_ACCUMULATION) {
+         return -1;
+      } else {
+         int newProgress = ratioToProgress(state, ratio);
+         if (newProgress < 0) {
+            return -1;
+         } else {
+            CrackOverlayTracker.CrackEntry entry = states.get(key);
+            if (entry != null) {
+               if (newProgress < entry.lastProgress) {
+                  return -1;
+               }
 
-    private static long totalCrackOverlayUpdates;
-    private static int  lastCrackProgress = -1;
+               if (entry.lastProgress == newProgress && serverTick - entry.lastTick < (long)PER_BLOCK_UPDATE_COOLDOWN_TICKS) {
+                  return -1;
+               }
 
-    private static final class CrackEntry {
-        int  lastProgress;
-        long lastTick;
-        final int fakeBreakerId;
-
-        CrackEntry(int progress, long tick, int fakeBreakerId) {
-            this.lastProgress  = progress;
-            this.lastTick      = tick;
-            this.fakeBreakerId = fakeBreakerId;
-        }
-    }
-
-    /**
-     * Maps accumulated damage ratio + DamageState to a vanilla crack progress (0-9), or -1.
-     *
-     *   INTACT              -> -1 always
-     *   CRITICAL            -> 9 always
-     *   BRUISED / CRACKED   -> ratio step table (each 0.10 band = one step):
-     *     < 0.10  -> -1
-     *     0.10..  ->  0, 0.20.. -> 1, 0.30.. -> 2, 0.40.. -> 3, 0.50.. -> 4
-     *     0.60..  ->  5, 0.70.. -> 6, 0.80.. -> 7, 0.90.. -> 8, >= 1.00 -> 9
-     */
-    public static int ratioToProgress(DamageState state, double ratio) {
-        if (state == DamageState.INTACT)   return -1;
-        if (state == DamageState.CRITICAL) return 9;
-        // BRUISED and CRACKED: pure ratio-driven step table
-        if (ratio < 0.10) return -1;
-        if (ratio < 0.20) return 0;
-        if (ratio < 0.30) return 1;
-        if (ratio < 0.40) return 2;
-        if (ratio < 0.50) return 3;
-        if (ratio < 0.60) return 4;
-        if (ratio < 0.70) return 5;
-        if (ratio < 0.80) return 6;
-        if (ratio < 0.90) return 7;
-        if (ratio < 1.00) return 8;
-        return 9;
-    }
-
-    /**
-     * Returns a stable, always-negative fake breaker ID for this AccKey.
-     * Negative ensures no collision with MC entity IDs (small positive ints).
-     * Deterministic for the same (levelKey, pos, victimBlock) tuple.
-     */
-    public static int fakeBreakerIdFor(BlockDamageAccumulator.AccKey key) {
-        return FAKE_BREAKER_BASE + (key.hashCode() & 0x3FFFFFFF);
-    }
-
-    /**
-     * Decides whether to send a crack overlay update for this block.
-     *
-     * Returns the crack progress (0-9) to send, or -1 if no update is needed.
-     * Updates internal tracking state when it returns >= 0.
-     *
-     * Suppressed when:
-     * - ImpactRuntimeConfig.ENABLE_DAMAGE_ACCUMULATION is false
-     * - The state maps to -1 (INTACT/BRUISED)
-     * - Same progress already sent within the cooldown window
-     */
-    public static int tryUpdate(BlockDamageAccumulator.AccKey key, DamageState state,
-                                double ratio, long serverTick) {
-        if (!ImpactRuntimeConfig.ENABLE_DAMAGE_ACCUMULATION) return -1;
-        int newProgress = ratioToProgress(state, ratio);
-        if (newProgress < 0) return -1;
-
-        CrackEntry entry = states.get(key);
-        if (entry != null) {
-            // Monotonic display: accumulated damage DECAYS between hits (stress
-            // relaxation), so a later hit can compute a LOWER ratio — sending it makes
-            // the crack visually heal mid-bombardment ("crack reversal"). The overlay
-            // holds the highest progress reached; removeEntry (break/replace) clears it.
-            if (newProgress < entry.lastProgress) return -1;
-            if (entry.lastProgress == newProgress
-                    && serverTick - entry.lastTick < PER_BLOCK_UPDATE_COOLDOWN_TICKS) {
-                return -1;
+               entry.lastProgress = newProgress;
+               entry.lastTick = serverTick;
+            } else {
+               states.put(key, new CrackOverlayTracker.CrackEntry(newProgress, serverTick, fakeBreakerIdFor(key)));
             }
-            entry.lastProgress = newProgress;
-            entry.lastTick     = serverTick;
-        } else {
-            states.put(key, new CrackEntry(newProgress, serverTick, fakeBreakerIdFor(key)));
-        }
 
-        totalCrackOverlayUpdates++;
-        lastCrackProgress = newProgress;
-        return newProgress;
-    }
+            totalCrackOverlayUpdates++;
+            lastCrackProgress = newProgress;
+            return newProgress;
+         }
+      }
+   }
 
-    /** Number of distinct blocks currently tracked with an active crack overlay. */
-    public static int activeCrackOverlays() {
-        return states.size();
-    }
+   public static int activeCrackOverlays() {
+      return states.size();
+   }
 
-    public static long totalCrackOverlayUpdates() {
-        return totalCrackOverlayUpdates;
-    }
+   public static long totalCrackOverlayUpdates() {
+      return totalCrackOverlayUpdates;
+   }
 
-    public static int lastCrackProgress() {
-        return lastCrackProgress;
-    }
+   public static int lastCrackProgress() {
+      return lastCrackProgress;
+   }
 
-    /**
-     * Removes the crack overlay entry for a single block and returns the fake breaker ID
-     * so the caller can send destroyBlockProgress(id, pos, -1) to clients.
-     * Returns Integer.MIN_VALUE if no entry existed (no client packet needed).
-     *
-     * NOTE: do NOT use -1 as sentinel -- fakeBreakerIdFor() range is [FAKE_BREAKER_BASE, -1]
-     * so -1 is a valid fakeBreakerId and would collide with a -1 sentinel.
-     */
-    public static int removeEntry(BlockDamageAccumulator.AccKey key) {
-        CrackEntry entry = states.remove(key);
-        return (entry != null) ? entry.fakeBreakerId : Integer.MIN_VALUE;
-    }
+   public static int removeEntry(BlockDamageAccumulator.AccKey key) {
+      CrackOverlayTracker.CrackEntry entry = states.remove(key);
+      return entry != null ? entry.fakeBreakerId : Integer.MIN_VALUE;
+   }
 
-    /**
-     * Returns all active crack overlay entries as WorldClearAction records, then clears state.
-     *
-     * Use from the damage-clear command so the caller can send
-     * destroyBlockProgress(fakeBreakerId, pos, -1) to remove visual overlays from the world.
-     */
-    public static List<WorldClearAction> drainForClear() {
-        List<WorldClearAction> actions = new ArrayList<>(states.size());
-        for (Map.Entry<BlockDamageAccumulator.AccKey, CrackEntry> e : states.entrySet()) {
-            actions.add(new WorldClearAction(e.getKey(), e.getValue().fakeBreakerId));
-        }
-        clear();
-        return actions;
-    }
+   public static List<CrackOverlayTracker.WorldClearAction> drainForClear() {
+      List<CrackOverlayTracker.WorldClearAction> actions = new ArrayList<>(states.size());
 
-    /**
-     * Clears internal tracking state without producing world-clear actions.
-     * Visual overlays already sent to clients are NOT removed by this call.
-     * Registered as a DiagnosticStateManager flush hook.
-     */
-    public static void clear() {
-        states.clear();
-        totalCrackOverlayUpdates = 0L;
-        lastCrackProgress        = -1;
-    }
+      for (Entry<BlockDamageAccumulator.AccKey, CrackOverlayTracker.CrackEntry> e : states.entrySet()) {
+         actions.add(new CrackOverlayTracker.WorldClearAction(e.getKey(), e.getValue().fakeBreakerId));
+      }
 
-    /** Pair of AccKey + fakeBreakerId needed to clear a crack overlay from the world. */
-    public record WorldClearAction(BlockDamageAccumulator.AccKey key, int fakeBreakerId) {}
+      clear();
+      return actions;
+   }
+
+   public static void clear() {
+      states.clear();
+      totalCrackOverlayUpdates = 0L;
+      lastCrackProgress = -1;
+   }
+
+   private static final class CrackEntry {
+      int lastProgress;
+      long lastTick;
+      final int fakeBreakerId;
+
+      CrackEntry(int progress, long tick, int fakeBreakerId) {
+         this.lastProgress = progress;
+         this.lastTick = tick;
+         this.fakeBreakerId = fakeBreakerId;
+      }
+   }
+
+   public static record WorldClearAction(BlockDamageAccumulator.AccKey key, int fakeBreakerId) {
+   }
 }

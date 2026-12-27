@@ -107,9 +107,12 @@ class StressPropagatorTest {
         // Stone at (1,0,0) fully connected (solidNeighbors=0 in test → effectiveLimit=100J).
         // stress = effectiveSeed(any)=120J * 0.60 = 72J < 100J → survives.
         // This is the fix for "fast-moving sublevel self-destructs in mid-air".
+        // kImpact=600 is high (well past the 120J seed cap) but BELOW the crash-mode
+        // trigger (>= 800J, see crash_impact_shatters_connected_structure below), so
+        // this asserts the non-crash guard, not the deliberate crash-mode shatter.
         List<FractureCandidate> result = StressPropagator.propagate(
-                0, 0, 0, 10000.0, single(1, 0, 0, MaterialClass.STONE), 5);
-        assertTrue(result.isEmpty(), "solid stone must survive even at extreme kImpact (cap=120J prevents cascade)");
+                0, 0, 0, 600.0, single(1, 0, 0, MaterialClass.STONE), 5);
+        assertTrue(result.isEmpty(), "solid stone must survive even at high non-crash kImpact (cap=120J prevents cascade)");
     }
 
     @Test
@@ -378,6 +381,9 @@ class StressPropagatorTest {
         // Without the fracture-eligibility guard, 60J > 24J → all corner neighbors fracture
         // → remaining 4 blocks form a staircase. With the guard, solidNeighbors=2 is NOT
         // fracture-eligible for WOOD → no staircase.
+        // kImpact=600 is high but BELOW the crash-mode trigger (>= 800J) — a hard crash
+        // SHOULD shatter the cube (crash mode = 机身解体), so this asserts only the
+        // non-crash guard.
         Map<String, MaterialClass> cube = Map.of(
                 "1,0,0", MaterialClass.WOOD,  // adjacent to destroyed (0,0,0) — solidNeighbors=2
                 "0,1,0", MaterialClass.WOOD,  // adjacent to destroyed (0,0,0) — solidNeighbors=2
@@ -388,9 +394,37 @@ class StressPropagatorTest {
                 "1,1,1", MaterialClass.WOOD
         );
         List<FractureCandidate> result = StressPropagator.propagate(
-                0, 0, 0, 10000.0, map(cube), 5);
+                0, 0, 0, 600.0, map(cube), 5);
         assertTrue(result.isEmpty(),
-                "solid wood structure (solidNeighbors≥2) must not cascade-fracture into staircase shape");
+                "solid wood structure (solidNeighbors≥2) must not cascade-fracture into staircase shape (non-crash)");
+    }
+
+    @Test
+    void crash_impact_shatters_connected_structure() {
+        // 0.5.16 crash mode: kImpact >= 800 raises the seed cap to 480J and widens
+        // fracture eligibility to solidNeighbors <= 4 — an airframe/vehicle SHOULD
+        // disintegrate on a hard crash (机身解体). (1,0,0) has exactly 4 solid neighbors
+        // ((0,0,0) is the destroyed face, (1,0,-1) left empty), and each of those
+        // neighbors has its own support block so it is solidNeighbors>=2 (not a neck).
+        //   non-crash 600J: seed=120, stress=72 < 100J, and solidNeighbors=4 not
+        //     eligible without crash → all survive
+        //   crash 1000J:    seed=480, stress=288 > 100J, eligible (4<=4) → (1,0,0) fractures
+        Map<String, MaterialClass> layout = new HashMap<>();
+        layout.put("1,0,0",  MaterialClass.STONE);   // target, 4 solid neighbors
+        layout.put("2,0,0",  MaterialClass.STONE);   // +x neighbor (2 solid: 1,0,0 + 3,0,0)
+        layout.put("3,0,0",  MaterialClass.STONE);
+        layout.put("1,1,0",  MaterialClass.STONE);   // +y neighbor (2 solid)
+        layout.put("1,2,0",  MaterialClass.STONE);
+        layout.put("1,-1,0", MaterialClass.STONE);   // -y neighbor (2 solid)
+        layout.put("1,-2,0", MaterialClass.STONE);
+        layout.put("1,0,1",  MaterialClass.STONE);   // +z neighbor (2 solid)
+        layout.put("1,0,2",  MaterialClass.STONE);
+
+        List<FractureCandidate> nonCrash = StressPropagator.propagate(0, 0, 0, 600.0, map(layout), 5);
+        assertTrue(nonCrash.isEmpty(), "600J (non-crash): connected block must survive");
+
+        List<FractureCandidate> crash = StressPropagator.propagate(0, 0, 0, 1000.0, map(layout), 5);
+        assertTrue(positions(crash).contains("1,0,0"), "1000J (crash): same block must shatter");
     }
 
     // ── Pack function sanity ──────────────────────────────────────────────────

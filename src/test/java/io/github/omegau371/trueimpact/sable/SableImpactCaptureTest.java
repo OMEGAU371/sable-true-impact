@@ -79,6 +79,21 @@ class SableImpactCaptureTest {
         return out;
     }
 
+    @Test
+    void staffFiltersEitherContactSideAndReleaseRestoresDamage() {
+        var snaps = Map.of(10, snap(10, 5), 20, snap(20, 10), 30, snap(30, 8));
+        var data = concat(oneContact(10,20,1000), oneContact(30,10,1000), oneContact(20,30,1000));
+        SableImpactCapture.setDragged(java.util.Set.of(10));
+        try {
+            var hits = SableImpactCapture.process(data, 1L, 2, snaps, Map.of());
+            assertEquals(1, hits.size());
+            assertEquals(20, hits.getFirst().idA());
+            assertEquals(30, hits.getFirst().idB());
+        } finally {
+            SableImpactCapture.setDragged(java.util.Set.of());
+        }
+        assertEquals(3, SableImpactCapture.process(data, 2L, 2, snaps, Map.of()).size());
+    }
     // -- discard rules ------------------------------------------------------------
 
     @Test

@@ -2,6 +2,8 @@ package io.github.omegau371.trueimpact.mixin;
 
 import dev.ryanhcode.sable.api.block.BlockWithSubLevelCollisionCallback;
 import dev.ryanhcode.sable.api.physics.callback.BlockSubLevelCollisionCallback;
+import dev.ryanhcode.sable.api.physics.callback.BlockSubLevelCollisionCallback.CollisionResult;
+import io.github.omegau371.trueimpact.damage.ImpactRuntimeConfig;
 import io.github.omegau371.trueimpact.diagnostic.ExperimentLog;
 import io.github.omegau371.trueimpact.observation.DiagnosticConfig;
 import io.github.omegau371.trueimpact.sable.SableEventBridge;
@@ -10,140 +12,226 @@ import io.github.omegau371.trueimpact.sable.TrueImpactBlockCallbackRegistry;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.level.EmptyBlockGetter;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.shapes.CollisionContext;
+import net.minecraft.world.phys.shapes.VoxelShape;
+import org.apache.logging.log4j.LogManager;
 import org.joml.Vector3d;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Redirect;
 
-/**
- * Intercepts BlockWithSubLevelCollisionCallback.sable$getCallback during terrain baking
- * and returns a TrueImpactWrapper for EVERY block (not just FRAGILE ones).
- *
- * Previously this mixin only wrapped non-null callbacks (FRAGILE blocks). With this change,
- * we inject a callback for all blocks so that sable$onCollision fires for each block that
- * a physics body touches. The per-block BlockPos from onCollision is fed into
- * TrueImpactBlockCallbackRegistry, which SableImpactCapture drains after clearCollisions().
- *
- * Physics behavior is unchanged: TrueImpactWrapper returns CollisionResult.NONE for
- * non-FRAGILE blocks (same as if no callback were present). For FRAGILE blocks, the
- * original callback (FragileBlockCallback) is still invoked and its result returned.
- *
- * T-1 and T-2 diagnostics are preserved inside the wrapper.
- */
-@Mixin(targets = "dev.ryanhcode.sable.physics.impl.rapier.collider.RapierVoxelColliderBakery",
-       remap = false)
+@Mixin(
+   targets = {"dev.ryanhcode.sable.physics.impl.rapier.collider.RapierVoxelColliderBakery"},
+   remap = false
+)
 public abstract class DiagnosticCallbackWrapperMixin {
+   @Redirect(
+      method = {"buildPhysicsDataForBlock"},
+      at = @At(
+         value = "INVOKE",
+         target = "Ldev/ryanhcode/sable/api/block/BlockWithSubLevelCollisionCallback;sable$getCallback(Lnet/minecraft/world/level/block/state/BlockState;)Ldev/ryanhcode/sable/api/physics/callback/BlockSubLevelCollisionCallback;",
+         remap = false
+      ),
+      require = 0,
+      remap = false
+   )
+   private BlockSubLevelCollisionCallback wrapCallback(BlockState state) {
+      BlockSubLevelCollisionCallback original = BlockWithSubLevelCollisionCallback.sable$getCallback(state);
+      return new DiagnosticCallbackWrapperMixin.TrueImpactWrapper(original, state, resolveBakeryLevelClass());
+   }
 
-    @Redirect(
-            method = "buildPhysicsDataForBlock",
-            at = @At(value = "INVOKE",
-                     target = "Ldev/ryanhcode/sable/api/block/BlockWithSubLevelCollisionCallback;" +
-                              "sable$getCallback(Lnet/minecraft/world/level/block/state/BlockState;)" +
-                              "Ldev/ryanhcode/sable/api/physics/callback/BlockSubLevelCollisionCallback;",
-                     remap = false),
-            require = 0,
-            remap = false
-    )
-    private BlockSubLevelCollisionCallback wrapCallback(BlockState state) {
-        BlockSubLevelCollisionCallback original = BlockWithSubLevelCollisionCallback.sable$getCallback(state);
-        // Always wrap: for non-FRAGILE blocks original==null; the wrapper still fires
-        // sable$onCollision and records the block position, but returns NONE so physics is unchanged.
-        return new TrueImpactWrapper(original, state);
-    }
+   /**
+    * Diagnostic probe: the class name of the BlockGetter this bakery serves.
+    *
+    * <p>RapierVoxelColliderBakery takes a BlockGetter in its constructor and memoizes
+    * buildPhysicsDataForBlock per instance, so the host world and every sublevel plot get their own
+    * bakery — and therefore their own wrapped callback objects. That is why one collision produces two
+    * mirrored calls carrying different block states. This class name is the candidate replacement for
+    * the coordinate-range heuristic, which cannot work: plot coords (~2.048e7 here) and real world
+    * coords (arena drifted to -2.49e6 / 8.24e6 this run) overlap numerically.
+    *
+    * <p>Reflection with a declared-method fallback, because getLevel()'s visibility is not guaranteed.
+    * Runs once per (state, bakery) pair thanks to memoization, so the cost is irrelevant.
+    */
+   private String resolveBakeryLevelClass() {
+      Object self = (Object)this;
+      try {
+         return describeLevel(self.getClass().getMethod("getLevel").invoke(self));
+      } catch (Throwable direct) {
+         try {
+            java.lang.reflect.Method m = self.getClass().getDeclaredMethod("getLevel");
+            m.setAccessible(true);
+            return describeLevel(m.invoke(self));
+         } catch (Throwable declared) {
+            return "ERR:" + direct.getClass().getSimpleName() + "/" + declared.getClass().getSimpleName();
+         }
+      }
+   }
 
-    private static final class TrueImpactWrapper implements BlockSubLevelCollisionCallback {
+   /**
+    * Walks the whole wrapper chain and reports it as "A-&gt;B-&gt;C".
+    *
+    * <p>Sable nests these: getLevel() hands back its internal PhysicsColliderBlockGetter, whose 'level'
+    * field is a LevelAccelerator, whose 'level' field is the actual Level. Every wrapper reports the same
+    * class name for the overworld and for every plot, so only the innermost Level identifies the owner —
+    * that is what should replace the coordinate-range heuristic.
+    *
+    * <p>Each step scans declared fields for a BlockGetter-typed one instead of hardcoding field names, so
+    * it survives renames and extra layers. Bounded depth; stops when a layer adds nothing new.
+    */
+   private static String describeLevel(Object level) {
+      if (level == null) {
+         return "null";
+      }
 
-        private final BlockSubLevelCollisionCallback delegate; // null for non-FRAGILE blocks
-        private final BlockState state;
+      StringBuilder chain = new StringBuilder();
+      Object current = level;
 
-        TrueImpactWrapper(BlockSubLevelCollisionCallback delegate, BlockState state) {
-            this.delegate = delegate;
-            this.state    = state;
-        }
+      for (int depth = 0; depth < 5 && current != null; depth++) {
+         if (depth > 0) {
+            chain.append("->");
+         }
 
-        @Override
-        public CollisionResult sable$onCollision(BlockPos pos, BlockPos otherPos,
-                                                  Vector3d velocity, double speed) {
-            ResourceLocation loc = BuiltInRegistries.BLOCK.getKey(state.getBlock());
-            String blockId = (loc != null) ? loc.toString() : "unknown";
+         chain.append(current.getClass().getName());
+         Object next = unwrapBlockGetterField(current);
+         if (next == null) {
+            break;
+         }
 
-            // ── Damage pipeline: record to registry (unconditional, no flag gate) ──
-            // pos is world-space for terrain blocks (T-2 confirmed).
-            // Embedded-level coords are filtered inside the registry.
-            //
-            // Skip thin blocks (collisionShape maxY < 0.5): Sable fires onCollision for
-            // the entire block-grid cell, so low-profile blocks (rails, carpets, slabs at
-            // bottom) produce false positives when a body passes over their empty upper half.
-            // EmptyBlockGetter is sufficient for single-block shapes that don't depend on
-            // neighbours; fall back to recording on any exception.
-            boolean isThinBlock = false;
-            double shapeMaxY = Double.NaN;
-            boolean shapeEmpty = false;
+         current = next;
+      }
+
+      return chain.toString();
+   }
+
+   private static Object unwrapBlockGetterField(Object holder) {
+      Class<?> type = holder.getClass();
+
+      for (Class<?> k = type; k != null && k != Object.class; k = k.getSuperclass()) {
+         for (java.lang.reflect.Field f : k.getDeclaredFields()) {
+            if (java.lang.reflect.Modifier.isStatic(f.getModifiers())
+               || !net.minecraft.world.level.BlockGetter.class.isAssignableFrom(f.getType())) {
+               continue;
+            }
+
             try {
-                net.minecraft.world.phys.shapes.VoxelShape shape =
-                        state.getCollisionShape(
-                                net.minecraft.world.level.EmptyBlockGetter.INSTANCE,
-                                pos,
-                                net.minecraft.world.phys.shapes.CollisionContext.empty());
-                shapeEmpty = shape.isEmpty();
-                shapeMaxY  = shapeEmpty ? Double.NaN : shape.bounds().maxY;
-                // create:track* are intentionally allowed through even though maxY < 0.5,
-                // so that Path 1 can accumulate damage on them from physical impacts.
-                boolean isTrackBlock = blockId.startsWith("create:track");
-                isThinBlock = !shapeEmpty && shapeMaxY < 0.5 && !isTrackBlock;
-            } catch (Throwable ignored) {}
-            if (!isThinBlock) {
-                TrueImpactBlockCallbackRegistry.record(
-                        pos.getX(), pos.getY(), pos.getZ(), blockId, speed);
+               f.setAccessible(true);
+               Object v = f.get(holder);
+               if (v != null && v != holder) {
+                  return v;
+               }
+            } catch (Throwable var8) {
             }
-            if (io.github.omegau371.trueimpact.damage.ImpactRuntimeConfig.LOG_BLOCK_CALLBACK) {
-                org.apache.logging.log4j.LogManager.getLogger("true_impact")
-                        .info("[TI-CB] block={} pos=({},{},{}) speed={} shapeEmpty={} shapeMaxY={} isThin={} recorded={}",
-                                blockId, pos.getX(), pos.getY(), pos.getZ(),
-                                String.format("%.4f", speed),
-                                shapeEmpty,
-                                Double.isNaN(shapeMaxY) ? "N/A" : String.format("%.3f", shapeMaxY),
-                                isThinBlock, !isThinBlock);
+         }
+      }
+
+      return null;
+   }
+
+   private static final class TrueImpactWrapper implements BlockSubLevelCollisionCallback {
+      private final BlockSubLevelCollisionCallback delegate;
+      private final BlockState state;
+      private final String levelClass;
+
+      TrueImpactWrapper(BlockSubLevelCollisionCallback delegate, BlockState state, String levelClass) {
+         this.delegate = delegate;
+         this.state = state;
+         this.levelClass = levelClass;
+      }
+
+      public CollisionResult sable$onCollision(BlockPos pos, BlockPos otherPos, Vector3d velocity, double speed) {
+         ResourceLocation loc = BuiltInRegistries.BLOCK.getKey(this.state.getBlock());
+         String blockId = loc != null ? loc.toString() : "unknown";
+         boolean isThinBlock = false;
+         double shapeMaxY = Double.NaN;
+         boolean shapeEmpty = false;
+
+         try {
+            VoxelShape shape = this.state.getCollisionShape(EmptyBlockGetter.INSTANCE, pos, CollisionContext.empty());
+            shapeEmpty = shape.isEmpty();
+            shapeMaxY = shapeEmpty ? Double.NaN : shape.bounds().maxY;
+            boolean isTrackBlock = blockId.startsWith("create:track");
+            isThinBlock = !shapeEmpty && shapeMaxY < 0.5 && !isTrackBlock;
+         } catch (Throwable var16) {
+         }
+
+         if (!isThinBlock) {
+            TrueImpactBlockCallbackRegistry.record(pos.getX(), pos.getY(), pos.getZ(), blockId, speed);
+         }
+
+         if (ImpactRuntimeConfig.LOG_BLOCK_CALLBACK) {
+            boolean posChunk = false;
+            boolean otherChunk = false;
+
+            try {
+               net.minecraft.server.MinecraftServer srv = net.neoforged.neoforge.server.ServerLifecycleHooks.getCurrentServer();
+               if (srv != null) {
+                  net.minecraft.server.level.ServerLevel ow = srv.overworld();
+                  posChunk = ow.hasChunkAt(pos);
+                  if (otherPos != null) {
+                     otherChunk = ow.hasChunkAt(otherPos);
+                  }
+               }
+            } catch (Throwable t) {
             }
 
-            // ── Legacy victim capture for T-1/T-2 diagnostics ─────────────────────
-            boolean posLooksWorld = Math.abs(pos.getX()) <= 1_000_000
-                    && Math.abs(pos.getZ()) <= 1_000_000;
-            SableVictimCapture.captureCallbackBlock(blockId,
-                    pos.getX(), pos.getY(), pos.getZ(), posLooksWorld);
+            LogManager.getLogger("true_impact")
+               .info(
+                  "[TI-CB] block={} pos=({},{},{}) other=({},{},{}) speed={} posChunk={} otherChunk={} lvlCls={} shapeEmpty={} shapeMaxY={} isThin={} recorded={}",
+                  blockId,
+                  pos.getX(),
+                  pos.getY(),
+                  pos.getZ(),
+                  otherPos != null ? otherPos.getX() : Integer.MIN_VALUE,
+                  otherPos != null ? otherPos.getY() : Integer.MIN_VALUE,
+                  otherPos != null ? otherPos.getZ() : Integer.MIN_VALUE,
+                  String.format("%.4f", speed),
+                  posChunk,
+                  otherChunk,
+                  this.levelClass,
+                  shapeEmpty,
+                  Double.isNaN(shapeMaxY) ? "N/A" : String.format("%.3f", shapeMaxY),
+                  isThinBlock,
+                  !isThinBlock
+               );
+         }
 
-            // ── T-1: callback thread vs server thread ──────────────────────────────
-            if (DiagnosticConfig.is(DiagnosticConfig.LOG_T1_CALLBACK_THREAD)) {
-                Thread cb  = Thread.currentThread();
-                Thread srv = SableEventBridge.capturedServerThread;
-                boolean same = (srv != null) && (cb == srv);
-                ExperimentLog.info("[T-1] callbackThread=\"{}\" id={} isDaemon={}" +
-                        " serverThread=\"{}\" sameThread={} speed={}",
-                        cb.getName(), cb.getId(), cb.isDaemon(),
-                        srv != null ? srv.getName() : "unknown(not_yet_captured)",
-                        same, String.format("%.4f", speed));
-            }
+         boolean posLooksWorld = !TrueImpactBlockCallbackRegistry.isPlotSide(pos.getX(), pos.getZ());
+         SableVictimCapture.captureCallbackBlock(blockId, pos.getX(), pos.getY(), pos.getZ(), posLooksWorld);
+         if (DiagnosticConfig.is(DiagnosticConfig.LOG_T1_CALLBACK_THREAD)) {
+            Thread cb = Thread.currentThread();
+            Thread srv = SableEventBridge.capturedServerThread;
+            boolean same = srv != null && cb == srv;
+            ExperimentLog.info(
+               "[T-1] callbackThread=\"{}\" id={} isDaemon={} serverThread=\"{}\" sameThread={} speed={}",
+               cb.getName(),
+               cb.getId(),
+               cb.isDaemon(),
+               srv != null ? srv.getName() : "unknown(not_yet_captured)",
+               same,
+               String.format("%.4f", speed)
+            );
+         }
 
-            // ── T-2: raw callback coordinates ──────────────────────────────────────
-            if (DiagnosticConfig.is(DiagnosticConfig.LOG_T2_CALLBACK_COORD)) {
-                boolean mayBeEmbedded = Math.abs(pos.getX()) > 1_000_000
-                        || Math.abs(pos.getZ()) > 1_000_000;
-                ExperimentLog.info("[T-2] pos_raw=({},{},{}) velocity=({},{},{}) speed={}" +
-                        " mayBeEmbedded={} blockState={}",
-                        pos.getX(), pos.getY(), pos.getZ(),
-                        String.format("%.3f", velocity.x),
-                        String.format("%.3f", velocity.y),
-                        String.format("%.3f", velocity.z),
-                        String.format("%.4f", speed),
-                        mayBeEmbedded, state);
-            }
+         if (DiagnosticConfig.is(DiagnosticConfig.LOG_T2_CALLBACK_COORD)) {
+            boolean mayBeEmbedded = TrueImpactBlockCallbackRegistry.isPlotSide(pos.getX(), pos.getZ());
+            ExperimentLog.info(
+               "[T-2] pos_raw=({},{},{}) velocity=({},{},{}) speed={} mayBeEmbedded={} blockState={}",
+               pos.getX(),
+               pos.getY(),
+               pos.getZ(),
+               String.format("%.3f", velocity.x),
+               String.format("%.3f", velocity.y),
+               String.format("%.3f", velocity.z),
+               String.format("%.4f", speed),
+               mayBeEmbedded,
+               this.state
+            );
+         }
 
-            // ── Delegate to original callback (FRAGILE blocks: FragileBlockCallback) ─
-            if (delegate != null) {
-                return delegate.sable$onCollision(pos, otherPos, velocity, speed);
-            }
-            return CollisionResult.NONE;
-        }
-    }
+         return this.delegate != null ? this.delegate.sable$onCollision(pos, otherPos, velocity, speed) : CollisionResult.NONE;
+      }
+   }
 }

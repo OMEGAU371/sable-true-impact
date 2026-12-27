@@ -1,5 +1,6 @@
 package io.github.omegau371.trueimpact.client;
 
+import java.util.List;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.AbstractContainerWidget;
 import net.minecraft.client.gui.components.AbstractWidget;
@@ -11,188 +12,182 @@ import net.minecraft.client.gui.layouts.LinearLayout;
 import net.minecraft.client.gui.narration.NarrationElementOutput;
 import net.minecraft.network.chat.Component;
 import net.neoforged.neoforge.client.gui.ConfigurationScreen;
-import net.neoforged.neoforge.common.ModConfigSpec;
+import net.neoforged.neoforge.client.gui.ConfigurationScreen.ConfigurationListScreen;
+import net.neoforged.neoforge.client.gui.ConfigurationScreen.ConfigurationSectionScreen.Context;
+import net.neoforged.neoforge.common.ModConfigSpec.ConfigValue;
+import net.neoforged.neoforge.common.ModConfigSpec.ListValueSpec;
+import net.neoforged.neoforge.common.ModConfigSpec.Range;
+import net.neoforged.neoforge.common.ModConfigSpec.RestartType;
 
-import java.util.List;
+public class TrueImpactConfigurationListScreen<T> extends ConfigurationListScreen<T> {
+   private Button cancelButton;
 
-/**
- * Reskins list-value rows (used by "compactionRules" and any future list config): the
- * built-in ConfigurationListScreen's per-row up/down/delete buttons leave a permanent blank
- * gap where the up button would be on the first row (and where the down button would be on
- * the last row) -- the label always starts after both button slots regardless of whether
- * they're actually shown, so edge rows look lopsided next to middle rows that have both
- * buttons. This grows the remaining direction button to fill that gap instead, and for a
- * single-element list (neither button applies) gives the freed space to the label.
- *
- * createListLabel() does the button-growth reskin above. addFooter()/createCancelButton()
- * mirror TrueImpactConfigurationSectionScreen's Cancel button (this class is a sibling of
- * that one, not a subclass of it, so it can't just inherit the override) so a list-editing
- * screen like compactionRules discards its edits the same way any other screen does, instead
- * of falling back to the built-in single-step Undo button.
- */
-public class TrueImpactConfigurationListScreen<T> extends ConfigurationScreen.ConfigurationListScreen<T> {
+   public TrueImpactConfigurationListScreen(Context context, String key, Component title, ListValueSpec spec, ConfigValue<List<T>> valueList) {
+      super(context, key, title, spec, valueList);
+   }
 
-    private Button cancelButton;
+   public TrueImpactConfigurationListScreen<T> rebuild() {
+      this.setFocused(null);
+      super.rebuild();
+      return this;
+   }
 
-    public TrueImpactConfigurationListScreen(Context context, String key, Component title,
-            ModConfigSpec.ListValueSpec spec, ModConfigSpec.ConfigValue<List<T>> valueList) {
-        super(context, key, title, spec, valueList);
-    }
+   protected AbstractWidget createListLabel(int idx) {
+      return new TrueImpactConfigurationListScreen.GrowingListLabelWidget(
+         0, 0, 150, 20, Component.translatable("neoforge.configuration.uitext.listelement", new Object[]{idx}), idx
+      );
+   }
 
-    /**
-     * Widened to public (from protected) so TrueImpactConfigurationSectionScreen.createList()
-     * -- a sibling class, not this class or a subtype of it -- can call it on freshly built
-     * instances; Java's protected-access rule only allows that from the same or a subclass.
-     */
-    @Override
-    public TrueImpactConfigurationListScreen<T> rebuild() {
-        super.rebuild();
-        return this;
-    }
+   private void createCancelButton() {
+      this.cancelButton = Button.builder(Component.translatable("true_impact.cancelButton"), button -> {
+         while (this.undoManager.canUndo()) {
+            this.undoManager.undo();
+         }
 
-    @Override
-    protected AbstractWidget createListLabel(int idx) {
-        return new GrowingListLabelWidget(0, 0, Button.DEFAULT_WIDTH, Button.DEFAULT_HEIGHT,
-                Component.translatable("neoforge.configuration.uitext.listelement", idx), idx);
-    }
+         this.changed = false;
+         this.needsRestart = RestartType.NONE;
+         this.onClose();
+      }).tooltip(Tooltip.create(Component.translatable("true_impact.cancelButton.tooltip"))).width(120).build();
+   }
 
-    public class GrowingListLabelWidget extends AbstractContainerWidget {
-        protected final Button upButton = Button.builder(ConfigurationScreen.MOVE_LIST_ELEMENT_UP, this::up).build();
-        protected final Button downButton = Button.builder(ConfigurationScreen.MOVE_LIST_ELEMENT_DOWN, this::down).build();
-        protected final Button delButton = Button.builder(ConfigurationScreen.REMOVE_LIST_ELEMENT, this::rem).build();
-        protected final StringWidget label = new StringWidget(0, 0, 0, 0, Component.empty(), font).alignLeft();
-        protected final int idx;
-        protected final boolean isFirst;
-        protected final boolean isLast;
+   protected void addFooter() {
+      if (this.resetButton != null) {
+         if (this.cancelButton == null) {
+            this.createCancelButton();
+         }
 
-        public GrowingListLabelWidget(int x, int y, int width, int height, Component labelText, int idx) {
-            super(x, y, width, height, labelText);
-            this.idx = idx;
-            this.isFirst = idx == 0;
-            this.isLast = idx + 1 == cfgList.size();
-            label.setMessage(labelText);
-            checkButtons();
-            updateLayout();
-        }
+         LinearLayout linearlayout = (LinearLayout)this.layout.addToFooter(LinearLayout.horizontal().spacing(8));
+         linearlayout.addChild(this.resetButton);
+         linearlayout.addChild(this.cancelButton);
+         linearlayout.addChild(this.doneButton);
+      } else {
+         super.addFooter();
+      }
+   }
 
-        @Override
-        public void setX(int pX) { super.setX(pX); updateLayout(); }
+   public class GrowingListLabelWidget extends AbstractContainerWidget {
+      protected final Button upButton = Button.builder(ConfigurationScreen.MOVE_LIST_ELEMENT_UP, this::up).build();
+      protected final Button downButton = Button.builder(ConfigurationScreen.MOVE_LIST_ELEMENT_DOWN, this::down).build();
+      protected final Button delButton = Button.builder(ConfigurationScreen.REMOVE_LIST_ELEMENT, this::rem).build();
+      protected final StringWidget label = new StringWidget(0, 0, 0, 0, Component.empty(), TrueImpactConfigurationListScreen.this.font).alignLeft();
+      protected final int idx;
+      protected final boolean isFirst;
+      protected final boolean isLast;
 
-        @Override
-        public void setY(int pY) { super.setY(pY); updateLayout(); }
+      public GrowingListLabelWidget(int x, int y, int width, int height, Component labelText, int idx) {
+         super(x, y, width, height, labelText);
+         this.idx = idx;
+         this.isFirst = idx == 0;
+         this.isLast = idx + 1 == TrueImpactConfigurationListScreen.this.cfgList.size();
+         this.label.setMessage(labelText);
+         this.checkButtons();
+         this.updateLayout();
+      }
 
-        @Override
-        public void setHeight(int pHeight) { super.setHeight(pHeight); updateLayout(); }
+      public void setX(int pX) {
+         super.setX(pX);
+         this.updateLayout();
+      }
 
-        @Override
-        public void setWidth(int pWidth) { super.setWidth(pWidth); updateLayout(); }
+      public void setY(int pY) {
+         super.setY(pY);
+         this.updateLayout();
+      }
 
-        @Override
-        public void setSize(int pWidth, int pHeight) { super.setSize(pWidth, pHeight); updateLayout(); }
+      public void setHeight(int pHeight) {
+         super.setHeight(pHeight);
+         this.updateLayout();
+      }
 
-        protected void updateLayout() {
-            int h = getHeight();
-            int doubleSlot = 2 * h + 2;
+      public void setWidth(int pWidth) {
+         super.setWidth(pWidth);
+         this.updateLayout();
+      }
 
-            if (isFirst && isLast) {
-                // Single-element list: neither up nor down applies -- give the label the space.
-                label.setX(getX());
-                label.setWidth(getWidth() - h - 2);
-            } else if (isFirst) {
-                // No up button -- down button grows to occupy both slots.
-                downButton.setX(getX());
-                downButton.setWidth(doubleSlot);
-                label.setX(getX() + doubleSlot + 2);
-                label.setWidth(getWidth() - doubleSlot - 2 - (h + 2));
-            } else if (isLast) {
-                // No down button -- up button grows to occupy both slots.
-                upButton.setX(getX());
-                upButton.setWidth(doubleSlot);
-                label.setX(getX() + doubleSlot + 2);
-                label.setWidth(getWidth() - doubleSlot - 2 - (h + 2));
-            } else {
-                upButton.setX(getX());
-                upButton.setWidth(h);
-                downButton.setX(getX() + h + 2);
-                downButton.setWidth(h);
-                label.setX(getX() + 2 * 22);
-                label.setWidth(getWidth() - 3 * (h + 2));
-            }
-            delButton.setX(getX() + getWidth() - h);
-            delButton.setWidth(h);
+      public void setSize(int pWidth, int pHeight) {
+         super.setSize(pWidth, pHeight);
+         this.updateLayout();
+      }
 
-            upButton.setY(getY());
-            downButton.setY(getY());
-            delButton.setY(getY());
-            label.setY(getY());
+      protected void updateLayout() {
+         int h = this.getHeight();
+         int doubleSlot = 2 * h + 2;
+         if (this.isFirst && this.isLast) {
+            this.label.setX(this.getX());
+            this.label.setWidth(this.getWidth() - h - 2);
+         } else if (this.isFirst) {
+            this.downButton.setX(this.getX());
+            this.downButton.setWidth(doubleSlot);
+            this.label.setX(this.getX() + doubleSlot + 2);
+            this.label.setWidth(this.getWidth() - doubleSlot - 2 - (h + 2));
+         } else if (this.isLast) {
+            this.upButton.setX(this.getX());
+            this.upButton.setWidth(doubleSlot);
+            this.label.setX(this.getX() + doubleSlot + 2);
+            this.label.setWidth(this.getWidth() - doubleSlot - 2 - (h + 2));
+         } else {
+            this.upButton.setX(this.getX());
+            this.upButton.setWidth(h);
+            this.downButton.setX(this.getX() + h + 2);
+            this.downButton.setWidth(h);
+            this.label.setX(this.getX() + 44);
+            this.label.setWidth(this.getWidth() - 3 * (h + 2));
+         }
 
-            upButton.setHeight(h);
-            downButton.setHeight(h);
-            delButton.setHeight(h);
-            label.setHeight(h);
-        }
+         this.delButton.setX(this.getX() + this.getWidth() - h);
+         this.delButton.setWidth(h);
+         this.upButton.setY(this.getY());
+         this.downButton.setY(this.getY());
+         this.delButton.setY(this.getY());
+         this.label.setY(this.getY());
+         this.upButton.setHeight(h);
+         this.downButton.setHeight(h);
+         this.delButton.setHeight(h);
+         this.label.setHeight(h);
+      }
 
-        void up(Button button) { swap(idx - 1, false); }
-        void down(Button button) { swap(idx, false); }
-        void rem(Button button) { del(idx, false); }
+      void up(Button button) {
+         TrueImpactConfigurationListScreen.this.swap(this.idx - 1, false);
+      }
 
-        @Override
-        public List<? extends GuiEventListener> children() {
-            return List.of(upButton, label, downButton, delButton);
-        }
+      void down(Button button) {
+         TrueImpactConfigurationListScreen.this.swap(this.idx, false);
+      }
 
-        @Override
-        protected void renderWidget(GuiGraphics guiGraphics, int mouseX, int mouseY, float partialTick) {
-            checkButtons();
-            label.render(guiGraphics, mouseX, mouseY, partialTick);
-            if (!isFirst) {
-                upButton.render(guiGraphics, mouseX, mouseY, partialTick);
-            }
-            if (!isLast) {
-                downButton.render(guiGraphics, mouseX, mouseY, partialTick);
-            }
-            delButton.render(guiGraphics, mouseX, mouseY, partialTick);
-        }
+      void rem(Button button) {
+         TrueImpactConfigurationListScreen.this.del(this.idx, false);
+      }
 
-        protected void checkButtons() {
-            upButton.visible = !isFirst;
-            upButton.active = !isFirst && swap(idx - 1, true);
-            downButton.visible = !isLast;
-            downButton.active = !isLast && swap(idx, true);
-            ModConfigSpec.Range<Integer> sizeRange = spec.getSizeRange();
-            delButton.active = !cfgList.isEmpty() && (sizeRange == null || sizeRange.test(cfgList.size() - 1)) && del(idx, true);
-        }
+      public List<? extends GuiEventListener> children() {
+         return List.of(this.upButton, this.label, this.downButton, this.delButton);
+      }
 
-        @Override
-        protected void updateWidgetNarration(NarrationElementOutput narrationElementOutput) {
-            // Matches the built-in ListLabelWidget: no narration provided upstream either.
-        }
-    }
+      protected void renderWidget(GuiGraphics guiGraphics, int mouseX, int mouseY, float partialTick) {
+         this.checkButtons();
+         this.label.render(guiGraphics, mouseX, mouseY, partialTick);
+         if (!this.isFirst) {
+            this.upButton.render(guiGraphics, mouseX, mouseY, partialTick);
+         }
 
-    private void createCancelButton() {
-        cancelButton = Button.builder(Component.translatable("true_impact.cancelButton"), button -> {
-                    while (undoManager.canUndo()) {
-                        undoManager.undo();
-                    }
-                    changed = false;
-                    needsRestart = ModConfigSpec.RestartType.NONE;
-                    onClose();
-                })
-                .tooltip(Tooltip.create(Component.translatable("true_impact.cancelButton.tooltip")))
-                .width(Button.SMALL_WIDTH)
-                .build();
-    }
+         if (!this.isLast) {
+            this.downButton.render(guiGraphics, mouseX, mouseY, partialTick);
+         }
 
-    @Override
-    protected void addFooter() {
-        if (resetButton != null) {
-            if (cancelButton == null) createCancelButton();
-            LinearLayout linearlayout = layout.addToFooter(LinearLayout.horizontal().spacing(8));
-            linearlayout.addChild(resetButton);
-            linearlayout.addChild(cancelButton);
-            linearlayout.addChild(doneButton);
-        } else {
-            super.addFooter();
-        }
-    }
+         this.delButton.render(guiGraphics, mouseX, mouseY, partialTick);
+      }
+
+      protected void checkButtons() {
+         this.upButton.visible = !this.isFirst;
+         this.upButton.active = !this.isFirst && TrueImpactConfigurationListScreen.this.swap(this.idx - 1, true);
+         this.downButton.visible = !this.isLast;
+         this.downButton.active = !this.isLast && TrueImpactConfigurationListScreen.this.swap(this.idx, true);
+         Range<Integer> sizeRange = TrueImpactConfigurationListScreen.this.spec.getSizeRange();
+         this.delButton.active = !TrueImpactConfigurationListScreen.this.cfgList.isEmpty()
+            && (sizeRange == null || sizeRange.test(TrueImpactConfigurationListScreen.this.cfgList.size() - 1))
+            && TrueImpactConfigurationListScreen.this.del(this.idx, true);
+      }
+
+      protected void updateWidgetNarration(NarrationElementOutput narrationElementOutput) {
+      }
+   }
 }

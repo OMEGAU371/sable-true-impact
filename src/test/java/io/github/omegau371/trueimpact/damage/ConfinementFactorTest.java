@@ -268,27 +268,35 @@ class ConfinementFactorTest {
 
     @Test
     void overburden_matches_calibration_reference() {
-        // energy = depth * density * GRAVITY(9.8) * EFFICIENCY(0.15)
-        // 20 blocks of soft soil (1600 kg/m3): 20*1600*9.8*0.15 = 47,040 J
-        assertEquals(47_040.0, ConfinementFactor.overburdenEnergyJ(20, 1600.0), 1.0);
+        // energy = depth * (density/1000) * GRAVITY(9.8) * EFFICIENCY(0.15)
+        // The /1000 aligns real density (kg/m³) with Sable's block-density scale
+        // (0.25–8 kg/block) — the 0.5.11-delta overburden scale fix. Without it the
+        // overburden formula used real density against Sable's block masses, three
+        // orders of magnitude off, and drilling got stuck at 2–3 blocks deep.
+        // 20 blocks of soft soil (1600 kg/m3): 20*1.6*9.8*0.15 = 47.04 J
+        assertEquals(47.04, ConfinementFactor.overburdenEnergyJ(20, 1600.0), 1e-9);
     }
 
     @Test
-    void overburden_eventually_exceeds_obsidian_striker_threshold() {
-        // Obsidian breakThresholdJ ~= 28,075 J (hardness=50, blastResist=1200); the yield
-        // gate compares against strikerBreakJ * STRIKER_YIELD_TOLERANCE(1.5) = ~42,113 J.
-        // This is the actual bug this method exists to fix: sand's own tiny base threshold
-        // (~72 J) can never multiplicatively reach that bar, but real overburden energy at
-        // a plausible drilling depth does -- proving drilling through sand must eventually
-        // stop well short of bedrock instead of an unbounded descent.
+    void overburden_scale_aligned_is_inert_at_vanilla_depths() {
+        // After the 0.5.11-delta /1000 density-scale fix, overburden is no longer the
+        // mechanism that terminates deep soft-terrain drilling: at max vanilla depth
+        // (~64 blocks below surface) it contributes only ~150 J, far below any striker's
+        // yield bar (~42,108 J for an obsidian striker, hardness=50 blastResist=1200).
+        // The /1000 deliberately traded this away to fix drilling (overburden previously
+        // stuck drills at 2-3 blocks deep). Termination of an unbounded descent is now
+        // handled by other mechanics (energy budget exhaustion), not overburden.
+        // Revisit OVERBURDEN_EFFICIENCY calibration if overburden should gate again.
         double obsidianBreakJ = BlockHardnessProfile.breakThresholdJ(50f, 1200f);
         double yieldBar = obsidianBreakJ * 1.5;
-        double sandBreakJ = BlockHardnessProfile.breakThresholdJ(0.5f, 0.5f);
-        double overburdenAt20 = ConfinementFactor.overburdenEnergyJ(20, 1600.0);
-        assertTrue(sandBreakJ + overburdenAt20 > yieldBar,
-                "Sand's own threshold plus overburden at 20 blocks deep must exceed the "
-                        + "obsidian striker's yield bar (sandBreakJ=" + sandBreakJ
-                        + " overburden=" + overburdenAt20 + " bar=" + yieldBar + ")");
+        double overburdenAtMaxVanillaDepth = ConfinementFactor.overburdenEnergyJ(64, 1600.0);
+        assertTrue(overburdenAtMaxVanillaDepth < yieldBar,
+                "current calibration: overburden stays far below the obsidian striker bar at vanilla depths");
+
+        // The mechanism still exists and is monotonic — it only gates at depths far
+        // beyond the vanilla world (~17,900 blocks of soft soil to reach the bar).
+        double depthToBar = yieldBar / (1.6 * 9.8 * ImpactRuntimeConfig.OVERBURDEN_EFFICIENCY);
+        assertTrue(depthToBar > 1000, "overburden only gates at extreme (non-vanilla) depth");
     }
 
     @Test

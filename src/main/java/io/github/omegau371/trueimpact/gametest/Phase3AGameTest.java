@@ -68,7 +68,7 @@ private static void applyVelocity(ServerSubLevel sl, double vy) {
 
     // ── High-impact test: sublevel block should be destroyed ─────────────────
 
-    @GameTest(templateNamespace = TEMPLATE_NS, template = TEMPLATE, timeoutTicks = TIMEOUT)
+    @GameTest(batch = "ti_structures", templateNamespace = TEMPLATE_NS, template = TEMPLATE, timeoutTicks = TIMEOUT)
     public static void highImpact_sublevelBlockBreaks(GameTestHelper helper) {
         // ENABLE_BLOCK_BREAKING defaults to false for safety; must be true for Phase 3A tests.
         ImpactRuntimeConfig.ENABLE_BLOCK_BREAKING = true;
@@ -77,19 +77,19 @@ private static void applyVelocity(ServerSubLevel sl, double vy) {
                 SubLevelContainer.getContainer(helper.getLevel());
 
         // Spawn a single stone block as sublevel, 6 blocks above the floor.
-        Vector3d spawnPos = SableTestHelper.absolutePosition(helper, new Vector3d(0.5, 6.5, 0.5));
+        Vector3d spawnPos = SableTestHelper.absolutePosition(helper, new Vector3d(1.5, 6.5, 1.5));
         ServerSubLevel sl = SableTestHelper.spawnSingleBlockSubLevel(
                 container, spawnPos, Blocks.STONE.defaultBlockState());
         TrueImpactMod.LOGGER.info("[TI3A-TEST] spawned sl={}", sl);
 
-        // Wait 20 ticks for Sable to fully initialize the sublevel's rigid body,
+        // Wait 5 ticks for the rigid body to initialize while still airborne,
         // then fire it downward at 120 m/s.
         // mass ≈ 0.078 kpg → kImpact = 0.5 * 0.078 * 120² ≈ 562 J > 500 J STONE threshold.
         helper.startSequence()
-            .thenExecuteAfter(20, () -> {
+            .thenExecuteAfter(5, () -> {
                 RigidBodyHandle handle = RigidBodyHandle.of(sl);
                 boolean valid = handle != null && handle.isValid();
-                TrueImpactMod.LOGGER.info("[TI3A-TEST] @tick20 handle={} valid={}", handle != null, valid);
+                TrueImpactMod.LOGGER.info("[TI3A-TEST] @tick5 handle={} valid={}", handle != null, valid);
                 if (valid) {
                     handle.addLinearAndAngularVelocity(
                             new Vector3d(0.0, -120.0, 0.0),
@@ -103,7 +103,7 @@ private static void applyVelocity(ServerSubLevel sl, double vy) {
             .thenExecuteAfter(5, () -> {
                 SableImpactCapture.RuntimeStats s = SableImpactCapture.stats();
                 TrueImpactMod.LOGGER.info(
-                        "[TI3A-TEST] @tick25 processCalls={} worldSeen={} worldStatus={} worldKImpact={}",
+                        "[TI3A-TEST] @tick10 processCalls={} worldSeen={} worldStatus={} worldKImpact={}",
                         s.totalProcessCalls(), s.worldContactSeenLastTick(),
                         s.worldKImpactStatusLastTick(), s.worldKImpactLastTick());
             })
@@ -112,7 +112,7 @@ private static void applyVelocity(ServerSubLevel sl, double vy) {
                 SableImpactCapture.RuntimeStats s = SableImpactCapture.stats();
                 boolean broke = hasBroken(sl);
                 TrueImpactMod.LOGGER.info(
-                        "[TI3A-TEST] @tick95 processCalls={} worldStatus={} worldKImpact={} broke={}",
+                        "[TI3A-TEST] @tick80 processCalls={} worldStatus={} worldKImpact={} broke={}",
                         s.totalProcessCalls(), s.worldKImpactStatusLastTick(),
                         s.worldKImpactLastTick(), broke);
                 if (!broke) {
@@ -128,7 +128,7 @@ private static void applyVelocity(ServerSubLevel sl, double vy) {
 
     // ── Low-impact test: gentle contact should NOT destroy block ─────────────
 
-    @GameTest(templateNamespace = TEMPLATE_NS, template = TEMPLATE, timeoutTicks = TIMEOUT)
+    @GameTest(batch = "ti_structures", templateNamespace = TEMPLATE_NS, template = TEMPLATE, timeoutTicks = TIMEOUT)
     public static void lowImpact_sublevelBlockSurvives(GameTestHelper helper) {
         ServerSubLevelContainer container = (ServerSubLevelContainer)
                 SubLevelContainer.getContainer(helper.getLevel());
@@ -177,7 +177,7 @@ private static void applyVelocity(ServerSubLevel sl, double vy) {
     // The pair glass/stone works because the threshold ratio (500/45 = 11×) exceeds
     // the mass ratio (stone/glass ≈ 1.8×).
 
-    @GameTest(templateNamespace = TEMPLATE_NS, template = TEMPLATE, timeoutTicks = TIMEOUT)
+    @GameTest(batch = "ti_structures", templateNamespace = TEMPLATE_NS, template = TEMPLATE, timeoutTicks = TIMEOUT)
     public static void materialBoundary_glassBrakes_stoneDoesNot(GameTestHelper helper) {
         ImpactRuntimeConfig.ENABLE_BLOCK_BREAKING = true;
 
@@ -185,14 +185,14 @@ private static void applyVelocity(ServerSubLevel sl, double vy) {
                 SubLevelContainer.getContainer(helper.getLevel());
 
         ServerSubLevel slGlass = SableTestHelper.spawnSingleBlockSubLevel(container,
-                SableTestHelper.absolutePosition(helper, new Vector3d(0.5, 6.5, 0.5)),
+                SableTestHelper.absolutePosition(helper, new Vector3d(1.5, 6.5, 1.5)),
                 Blocks.GLASS.defaultBlockState());
         ServerSubLevel slStone = SableTestHelper.spawnSingleBlockSubLevel(container,
-                SableTestHelper.absolutePosition(helper, new Vector3d(3.5, 6.5, 0.5)),
+                SableTestHelper.absolutePosition(helper, new Vector3d(3.5, 6.5, 1.5)),
                 Blocks.STONE.defaultBlockState());
 
         helper.startSequence()
-            .thenExecuteAfter(20, () -> {
+            .thenExecuteAfter(5, () -> {
                 applyVelocity(slGlass, -20.0);
                 applyVelocity(slStone, -20.0);
             })
@@ -219,7 +219,7 @@ private static void applyVelocity(ServerSubLevel sl, double vy) {
     // Obsidian (stone-like density) stays well below the HIGH_STRENGTH 7500 J limit.
     // This proves the METAL → HIGH_STRENGTH threshold ladder is enforced correctly.
 
-    @GameTest(templateNamespace = TEMPLATE_NS, template = TEMPLATE, timeoutTicks = TIMEOUT)
+    @GameTest(batch = "ti_structures", templateNamespace = TEMPLATE_NS, template = TEMPLATE, timeoutTicks = TIMEOUT)
     public static void materialBoundary_ironBreaks_obsidianDoesNot(GameTestHelper helper) {
         ImpactRuntimeConfig.ENABLE_BLOCK_BREAKING = true;
 
@@ -227,14 +227,14 @@ private static void applyVelocity(ServerSubLevel sl, double vy) {
                 SubLevelContainer.getContainer(helper.getLevel());
 
         ServerSubLevel slIron = SableTestHelper.spawnSingleBlockSubLevel(container,
-                SableTestHelper.absolutePosition(helper, new Vector3d(0.5, 6.5, 0.5)),
+                SableTestHelper.absolutePosition(helper, new Vector3d(1.5, 6.5, 1.5)),
                 Blocks.IRON_BLOCK.defaultBlockState());
         ServerSubLevel slObsidian = SableTestHelper.spawnSingleBlockSubLevel(container,
-                SableTestHelper.absolutePosition(helper, new Vector3d(3.5, 6.5, 0.5)),
+                SableTestHelper.absolutePosition(helper, new Vector3d(3.5, 6.5, 1.5)),
                 Blocks.OBSIDIAN.defaultBlockState());
 
         helper.startSequence()
-            .thenExecuteAfter(20, () -> {
+            .thenExecuteAfter(5, () -> {
                 applyVelocity(slIron,     -60.0);
                 applyVelocity(slObsidian, -60.0);
             })
@@ -254,7 +254,7 @@ private static void applyVelocity(ServerSubLevel sl, double vy) {
     // Proves that the per-sublevel tracking (phase3aCpMap/phase3aSnapMap/phase3aKMap)
     // correctly enqueues independent damage events for each sublevel.
 
-    @GameTest(templateNamespace = TEMPLATE_NS, template = TEMPLATE, timeoutTicks = TIMEOUT)
+    @GameTest(batch = "ti_structures", templateNamespace = TEMPLATE_NS, template = TEMPLATE, timeoutTicks = TIMEOUT)
     public static void multiSublevel_allBreakSimultaneously(GameTestHelper helper) {
         ImpactRuntimeConfig.ENABLE_BLOCK_BREAKING = true;
 
@@ -262,17 +262,17 @@ private static void applyVelocity(ServerSubLevel sl, double vy) {
                 SubLevelContainer.getContainer(helper.getLevel());
 
         ServerSubLevel slA = SableTestHelper.spawnSingleBlockSubLevel(container,
-                SableTestHelper.absolutePosition(helper, new Vector3d(0.5, 6.5, 0.5)),
+                SableTestHelper.absolutePosition(helper, new Vector3d(1.5, 6.5, 1.5)),
                 Blocks.STONE.defaultBlockState());
         ServerSubLevel slB = SableTestHelper.spawnSingleBlockSubLevel(container,
-                SableTestHelper.absolutePosition(helper, new Vector3d(2.5, 6.5, 0.5)),
+                SableTestHelper.absolutePosition(helper, new Vector3d(3.5, 6.5, 1.5)),
                 Blocks.STONE.defaultBlockState());
         ServerSubLevel slC = SableTestHelper.spawnSingleBlockSubLevel(container,
-                SableTestHelper.absolutePosition(helper, new Vector3d(4.5, 6.5, 0.5)),
+                SableTestHelper.absolutePosition(helper, new Vector3d(2.5, 6.5, 3.5)),
                 Blocks.STONE.defaultBlockState());
 
         helper.startSequence()
-            .thenExecuteAfter(20, () -> {
+            .thenExecuteAfter(5, () -> {
                 applyVelocity(slA, -120.0);
                 applyVelocity(slB, -120.0);
                 applyVelocity(slC, -120.0);
@@ -295,7 +295,7 @@ private static void applyVelocity(ServerSubLevel sl, double vy) {
     //   stone kImpact ≈ 4000-5000 J  > 500 J  (STONE)        → should break (control)
     //   obsidian kImpact expected < 7500 J (HIGH_STRENGTH)    → should survive
 
-    @GameTest(templateNamespace = TEMPLATE_NS, template = TEMPLATE, timeoutTicks = TIMEOUT)
+    @GameTest(batch = "ti_structures", templateNamespace = TEMPLATE_NS, template = TEMPLATE, timeoutTicks = TIMEOUT)
     public static void highStrength_obsidianSurvivesModerateImpact(GameTestHelper helper) {
         ImpactRuntimeConfig.ENABLE_BLOCK_BREAKING = true;
 
@@ -303,14 +303,14 @@ private static void applyVelocity(ServerSubLevel sl, double vy) {
                 SubLevelContainer.getContainer(helper.getLevel());
 
         ServerSubLevel slStone   = SableTestHelper.spawnSingleBlockSubLevel(container,
-                SableTestHelper.absolutePosition(helper, new Vector3d(0.5, 6.5, 0.5)),
+                SableTestHelper.absolutePosition(helper, new Vector3d(1.5, 6.5, 1.5)),
                 Blocks.STONE.defaultBlockState());
         ServerSubLevel slObsidian = SableTestHelper.spawnSingleBlockSubLevel(container,
-                SableTestHelper.absolutePosition(helper, new Vector3d(3.5, 6.5, 0.5)),
+                SableTestHelper.absolutePosition(helper, new Vector3d(3.5, 6.5, 1.5)),
                 Blocks.OBSIDIAN.defaultBlockState());
 
         helper.startSequence()
-            .thenExecuteAfter(20, () -> {
+            .thenExecuteAfter(5, () -> {
                 applyVelocity(slStone,    -60.0);
                 applyVelocity(slObsidian, -60.0);
             })
@@ -335,7 +335,7 @@ private static void applyVelocity(ServerSubLevel sl, double vy) {
     // on the INTACT/BRUISED edge -- a coin-flip pass/fail, not a real margin).
     // This is the canonical test that SublevelDamageAccumulator feeds crack packets correctly.
 
-    @GameTest(templateNamespace = TEMPLATE_NS, template = TEMPLATE, timeoutTicks = TIMEOUT)
+    @GameTest(batch = "ti_structures", templateNamespace = TEMPLATE_NS, template = TEMPLATE, timeoutTicks = TIMEOUT)
     public static void crackOverlay_stoneShowsCrackBeforeBreaking(GameTestHelper helper) {
         ImpactRuntimeConfig.ENABLE_BLOCK_BREAKING = true;
 
@@ -343,11 +343,11 @@ private static void applyVelocity(ServerSubLevel sl, double vy) {
                 SubLevelContainer.getContainer(helper.getLevel());
 
         ServerSubLevel sl = SableTestHelper.spawnSingleBlockSubLevel(container,
-                SableTestHelper.absolutePosition(helper, new Vector3d(0.5, 6.5, 0.5)),
+                SableTestHelper.absolutePosition(helper, new Vector3d(1.5, 6.5, 1.5)),
                 Blocks.STONE.defaultBlockState());
 
         helper.startSequence()
-            .thenExecuteAfter(20, () -> applyVelocity(sl, -20.0))
+            .thenExecuteAfter(5, () -> applyVelocity(sl, -20.0))
             .thenExecuteAfter(70, () -> {
                 boolean broke = hasBroken(sl);
                 // Single block sublevel: local coords are always (0, 0, 0).
@@ -386,19 +386,19 @@ private static void applyVelocity(ServerSubLevel sl, double vy) {
 
     // ── Material variety: glass sublevel should break at lower energy ─────────
 
-    @GameTest(templateNamespace = TEMPLATE_NS, template = TEMPLATE, timeoutTicks = TIMEOUT)
+    @GameTest(batch = "ti_structures", templateNamespace = TEMPLATE_NS, template = TEMPLATE, timeoutTicks = TIMEOUT)
     public static void highImpact_glassSublevelBreaks(GameTestHelper helper) {
         ImpactRuntimeConfig.ENABLE_BLOCK_BREAKING = true;
 
         ServerSubLevelContainer container = (ServerSubLevelContainer)
                 SubLevelContainer.getContainer(helper.getLevel());
 
-        Vector3d spawnPos = SableTestHelper.absolutePosition(helper, new Vector3d(0.5, 6.5, 0.5));
+        Vector3d spawnPos = SableTestHelper.absolutePosition(helper, new Vector3d(1.5, 6.5, 1.5));
         ServerSubLevel sl = SableTestHelper.spawnSingleBlockSubLevel(
                 container, spawnPos, Blocks.GLASS.defaultBlockState());
 
         helper.startSequence()
-            .thenExecuteAfter(20, () -> {
+            .thenExecuteAfter(5, () -> {
                 RigidBodyHandle handle = RigidBodyHandle.of(sl);
                 if (handle != null && handle.isValid()) {
                     handle.addLinearAndAngularVelocity(

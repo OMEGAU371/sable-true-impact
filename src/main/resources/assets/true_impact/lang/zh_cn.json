@@ -47,6 +47,8 @@
   "true_impact.configuration.metalBreakMultiplier.tooltip": "金属材质(铁、金、铜)的破坏倍率。基础阈值:1800 J。",
   "true_impact.configuration.highStrengthBreakMultiplier": "高强度材质破坏倍率",
   "true_impact.configuration.highStrengthBreakMultiplier.tooltip": "高强度材质(黑曜石、下界合金)的破坏倍率。基础阈值:7500 J。",
+  "true_impact.configuration.blockStrengthOverrides": "逐方块强度覆盖",
+  "true_impact.configuration.blockStrengthOverrides.tooltip": "每行一条覆盖,格式:「方块ID;倍率」,例如 minecraft:netherite_block;2.0——在该方块原有的(基于原版硬度计算的)裂纹/破坏阈值以及上面材质大类倍率的基础上,再对这一个具体方块 ID 额外乘一次倍率。适合单独调整某个方块比它所在材质大类更硬或更软,而不影响同类的其他方块。用界面内的叉号和加号按钮增删条目。默认为空(不覆盖任何方块)。格式错误的行会被忽略。",
 
   "true_impact.configuration.compaction": "压实",
   "true_impact.configuration.compaction.tooltip": "松软地表方块被压实成更致密的形态(草方块→泥土等),属于转换而非伤害,和「世界方块受损」相互独立。",
@@ -104,6 +106,12 @@
   "true_impact.configuration.trainDerailThreshold.tooltip": "使机械动力列车脱轨所需的最低撞击能量(J)。默认 800 J ≈ 一次严重碰撞。数值越低越容易脱轨。",
   "true_impact.configuration.minecartKillThreshold": "矿车摧毁阈值",
   "true_impact.configuration.minecartKillThreshold.tooltip": "摧毁矿车 contraption 所需的最低撞击能量(J)。默认 500 J ≈ 中到重度碰撞。数值越低矿车越脆弱。",
+
+  "true_impact.configuration.createAeronautics": "机械动力：航空学",
+  "true_impact.configuration.enableHandleMassGradient": "启用把手质量渐变",
+  "true_impact.configuration.enableHandleMassGradient.tooltip": "Simulated 模组把手抓取结构的拉力强度，按结构质量相对玩家质量的比例连续缩放——轻结构正常移动，重得多的结构依然能抓住但几乎拉不动，而不是所有结构不分轻重都同样容易被甩飞。",
+  "true_impact.configuration.playerDefaultMassKg": "玩家默认质量(kg)",
+  "true_impact.configuration.playerDefaultMassKg.tooltip": "上面把手抓取力度缩放所使用的玩家假定质量(kg)。",
 
   "true_impact.configuration.crackOverlay": "裂纹",
   "true_impact.configuration.crackOverlay.tooltip": "裂纹贴图的网络更新频率。",

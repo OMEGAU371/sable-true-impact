@@ -1,7 +1,7 @@
 plugins {
     id 'java-library'
     id 'maven-publish'
-    id 'net.neoforged.moddev' version '2.0.141'
+    id 'net.neoforged.moddev' version '2.0.148'
     id 'idea'
 }
 
@@ -12,21 +12,22 @@ tasks.named('wrapper', Wrapper).configure {
 version = mod_version
 group = mod_group_id
 
+// Windows test-worker @argfile encoding bug: Gradle writes test-worker classpath
+// files as UTF-8 but the JVM reads them with the platform ANSI codepage (GBK on
+// Chinese Windows). Any non-ASCII char in the classpath (here the "项目" project
+// folder) is mangled, so the worker can't find its own classes. Relocating buildDir
+// to an ASCII path keeps every classpath entry ASCII. The trailing "/build" segment
+// must be preserved: ArchUnit's DoNotIncludeTests identifies test classes by the
+// location regex ".*/build/classes/([^/]+/)?test/.*".
+def projectPath = layout.projectDirectory.asFile.absolutePath
+def projectPathIsAscii = projectPath == new String(projectPath.getBytes('US-ASCII'), 'US-ASCII')
+if (!projectPathIsAscii) {
+    layout.buildDirectory = file("${System.getProperty('user.home')}/Desktop/ti-build/${project.name}/build")
+}
+
 repositories {
     mavenCentral()
     flatDir { dirs 'libs' }
-    // sable-companion (math utilities; version 1.6.0 unchanged in Sable 2.0.x)
-    exclusiveContent {
-        forRepository {
-            maven {
-                name = "RyanHCode"
-                url = "https://maven.ryanhcode.dev/releases"
-            }
-        }
-        filter {
-            includeGroup("dev.ryanhcode.sable-companion")
-        }
-    }
 }
 
 base {
@@ -41,9 +42,11 @@ java {
 neoForge {
     version = project.neo_version
 
-    parchment {
-        mappingsVersion = project.parchment_mappings_version
-        minecraftVersion = project.parchment_minecraft_version
+    if (providers.gradleProperty("withParchment").isPresent()) {
+        parchment {
+            mappingsVersion = project.parchment_mappings_version
+            minecraftVersion = project.parchment_minecraft_version
+        }
     }
 
     runs {
@@ -58,6 +61,7 @@ neoForge {
         }
         gameTestServer {
             type = "gameTestServer"
+            systemProperty "tiTestOrigin", providers.gradleProperty("tiTestOrigin").getOrElse("256")
             programArgument '--nogui'
             // true_impact: our @GameTestHolder namespace (enables registration filter).
             // sable: REQUIRED — NeoForge filters tests by BOTH test namespace AND templateNamespace.
@@ -88,11 +92,11 @@ configurations {
 
 dependencies {
     // Sable physics engine — compile-only optional dependency.
-    // At runtime, sable-neoforge-1.21.1-2.0.1.jar must be present in the mods folder.
+    // At runtime, sable-neoforge-1.21.1-2.0.7.jar must be present in the mods folder.
     // All Sable API usage is guarded behind DistInfo.isSableLoaded() checks.
-    compileOnly "blank:sable-neoforge-1.21.1:2.0.1"
-    compileOnly "blank:sable-rapier:2.0.1"
-    compileOnly "dev.ryanhcode.sable-companion:sable-companion-common-1.21.1:1.6.0"
+    compileOnly "blank:sable-neoforge-1.21.1:2.0.7"
+    compileOnly "blank:sable-rapier:2.0.7"
+    compileOnly "blank:sable-companion-common-1.21.1:1.6.0"
 
     testImplementation platform("org.junit:junit-bom:5.11.0")
     testImplementation "org.junit.jupiter:junit-jupiter"
@@ -158,7 +162,7 @@ tasks.named('jar') {
     // GameTest classes only run under neoforge.enabledGameTestNamespaces, which dev runs set
     // via neoForge.runs (loaded straight from sourceSets.main, not this JAR) — see line ~52/57/70.
     // A packaged JAR never has that system property set, so shipping them is dead weight.
-    exclude 'io/github/omegau371/trueimpact/gametest/**'
+    exclude 'io/github/omegau371/trueimpact/gametest/**', 'io/github/omegau371/trueimpact/mixin/TestOriginMixin.class'
 }
 
 // ── Deploy task ───────────────────────────────────────────────────────────────
@@ -198,7 +202,9 @@ tasks.register('deploy') {
     notCompatibleWithConfigurationCache('Uses raw File/jar API at execution time')
 
     doLast {
-        def libsDir = new File(rootDir, 'build/libs')
+        // Use buildDir (which may be relocated to an ASCII path — see the
+        // buildDir relocation block at the top), not rootDir.
+        def libsDir = layout.buildDirectory.dir('libs').get().asFile
         // Explicit JAR name — no ambiguity, no listFiles()[0] guessing
         def mainJarName = "${mod_id}-${mod_version}.jar"
         def builtJar = new File(libsDir, mainJarName)
@@ -237,7 +243,7 @@ tasks.register('deploy') {
 //
 // After server starts, verify in logs:
 //   - "[Sable] ..." lines appear (Sable detected)
-//   - "[TI MixinPlugin] Sable 1.2.x detected — applying Sable mixins" or similar
+//   - "[TI MixinPlugin] Sable 2.0.7 detected — applying Sable mixins" or similar
 //   - NO "target class ... is not loaded" WARNs from Mixin
 //   - /trueimpact experiment t4 bodies → responds (not "unknown command")
 //
@@ -247,7 +253,7 @@ tasks.register('copySableToRunMods') {
     description = 'Copy Sable NeoForge JAR to run/mods/ for with-Sable runServer verification. run/ is git-ignored.'
     notCompatibleWithConfigurationCache('Accesses file system at execution time for dev-only helper')
     doLast {
-        def sableJar = file('libs/sable-neoforge-1.21.1-2.0.1.jar')
+        def sableJar = file('libs/sable-neoforge-1.21.1-2.0.7.jar')
         if (!sableJar.exists()) {
             throw new GradleException(
                 "Sable JAR not found at expected path: ${sableJar}\n" +
