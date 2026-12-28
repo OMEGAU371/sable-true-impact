@@ -63,10 +63,12 @@ public final class SableEventBridge {
       }
    }
 
+   private static final StaffLandingGuard<ServerSubLevel> landing = new StaffLandingGuard<>();
+
    public static void onPreStep(SubLevelPhysicsSystem system) {
       int substep = SableBodyReader.substepIndex(system);
       if (substep == 0) {
-         SableImpactCapture.setDragged(PhysicsStaffCompat.dragged(system.getLevel()));
+         SableImpactCapture.setDragged(java.util.Set.of());
          SableVictimCapture.clearForTick();
          TrueImpactBlockCallbackRegistry.clear();
       }
@@ -82,13 +84,19 @@ public final class SableEventBridge {
                // Plot centres must be known before any collision callback this tick: the callback wrapper uses
                // them to tell a sublevel block from a world block. TrueImpactBlockCallbackRegistry.clear(),
                // which runs earlier in this method, has already emptied the list.
+               var held = PhysicsStaffCompat.dragged(system.getLevel());
+               var protectedIds = new java.util.HashSet<Integer>();
                for (ServerSubLevel slc : subLevels) {
+                  if (!slc.isRemoved() && landing.protects(slc, tick, held.contains(slc.getRuntimeId()))) {
+                     protectedIds.add(slc.getRuntimeId());
+                  }
                   if (!slc.isRemoved()) {
                      BlockPos center = slc.getPlot().getCenterBlock();
                      TrueImpactBlockCallbackRegistry.addPlotCenter(center.getX(), center.getZ());
                   }
                }
 
+               SableImpactCapture.setDragged(java.util.Set.copyOf(protectedIds));
                for (ServerSubLevel sl : subLevels) {
                   if (!sl.isRemoved()) {
                      try {
