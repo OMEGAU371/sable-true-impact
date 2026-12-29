@@ -6,6 +6,18 @@ Version scheme: `MAJOR.MINOR.PATCH-PHASE[-build]`
 
 ---
 
+## [0.5.20-delta] — 2026-12-30
+
+### Added
+- Impact damage now follows single-material covers from Create, Copycats+ and FramedBlocks.
+- Experimental impact shear can break thin connections when a structure strikes terrain sideways. Set `advanced.damageMultipliers.enableImpactShear` to `true` to opt in.
+
+### Fixed
+- Changing a cover clears stale damage and crack overlays on the next hit.
+- Pending impacts and accumulated structure damage are isolated by dimension.
+- Sable now handles separation after fractures. Block drops require successful removal.
+- Create item drains and millstones keep their contents during assembly without dropping extra items.
+
 ## [0.5.0-delta] — 2026-07-10
 
 Config redesign: clearer section layout, single-hit vs. accumulation crack semantics, gate consistency

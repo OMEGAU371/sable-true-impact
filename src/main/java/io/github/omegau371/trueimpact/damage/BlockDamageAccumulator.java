@@ -2,6 +2,7 @@ package io.github.omegau371.trueimpact.damage;
 
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.function.Consumer;
 
 public final class BlockDamageAccumulator {
    private static final Map<BlockDamageAccumulator.AccKey, BlockDamageAccumulator.Entry> entries = new LinkedHashMap<>();
@@ -11,9 +12,20 @@ public final class BlockDamageAccumulator {
    }
 
    public static BlockDamageAccumulator.Snapshot accumulate(DeferredDamageEvent event) {
+      return accumulate(event, event.victimBlock(), key -> {});
+   }
+
+   /** A cover can change material while the block ID and position stay the same. */
+   public static Snapshot accumulate(DeferredDamageEvent event, String materialId, Consumer<AccKey> onMaterialChange) {
       double rawImpact = event.kImpact();
       double effectiveJ = Math.min(rawImpact, event.threshold());
       BlockDamageAccumulator.AccKey key = new BlockDamageAccumulator.AccKey(event.levelKey(), event.posX(), event.posY(), event.posZ(), event.victimBlock());
+      Entry entry = entries.get(key);
+      if (entry != null && !java.util.Objects.equals(entry.materialId, materialId)) {
+         removeEntry(key);
+         onMaterialChange.accept(key);
+         entry = null;
+      }
       if (!ImpactRuntimeConfig.ENABLE_DAMAGE_ACCUMULATION) {
          entries.remove(key);
          BlockDamageAccumulator.Snapshot oneShot = new BlockDamageAccumulator.Snapshot(
@@ -30,12 +42,10 @@ public final class BlockDamageAccumulator {
          lastUpdatedSnapshot = oneShot;
          return oneShot;
       } else if (effectiveJ < ImpactRuntimeConfig.SUBLEVEL_ELASTIC_FLOOR * event.threshold()) {
-         BlockDamageAccumulator.Entry existing = entries.get(key);
-         return existing != null ? existing.toSnapshot(key) : null;
+         return entry != null ? entry.toSnapshot(key) : null;
       } else {
-         BlockDamageAccumulator.Entry entry = entries.get(key);
          if (entry == null) {
-            entry = new BlockDamageAccumulator.Entry(event.materialClass(), event.threshold(), rawImpact, effectiveJ, event.serverTick());
+            entry = new BlockDamageAccumulator.Entry(materialId, event.materialClass(), event.threshold(), rawImpact, effectiveJ, event.serverTick());
             entries.put(key, entry);
          } else {
             entry.decayTo(event.serverTick(), ImpactRuntimeConfig.SUBLEVEL_DAMAGE_HALF_LIFE_TICKS);
@@ -77,6 +87,7 @@ public final class BlockDamageAccumulator {
    }
 
    private static final class Entry {
+      final String materialId;
       final MaterialThresholdProfile.MaterialClass materialClass;
       final double thresholdJ;
       double accumulatedEffectiveDamageJ;
@@ -86,7 +97,8 @@ public final class BlockDamageAccumulator {
       int hitCount;
       DamageState damageState;
 
-      Entry(MaterialThresholdProfile.MaterialClass mc, double threshold, double rawImpact, double effectiveDamage, long tick) {
+      Entry(String materialId, MaterialThresholdProfile.MaterialClass mc, double threshold, double rawImpact, double effectiveDamage, long tick) {
+         this.materialId = materialId;
          this.materialClass = mc;
          this.thresholdJ = threshold;
          this.accumulatedEffectiveDamageJ = effectiveDamage;

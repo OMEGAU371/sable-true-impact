@@ -25,6 +25,12 @@ public final class MaterialResponsePlanner {
       return first;
    }
 
+   /** A replacement block or cover at this position starts a new damage cycle. */
+   public static void forget(BlockDamageAccumulator.AccKey key) {
+      breakScheduledKeys.remove(key);
+      debrisDroppedKeys.remove(key);
+   }
+
    public static boolean hasBreakScheduled(BlockDamageAccumulator.AccKey key) {
       return breakScheduledKeys.contains(key);
    }

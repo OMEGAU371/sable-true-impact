@@ -57,6 +57,8 @@
   "true_impact.configuration.totalDamageMultiplier": "Total Damage Multiplier",
   "true_impact.configuration.physicsStructureDamageMultiplier": "Physics Structure Damage Multiplier",
   "true_impact.configuration.worldBlockDamageMultiplier": "World Block Damage Multiplier",
+  "true_impact.configuration.enableImpactShear": "Impact Shear (experimental)",
+  "true_impact.configuration.enableImpactShear.tooltip": "Terrain impacts can sever thin sections of structures, including player builds. Requires structure damage and block breaking.",
   "true_impact.configuration.physicsStructureElasticFloor": "Physics Structure Elastic Floor",
   "true_impact.configuration.physicsStructureDamageHalfLife": "Physics Structure Damage Half-Life",
   "true_impact.configuration.physicsStructureMaxImpactSpeed": "Physics Structure Max Impact Speed",

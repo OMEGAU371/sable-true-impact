@@ -2,7 +2,7 @@
 
 **Physics-based structural damage for [Sable](https://github.com/ryanhcode/sable) — damage thresholds derived from real block data, mutual structure-vs-structure damage, and energy-driven terrain penetration.**
 
-NeoForge 1.21.1 · Java 21 · Mod ID: `true_impact` · Current: `0.5.0-delta`
+NeoForge 1.21.1 · Java 21 · Mod ID: `true_impact` · Current: `0.5.20-delta`
 
 💬 **QQ 交流群 / QQ Group:`775113798`** | **Discord:`https://discord.com/invite/QrRpR8XMHs`** — bugs, feedback, discussion welcome / 欢迎反馈问题、交流想法
 
@@ -33,6 +33,18 @@ than the same material sitting exposed on the surface. Light, repeated contact b
 configurable fatigue threshold causes no damage at all, and accumulated damage decays over time
 if a structure isn't hit again — so casual handling doesn't slowly wear a build down to nothing.
 
+### Cover materials and impact shear
+
+True Impact uses the cover material of supported Create, Copycats+ and FramedBlocks
+blocks when calculating impact damage. Empty or ambiguous covers use the host block.
+Changing the cover clears its previous damage on the next hit.
+
+Experimental impact shear lets a sideways terrain impact break a thin joint away from
+the contact point. It is **off by default**. To enable it, set `enableImpactShear = true`
+under `[advanced.damageMultipliers]` in `true_impact-server.toml`. Keep structure damage
+and block breaking enabled. This can split player builds. The current model evaluates
+axis-aligned sections of up to four blocks and leaves separation to Sable.
+
 ### Structural mechanics
 
 When a block is destroyed, the resulting stress can propagate through the structure and split it
@@ -57,7 +69,7 @@ occupied minecart contraptions are destroyed outright on sufficiently high-speed
 |---|---|---|
 | Minecraft | 1.21.1 | Yes |
 | NeoForge | 21.1.228+ | Yes |
-| Sable | 2.0.1 | Yes (mod loads without it, but does nothing) |
+| Sable | 2.0.7 (tested) | Yes (mod loads without it, but does nothing) |
 | Create | 6.0.10+ | Optional (enables contraption anchor damage) |
 
 ## Commands
@@ -149,6 +161,16 @@ True Impact 给 Sable 模拟的物理结构和周围世界加入了基于物理�
 接触完全不造成伤害,累积的伤害如果不再被命中还会随时间衰减——所以日常操作不会把一个建筑
 慢慢磨没。
 
+### 覆面材料与撞击剪切
+
+True Impact 会按 Create、Copycats+ 和 FramedBlocks 支持的覆面材料计算撞击伤害。
+空白或多种材料冲突时采用本体属性。更换覆面后，下次受击会清除旧材料留下的损伤。
+
+实验性撞击剪切允许横向撞击地形的结构在远离撞击点的薄弱接头处断开，**默认关闭**。
+要开启此功能，请在 `true_impact-server.toml` 的 `[advanced.damageMultipliers]` 下设置
+`enableImpactShear = true`，并开启物理结构伤害和方块破坏。该选项也会影响玩家建造的结构。
+当前算法沿刚体局部轴评估最多含四个方块的截面，断开后由 Sable 分离刚体。
+
 ### 结构力学
 
 方块被摧毁时,产生的应力可能沿结构传播,并沿断裂处把结构拆成独立的几块。能量足够的撞击不会
@@ -169,7 +191,7 @@ True Impact 给 Sable 模拟的物理结构和周围世界加入了基于物理�
 |---|---|---|
 | Minecraft | 1.21.1 | 是 |
 | NeoForge | 21.1.228+ | 是 |
-| Sable | 2.0.1 | 是(没装也能进游戏,但不会有任何效果) |
+| Sable | 2.0.7（实测） | 是(没装也能进游戏,但不会有任何效果) |
 | Create | 6.0.10+ | 可选(启用契约装置锚点伤害) |
 
 ## 命令

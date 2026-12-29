@@ -87,6 +87,8 @@
   "true_impact.configuration.physicsStructureDamageMultiplier.tooltip": "仅对物理结构方块额外生效的伤害倍率。",
   "true_impact.configuration.worldBlockDamageMultiplier": "世界方块受伤倍率",
   "true_impact.configuration.worldBlockDamageMultiplier.tooltip": "仅对世界方块额外生效的伤害倍率。",
+  "true_impact.configuration.enableImpactShear": "撞击剪切（实验性）",
+  "true_impact.configuration.enableImpactShear.tooltip": "地形撞击可剪断物理结构的薄弱截面，包括玩家建造的结构。需要开启物理结构伤害和方块破坏。",
   "true_impact.configuration.physicsStructureElasticFloor": "物理结构弹性下限",
   "true_impact.configuration.physicsStructureElasticFloor.tooltip": "弹性下限(疲劳极限):单次撞击若低于方块调整后破坏阈值的这个比例,造成的伤害为零——纯弹性接触。用于防止轻微反复接触(比如晃动结构)通过无限累积把方块磨碎。默认 0.2(20%)。",
   "true_impact.configuration.physicsStructureDamageHalfLife": "物理结构损伤半衰期",

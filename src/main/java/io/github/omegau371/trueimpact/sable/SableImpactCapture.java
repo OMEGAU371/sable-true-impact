@@ -254,6 +254,9 @@ public final class SableImpactCapture {
                   BodySnapshot aSnap = snapA != null ? snapA : snapB;
                   int aId = snapA != null ? idA : idB;
                   worldDiagActiveId = aId;
+                  if (ImpactRuntimeConfig.ENABLE_IMPACT_SHEAR && (snapA != null ? idB : idA) == -1) {
+                     ShearContacts.record(levelKey, serverTick, aSnap, tickStartVels.get(aId), data, base, snapA != null);
+                  }
                   if (Double.isNaN(worldContactNormalX)) {
                      double nx;
                      double ny;

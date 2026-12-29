@@ -77,6 +77,7 @@ public final class TrueImpactConfig {
    public static final IntValue FEEDBACK_COOLDOWN_TICKS;
    public static final IntValue FEEDBACK_BUDGET_PER_TICK;
    public static final BooleanValue LOG_PHASE3A_VERBOSE;
+   public static final BooleanValue ENABLE_IMPACT_SHEAR;
    public static final DoubleValue SUBLEVEL_ELASTIC_FLOOR;
    public static final IntValue SUBLEVEL_DAMAGE_HALF_LIFE_TICKS;
    public static final DoubleValue SUBLEVEL_MAX_DELTA_V_MS;
@@ -314,6 +315,10 @@ public final class TrueImpactConfig {
          .defineInRange("physicsStructureDamageMultiplier", 1.0, 0.1, 10.0);
       WORLD_BLOCK_DAMAGE_MULTIPLIER = b.comment("Additional damage multiplier applied only to world blocks.")
          .defineInRange("worldBlockDamageMultiplier", 1.0, 0.1, 10.0);
+      ENABLE_IMPACT_SHEAR = b.comment(
+         "Experimental terrain-impact shear on thin load-bearing sections. May split player-built structures.",
+         "Uses a bounded share of the existing impact energy. Requires structure damage and block breaking."
+      ).define("enableImpactShear", false);
       SUBLEVEL_ELASTIC_FLOOR = b.comment(
             new String[]{
                "Elastic floor (fatigue limit): a single hit below this fraction of a block's",

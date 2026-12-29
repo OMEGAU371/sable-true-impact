@@ -2,16 +2,22 @@ package io.github.omegau371.trueimpact.damage;
 
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Objects;
+import java.util.function.IntConsumer;
+
+import io.github.omegau371.trueimpact.damage.MaterialThresholdProfile.MaterialClass;
 
 public final class SublevelDamageAccumulator {
-   private static final int SUBLEVEL_BREAKER_BASE = Integer.MIN_VALUE;
-   private static final Map<SublevelDamageAccumulator.AccKey, SublevelDamageAccumulator.Entry> entries = new HashMap<>();
+   // Existing callers without a level key refer to overworld structures only.
+   private static final String OVERWORLD = "minecraft:overworld";
+   private static final MaterialClass[] MATERIALS = MaterialClass.values();
+   private static final Map<AccKey, Entry> entries = new HashMap<>();
 
    private SublevelDamageAccumulator() {
    }
 
-   public static int monotonicProgress(SublevelDamageAccumulator.AccKey key, int progress) {
-      SublevelDamageAccumulator.Entry e = entries.get(key);
+   public static int monotonicProgress(AccKey key, int progress) {
+      Entry e = entries.get(key);
       if (e == null) {
          return progress;
       } else {
@@ -23,41 +29,40 @@ public final class SublevelDamageAccumulator {
       }
    }
 
-   public static SublevelDamageAccumulator.Snapshot accumulate(
-      int runtimeId, int localX, int localY, int localZ, MaterialThresholdProfile.MaterialClass mc, double kImpact, double breakThresholdJ
-   ) {
+   public static Snapshot accumulate(int id, int x, int y, int z, MaterialClass mc, double kImpact, double breakThresholdJ) {
+      return accumulate(OVERWORLD, id, x, y, z, mc, kImpact, breakThresholdJ);
+   }
+
+   public static Snapshot accumulate(String levelKey, int id, int x, int y, int z, MaterialClass mc, double kImpact, double breakThresholdJ) {
       double effectiveJ = Math.min(kImpact, breakThresholdJ);
-      SublevelDamageAccumulator.AccKey key = new SublevelDamageAccumulator.AccKey(runtimeId, localX, localY, localZ, mc);
-      SublevelDamageAccumulator.Entry e = entries.get(key);
+      AccKey key = new AccKey(levelKey, id, x, y, z, mc);
+      Entry e = entries.get(key);
       if (e == null) {
-         e = new SublevelDamageAccumulator.Entry(mc, breakThresholdJ, effectiveJ, mc.name());
+         e = new Entry(mc, breakThresholdJ, effectiveJ, mc.name());
          entries.put(key, e);
       } else {
          e.addHit(effectiveJ);
       }
-
       return e.toSnapshot(key);
    }
 
-   public static SublevelDamageAccumulator.Snapshot accumulate(
-      int runtimeId,
-      int localX,
-      int localY,
-      int localZ,
-      MaterialThresholdProfile.MaterialClass mc,
-      double kImpact,
-      double breakThresholdJ,
-      long serverTick,
-      String blockId
+   public static Snapshot accumulate(
+      int id, int x, int y, int z, MaterialClass mc, double kImpact, double breakThresholdJ, long serverTick, String blockId
    ) {
-      SublevelDamageAccumulator.AccKey key = new SublevelDamageAccumulator.AccKey(runtimeId, localX, localY, localZ, mc);
+      return accumulate(OVERWORLD, id, x, y, z, mc, kImpact, breakThresholdJ, serverTick, blockId);
+   }
+
+   public static Snapshot accumulate(
+      String levelKey, int id, int x, int y, int z, MaterialClass mc, double kImpact, double breakThresholdJ, long serverTick, String blockId
+   ) {
+      AccKey key = new AccKey(levelKey, id, x, y, z, mc);
       if (!ImpactRuntimeConfig.ENABLE_DAMAGE_ACCUMULATION) {
          entries.remove(key);
          double effectiveJ = Math.min(kImpact, breakThresholdJ);
-         return new SublevelDamageAccumulator.Snapshot(key, mc, effectiveJ, breakThresholdJ, 1, DamageState.of(effectiveJ / breakThresholdJ));
+         return new Snapshot(key, mc, effectiveJ, breakThresholdJ, 1, DamageState.of(effectiveJ / breakThresholdJ));
       } else {
-         SublevelDamageAccumulator.Entry e = entries.get(key);
-         if (e != null && !e.blockId.equals(blockId)) {
+         Entry e = entries.get(key);
+         if (e != null && !Objects.equals(e.blockId, blockId)) {
             entries.remove(key);
             e = null;
          }
@@ -68,11 +73,11 @@ public final class SublevelDamageAccumulator {
 
          double elasticFloorJ = ImpactRuntimeConfig.SUBLEVEL_ELASTIC_FLOOR * breakThresholdJ;
          if (kImpact < elasticFloorJ) {
-            return e != null ? e.toSnapshot(key) : new SublevelDamageAccumulator.Snapshot(key, mc, 0.0, breakThresholdJ, 0, DamageState.INTACT);
+            return e != null ? e.toSnapshot(key) : new Snapshot(key, mc, 0.0, breakThresholdJ, 0, DamageState.INTACT);
          } else {
             double effectiveJ = Math.min(kImpact, breakThresholdJ);
             if (e == null) {
-               e = new SublevelDamageAccumulator.Entry(mc, breakThresholdJ, effectiveJ, blockId);
+               e = new Entry(mc, breakThresholdJ, effectiveJ, blockId);
                entries.put(key, e);
             } else {
                e.addHit(effectiveJ);
@@ -84,46 +89,84 @@ public final class SublevelDamageAccumulator {
       }
    }
 
-   public static SublevelDamageAccumulator.Snapshot accumulate(
-      int runtimeId, int localX, int localY, int localZ, MaterialThresholdProfile.MaterialClass mc, double kImpact, double breakThresholdJ, long serverTick
-   ) {
-      return accumulate(runtimeId, localX, localY, localZ, mc, kImpact, breakThresholdJ, serverTick, mc.name());
+   public static Snapshot accumulate(int id, int x, int y, int z, MaterialClass mc, double kImpact, double breakThresholdJ, long serverTick) {
+      return accumulate(OVERWORLD, id, x, y, z, mc, kImpact, breakThresholdJ, serverTick);
    }
 
-   public static SublevelDamageAccumulator.Snapshot accumulate(
-      int runtimeId, int localX, int localY, int localZ, MaterialThresholdProfile.MaterialClass mc, double kImpact
+   public static Snapshot accumulate(
+      String levelKey, int id, int x, int y, int z, MaterialClass mc, double kImpact, double breakThresholdJ, long serverTick
    ) {
+      return accumulate(levelKey, id, x, y, z, mc, kImpact, breakThresholdJ, serverTick, mc.name());
+   }
+
+   public static Snapshot accumulate(int id, int x, int y, int z, MaterialClass mc, double kImpact) {
+      return accumulate(OVERWORLD, id, x, y, z, mc, kImpact);
+   }
+
+   public static Snapshot accumulate(String levelKey, int id, int x, int y, int z, MaterialClass mc, double kImpact) {
       double breakThresholdJ = MaterialThresholdProfile.threshold(mc) * MaterialThresholdProfile.breakMultiplier(mc);
-      return accumulate(runtimeId, localX, localY, localZ, mc, kImpact, breakThresholdJ);
+      return accumulate(levelKey, id, x, y, z, mc, kImpact, breakThresholdJ);
    }
 
-   public static int fakeBreakerIdFor(SublevelDamageAccumulator.AccKey key) {
+   public static int fakeBreakerIdFor(AccKey key) {
       return Integer.MIN_VALUE + (key.hashCode() & 536870911);
    }
 
-   public static SublevelDamageAccumulator.Snapshot getSnapshot(int runtimeId, int localX, int localY, int localZ, MaterialThresholdProfile.MaterialClass mc) {
-      SublevelDamageAccumulator.AccKey key = new SublevelDamageAccumulator.AccKey(runtimeId, localX, localY, localZ, mc);
-      SublevelDamageAccumulator.Entry e = entries.get(key);
+   public static Snapshot getSnapshot(int id, int x, int y, int z, MaterialClass mc) {
+      return getSnapshot(OVERWORLD, id, x, y, z, mc);
+   }
+
+   public static Snapshot getSnapshot(String levelKey, int id, int x, int y, int z, MaterialClass mc) {
+      AccKey key = new AccKey(levelKey, id, x, y, z, mc);
+      Entry e = entries.get(key);
       return e != null ? e.toSnapshot(key) : null;
    }
 
-   public static void removeEntry(SublevelDamageAccumulator.AccKey key) {
+   public static void resetChangedCover(int id, int x, int y, int z, String identity, IntConsumer clearOverlay) {
+      resetChangedCover(OVERWORLD, id, x, y, z, identity, clearOverlay);
+   }
+
+   /** A changed cover may have a different material class. Null means the block was removed. */
+   public static void resetChangedCover(String levelKey, int id, int x, int y, int z, String identity, IntConsumer clearOverlay) {
+      if (entries.isEmpty()) return;
+      for (MaterialClass material : MATERIALS) {
+         AccKey key = new AccKey(levelKey, id, x, y, z, material);
+         Entry previous = entries.get(key);
+         if (previous != null && (identity == null || !identity.equals(previous.blockId))) {
+            entries.remove(key);
+            clearOverlay.accept(fakeBreakerIdFor(key));
+         }
+      }
+   }
+
+   public static void removeEntry(AccKey key) {
       entries.remove(key);
    }
 
    public static void clearForRuntimeId(int runtimeId) {
-      entries.keySet().removeIf(k -> k.runtimeId() == runtimeId);
+      clearForRuntimeId(OVERWORLD, runtimeId);
+   }
+
+   public static void clearForRuntimeId(String levelKey, int runtimeId) {
+      entries.keySet().removeIf(k -> k.runtimeId() == runtimeId && k.levelKey().equals(levelKey));
    }
 
    public static void clear() {
       entries.clear();
    }
 
-   public static record AccKey(int runtimeId, int localX, int localY, int localZ, MaterialThresholdProfile.MaterialClass materialClass) {
+   public record AccKey(String levelKey, int runtimeId, int localX, int localY, int localZ, MaterialClass materialClass) {
+      public AccKey {
+         Objects.requireNonNull(levelKey, "levelKey");
+      }
+
+      public AccKey(int runtimeId, int localX, int localY, int localZ, MaterialClass materialClass) {
+         this(OVERWORLD, runtimeId, localX, localY, localZ, materialClass);
+      }
    }
 
    private static final class Entry {
-      final MaterialThresholdProfile.MaterialClass materialClass;
+      final MaterialClass materialClass;
       final double breakThresholdJ;
       final String blockId;
       double accumulatedJ;
@@ -132,7 +175,7 @@ public final class SublevelDamageAccumulator {
       long lastHitTick;
       int maxProgressShown = -1;
 
-      Entry(MaterialThresholdProfile.MaterialClass mc, double breakThresholdJ, double firstEffective, String blockId) {
+      Entry(MaterialClass mc, double breakThresholdJ, double firstEffective, String blockId) {
          this.materialClass = mc;
          this.breakThresholdJ = breakThresholdJ;
          this.blockId = blockId;
@@ -155,14 +198,14 @@ public final class SublevelDamageAccumulator {
          }
       }
 
-      SublevelDamageAccumulator.Snapshot toSnapshot(SublevelDamageAccumulator.AccKey key) {
-         return new SublevelDamageAccumulator.Snapshot(key, this.materialClass, this.accumulatedJ, this.breakThresholdJ, this.hitCount, this.damageState);
+      Snapshot toSnapshot(AccKey key) {
+         return new Snapshot(key, this.materialClass, this.accumulatedJ, this.breakThresholdJ, this.hitCount, this.damageState);
       }
    }
 
    public static record Snapshot(
-      SublevelDamageAccumulator.AccKey key,
-      MaterialThresholdProfile.MaterialClass materialClass,
+      AccKey key,
+      MaterialClass materialClass,
       double accumulatedJ,
       double breakThresholdJ,
       int hitCount,

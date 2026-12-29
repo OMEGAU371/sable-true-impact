@@ -1,13 +1,18 @@
 package io.github.omegau371.trueimpact.damage;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Objects;
 
 public final class DeferredSublevelDamageQueue {
    static final int MAX_PENDING = 32;
-   private static final LinkedHashMap<Integer, DeferredSublevelDamageEvent> pendingByRuntimeId = new LinkedHashMap<>();
-   private static long lastEnqueueTick = -1L;
+   private record BodyKey(String levelKey, int runtimeId) {}
+
+   private static final LinkedHashMap<BodyKey, DeferredSublevelDamageEvent> pending = new LinkedHashMap<>();
+   private static final Map<String, Long> lastTickByLevel = new HashMap<>();
    private static long totalEnqueued;
    private static long totalFlushed;
 
@@ -15,46 +20,42 @@ public final class DeferredSublevelDamageQueue {
    }
 
    public static boolean enqueue(DeferredSublevelDamageEvent event) {
-      if (!Double.isFinite(event.kImpact())) {
-         return false;
-      } else {
-         if (event.serverTick() != lastEnqueueTick) {
-            pendingByRuntimeId.clear();
-            lastEnqueueTick = event.serverTick();
-         }
+      if (!Double.isFinite(event.kImpact())) return false;
 
-         int id = event.sublevelRuntimeId();
-         DeferredSublevelDamageEvent existing = pendingByRuntimeId.get(id);
-         if (existing != null) {
-            if (event.kImpact() > existing.kImpact()) {
-               pendingByRuntimeId.put(Integer.valueOf(id), event);
-            }
-
-            return false;
-         } else if (pendingByRuntimeId.size() >= 32) {
-            return false;
-         } else {
-            pendingByRuntimeId.put(Integer.valueOf(id), event);
-            totalEnqueued++;
-            return true;
-         }
+      // Sublevel IDs and game times are level-local. One level advancing must not
+      // discard another level's contacts before the server-wide post-tick drain.
+      String level = event.levelKey();
+      Long previousTick = lastTickByLevel.get(level);
+      if (previousTick != null && previousTick != event.serverTick()) {
+         pending.keySet().removeIf(key -> Objects.equals(key.levelKey(), level));
       }
+
+      BodyKey key = new BodyKey(level, event.sublevelRuntimeId());
+      DeferredSublevelDamageEvent existing = pending.get(key);
+      if (existing != null) {
+         if (event.kImpact() > existing.kImpact()) pending.put(key, event);
+         return false;
+      }
+      if (pending.size() >= MAX_PENDING) return false;
+
+      pending.put(key, event);
+      lastTickByLevel.put(level, event.serverTick());
+      totalEnqueued++;
+      return true;
    }
 
    public static List<DeferredSublevelDamageEvent> drainAll() {
-      if (pendingByRuntimeId.isEmpty()) {
-         return List.of();
-      } else {
-         List<DeferredSublevelDamageEvent> result = new ArrayList<>(pendingByRuntimeId.values());
-         totalFlushed = totalFlushed + (long)result.size();
-         pendingByRuntimeId.clear();
-         return result;
-      }
+      if (pending.isEmpty()) return List.of();
+      List<DeferredSublevelDamageEvent> result = new ArrayList<>(pending.values());
+      totalFlushed += result.size();
+      pending.clear();
+      lastTickByLevel.clear();
+      return result;
    }
 
    public static void clear() {
-      pendingByRuntimeId.clear();
-      lastEnqueueTick = -1L;
+      pending.clear();
+      lastTickByLevel.clear();
       totalEnqueued = 0L;
       totalFlushed = 0L;
    }
@@ -68,6 +69,6 @@ public final class DeferredSublevelDamageQueue {
    }
 
    public static int pendingCount() {
-      return pendingByRuntimeId.size();
+      return pending.size();
    }
 }

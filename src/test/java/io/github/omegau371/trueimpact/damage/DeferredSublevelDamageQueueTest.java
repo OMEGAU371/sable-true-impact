@@ -23,7 +23,12 @@ class DeferredSublevelDamageQueueTest {
     private static DeferredSublevelDamageEvent ev(long tick, int id,
                                                    double cpX, double cpY, double cpZ,
                                                    double k) {
-        return new DeferredSublevelDamageEvent(tick, "minecraft:overworld", id, cpX, cpY, cpZ, k,
+        return ev("minecraft:overworld", tick, id, cpX, cpY, cpZ, k);
+    }
+
+    private static DeferredSublevelDamageEvent ev(String level, long tick, int id,
+                                                   double cpX, double cpY, double cpZ, double k) {
+        return new DeferredSublevelDamageEvent(tick, level, id, cpX, cpY, cpZ, k,
                 Double.NaN, Double.NaN, Double.NaN,
                 Double.NaN, Double.NaN, Double.NaN,
                 Double.NaN, Double.NaN, Double.NaN, 0.0,
@@ -54,7 +59,31 @@ class DeferredSublevelDamageQueueTest {
         assertFalse(DeferredSublevelDamageQueue.enqueue(ev(1, 1, 0, 0, 0, Double.NEGATIVE_INFINITY)));
     }
 
-    // ── dedup: per-runtimeId per tick ─────────────────────────────────────────
+    // ── dedup: per-level + runtime ID per tick ─────────────────────────────────────────
+
+    @Test
+    void sameRuntimeIdInTwoLevelsKeepsHighestImpactInEach() {
+        var nether = ev("minecraft:the_nether", 1, 5, 1, 0, 0, 300);
+        var overworld = ev(1, 5, 2, 0, 0, 900);
+        assertTrue(DeferredSublevelDamageQueue.enqueue(ev(1, 5, 0, 0, 0, 600)));
+        assertTrue(DeferredSublevelDamageQueue.enqueue(nether));
+        assertFalse(DeferredSublevelDamageQueue.enqueue(overworld));
+        assertFalse(DeferredSublevelDamageQueue.enqueue(ev("minecraft:the_nether", 1, 5, 3, 0, 0, 200)));
+        assertEquals(List.of(overworld, nether), DeferredSublevelDamageQueue.drainAll());
+        assertEquals(2, DeferredSublevelDamageQueue.totalEnqueued());
+        assertEquals(2, DeferredSublevelDamageQueue.totalFlushed());
+    }
+
+    @Test
+    void tickRolloverOnlyExpiresEventsInThatLevel() {
+        var nether = ev("minecraft:the_nether", 1000, 5, 0, 0, 0, 300);
+        var next = ev(2, 5, 0, 0, 0, 100);
+        DeferredSublevelDamageQueue.enqueue(ev(1, 5, 0, 0, 0, 600));
+        DeferredSublevelDamageQueue.enqueue(ev(1, 6, 0, 0, 0, 700));
+        DeferredSublevelDamageQueue.enqueue(nether);
+        assertTrue(DeferredSublevelDamageQueue.enqueue(next));
+        assertEquals(List.of(nether, next), DeferredSublevelDamageQueue.drainAll());
+    }
 
     @Test
     void dedup_sameSubLevel_sameBlock_sameTick_rejected() {

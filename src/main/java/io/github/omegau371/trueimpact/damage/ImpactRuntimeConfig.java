@@ -36,6 +36,7 @@ public final class ImpactRuntimeConfig {
    public static volatile boolean ENABLE_STRESS_FRACTURE = true;
    public static volatile boolean LOG_STRESS = false;
    public static volatile boolean LOG_PHASE3A_VERBOSE = false;
+   public static volatile boolean ENABLE_IMPACT_SHEAR = false;
    public static volatile double SUBLEVEL_ELASTIC_FLOOR = 0.2;
    public static volatile int SUBLEVEL_DAMAGE_HALF_LIFE_TICKS = 60;
    public static volatile double SUBLEVEL_MAX_DELTA_V_MS = 40.0;

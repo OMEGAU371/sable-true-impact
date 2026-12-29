@@ -58,6 +58,54 @@ class BlockDamageAccumulatorTest {
                 MaterialThresholdProfile.MaterialClass.SOFT_SOIL, x, y, z, kImpact, tick);
     }
 
+    @Test
+    void effectiveMaterialPreservesRealIdentityAndCollisionInputs() {
+        var raw = new DeferredDamageEvent(12, "minecraft:overworld", "create:copycat_panel", 2, 3, 4,
+                MaterialThresholdProfile.MaterialClass.GENERIC, 85, 40,
+                VictimInfo.Source.CONTACT_POINT_SAMPLE, VictimInfo.Confidence.APPROX,
+                1, 0, 0, 0, -1, 0, 4);
+        var hit = raw.withMaterial(MaterialThresholdProfile.MaterialClass.METAL, 120);
+        assertEquals(raw, hit.withMaterial(raw.materialClass(), raw.threshold()));
+        var snap = BlockDamageAccumulator.accumulate(hit, "minecraft:iron_block", k -> fail());
+        assertEquals("create:copycat_panel", snap.key().victimBlock());
+        assertEquals(MaterialThresholdProfile.MaterialClass.METAL, snap.materialClass());
+        assertEquals(120.0, snap.thresholdJ());
+        assertEquals(85.0, snap.accumulatedEffectiveDamageJ());
+        assertNull(BlockDamageAccumulator.getSnapshot(raw.levelKey(), 2, 3, 4, "minecraft:iron_block"));
+    }
+
+    @Test
+    void changingCoverResetsDamageEvenWithinOneMaterialClass() {
+        var event = event("minecraft:overworld", "create:copycat_panel",
+                MaterialThresholdProfile.MaterialClass.GENERIC, 5, 6, 7, 30, 11)
+                .withMaterial(MaterialThresholdProfile.MaterialClass.STONE, 100);
+        var cleared = new java.util.ArrayList<BlockDamageAccumulator.AccKey>();
+        BlockDamageAccumulator.accumulate(event, "minecraft:stone", cleared::add);
+        var old = BlockDamageAccumulator.accumulate(event, "minecraft:stone", cleared::add);
+        assertEquals(2, old.hitCount());
+        assertTrue(cleared.isEmpty());
+        var changed = BlockDamageAccumulator.accumulate(event.withThreshold(50), "minecraft:tuff", cleared::add);
+        assertEquals(java.util.List.of(old.key()), cleared);
+        assertEquals(1, changed.hitCount());
+        assertEquals(30.0, changed.accumulatedEffectiveDamageJ());
+        assertEquals(50.0, changed.thresholdJ());
+        assertEquals(1, BlockDamageAccumulator.entryCount());
+    }
+
+    @Test
+    void removingCoverClearsStaleCrackEvenWhenHitIsBelowElasticFloor() {
+        ImpactRuntimeConfig.SUBLEVEL_ELASTIC_FLOOR = 0.2;
+        var bare = event("minecraft:overworld", "create:copycat_panel",
+                MaterialThresholdProfile.MaterialClass.GENERIC, 1, 2, 3, 1.0, 2L).withThreshold(100);
+        var painted = bare.withKImpact(15).withMaterial(MaterialThresholdProfile.MaterialClass.BRITTLE, 20);
+        var previous = BlockDamageAccumulator.accumulate(painted, "minecraft:glass", k -> fail());
+        var cleared = new java.util.ArrayList<BlockDamageAccumulator.AccKey>();
+        assertNull(BlockDamageAccumulator.accumulate(bare, bare.victimBlock(), cleared::add));
+        assertEquals(java.util.List.of(previous.key()), cleared);
+        assertNull(BlockDamageAccumulator.lastUpdatedSnapshot());
+        assertEquals(0, BlockDamageAccumulator.entryCount());
+    }
+
     // -- basic accumulation -------------------------------------------------------
 
     @Test

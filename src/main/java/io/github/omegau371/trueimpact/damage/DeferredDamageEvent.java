@@ -106,6 +106,11 @@ public record DeferredDamageEvent(
    }
 
    public DeferredDamageEvent withThreshold(double newThreshold) {
+      return withMaterial(this.materialClass, newThreshold);
+   }
+
+   /** Keep the real block ID for validation, drops and damage keys. */
+   public DeferredDamageEvent withMaterial(MaterialThresholdProfile.MaterialClass material, double newThreshold) {
       return new DeferredDamageEvent(
          this.serverTick,
          this.levelKey,
@@ -113,7 +118,7 @@ public record DeferredDamageEvent(
          this.posX,
          this.posY,
          this.posZ,
-         this.materialClass,
+         material,
          this.kImpact,
          newThreshold,
          this.source,
