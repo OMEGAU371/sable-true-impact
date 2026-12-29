@@ -2,7 +2,7 @@
 
 **Physics-based structural damage for [Sable](https://github.com/ryanhcode/sable) — damage thresholds derived from real block data, mutual structure-vs-structure damage, and energy-driven terrain penetration.**
 
-NeoForge 1.21.1 · Java 21 · Mod ID: `true_impact` · Current: `0.5.20-delta`
+NeoForge 1.21.1 · Java 21 · Mod ID: `true_impact` · Current: `0.5.21-delta`
 
 💬 **QQ 交流群 / QQ Group:`775113798`** | **Discord:`https://discord.com/invite/QrRpR8XMHs`** — bugs, feedback, discussion welcome / 欢迎反馈问题、交流想法
 
@@ -98,6 +98,37 @@ accumulation still run either way).
 ```
 Diagnostic logging toggles — see the debug section of the config for the full per-path logging
 matrix. All are opt-in and independent of whether damage effects apply.
+
+### Driving protection and server modes
+
+Driving protection is on by default. Sliding along a surface, slow landings and braking in open
+air should leave the vehicle and the ground intact. The closing speed at the contact includes
+rotation. A fast single block can also be detected when it abruptly stops inside a collision
+shape and the physics engine omits its first contact.
+
+Operators (permission level 2) can run `/trueimpact mode` to inspect the mode and
+`/trueimpact mode <name>` to change it for everyone until config reload or server restart.
+Use `/trueimpact mode reset` to restore the configured mode. A mode change discards pending
+impacts and preserves existing damage. For permanent changes, edit `[general]` in the server
+config. Set `gameplayMode` to an uppercase name, `enableDrivingProtection` to toggle the
+contact filter, and `drivingMinNormalSpeed` to adjust the threshold (default 2.0 m/s).
+
+| Name | Effects on True Impact |
+| --- | --- |
+| `custom` | Default. Use the individual settings. |
+| `practice` | Impact particles only. No new damage or compaction. |
+| `survival` | 0.6× damage, no impact shear. With driving protection on, minimum speed is at least 3.5 m/s. |
+| `combat` | Damage Sable structures while protecting terrain, tracks and Create machines. |
+| `realistic` | Enable experimental impact shear at normal strength. |
+| `destruction` | Enable experimental impact shear with 2.5× damage. |
+
+The scale also applies to Create anchors. Existing material multipliers and master switches
+still apply. Modes only govern effects from True Impact. For the old detection path, use
+`custom` and disable driving protection.
+
+`/trueimpact perf` reports up to 200 server ticks, including median, P95, P99, ticks over
+50 ms, raw queue counts and shear scans. Tick timing spans TI's Pre and Post listeners.
+The damage timer covers TI's Post processing only. It excludes the physics simulation.
 
 ## Configuration
 
@@ -219,6 +250,33 @@ True Impact 会按 Create、Copycats+ 和 FramedBlocks 支持的覆面材料计�
 ```
 诊断日志开关——配置文件"调试"分区里有完整的按路径分类日志矩阵。全部默认关闭,且与伤害效果
 本身是否生效相互独立。
+
+### 驾驶保护和玩法模式
+
+驾驶保护默认开启。服务器根据接触点垂直于碰撞面的相对接近速度判断撞击，计入旋转产生的速度。
+贴地滑行、轻落地和空中刹车不会单凭速度变化造成伤害。物理引擎漏报单方块首次接触时，
+还会核实它是否急停并与实际碰撞形状相交。
+
+权限等级 2 及以上可用 `/trueimpact mode` 查看状态，用 `/trueimpact mode <名称>` 临时切换全服模式。
+`/trueimpact mode reset`、配置重载或重启服务器会恢复配置值。切换时丢弃未结算的碰撞，保留已有损伤。
+长期使用请在服务端配置 `[general]` 中填写大写的 `gameplayMode`。驾驶保护由 `enableDrivingProtection`
+控制，门槛 `drivingMinNormalSpeed` 默认为 2.0 米/秒。
+
+| 名称 | True Impact 的效果 |
+| --- | --- |
+| `custom` 自定义 | 默认，使用各项独立设置。 |
+| `practice` 练飞 | 只显示碰撞粒子，不新增损伤，不压实地表。 |
+| `survival` 生存 | 伤害乘 0.6，关闭撞击剪切。驾驶保护开启时门槛至少为 3.5 米/秒。 |
+| `combat` 战斗 | Sable 结构可受损，保护地形、轨道和 Create 机械。 |
+| `realistic` 真实 | 正常倍率，启用实验性撞击剪切。 |
+| `destruction` 毁灭 | 伤害乘 2.5，启用实验性撞击剪切。 |
+
+模式倍率也应用于 Create 锚点。原有材料倍率和破坏总开关继续生效。模式仅控制 True Impact 的效果。
+选择自定义并关闭驾驶保护可恢复旧版碰撞检测。
+
+`/trueimpact perf` 汇总最近最多 200 个服务端游戏刻，显示中位数、P95、P99、超过 50 毫秒的刻数、
+各队列出队量和剪切扫描量。整刻计时从 TI 的 Pre 监听开始，到 Post 处理结束。伤害计时只覆盖
+TI 的 Post 处理，不含物理引擎求解。
 
 ## 配置
 

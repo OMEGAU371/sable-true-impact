@@ -14,14 +14,15 @@ public final class DeferredDamageQueue {
    private static long totalApplied;
    private static long totalSkipped;
    private static DeferredDamageQueue.ApplyRecord lastApplyRecord;
-   private static final HashSet<String> seenThisTick = new HashSet<>();
+   private record ContactKey(String level, int x, int y, int z, String block) {}
+   private static final HashSet<ContactKey> seenThisTick = new HashSet<>();
    private static long lastEnqueueTick = -1L;
 
    private DeferredDamageQueue() {
    }
 
    public static boolean enqueue(DeferredDamageEvent event) {
-      if (!Double.isFinite(event.kImpact())) {
+      if (!Double.isFinite(event.kImpact()) || pending.size() >= MAX_PENDING) {
          return false;
       } else {
          if (event.serverTick() != lastEnqueueTick) {
@@ -29,10 +30,8 @@ public final class DeferredDamageQueue {
             lastEnqueueTick = event.serverTick();
          }
 
-         String key = event.posX() + "," + event.posY() + "," + event.posZ() + "," + event.victimBlock();
+         ContactKey key = new ContactKey(event.levelKey(), event.posX(), event.posY(), event.posZ(), event.victimBlock());
          if (!seenThisTick.add(key)) {
-            return false;
-         } else if (pending.size() >= 64) {
             return false;
          } else {
             pending.add(event);

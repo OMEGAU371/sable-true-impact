@@ -1,5 +1,7 @@
 package io.github.omegau371.trueimpact;
 
+import io.github.omegau371.trueimpact.damage.GameplayMode;
+import io.github.omegau371.trueimpact.damage.ImpactRuntimeConfig;
 import io.github.omegau371.trueimpact.damage.MaterialThresholdProfile;
 import java.util.List;
 import java.util.Locale;
@@ -15,6 +17,9 @@ import net.neoforged.neoforge.common.ModConfigSpec.IntValue;
 
 public final class TrueImpactConfig {
    public static final ModConfigSpec SPEC;
+   public static final EnumValue<ModeOption> GAMEPLAY_MODE;
+   public static final BooleanValue ENABLE_DRIVING_PROTECTION;
+   public static final DoubleValue DRIVING_MIN_NORMAL_SPEED_MS;
    public static final BooleanValue ENABLE_BLOCK_BREAKING;
    public static final BooleanValue ENABLE_DAMAGE_ACCUMULATION;
    public static final BooleanValue ENABLE_WORLD_BLOCK_DAMAGE;
@@ -93,7 +98,8 @@ public final class TrueImpactConfig {
    }
 
    public static double effectiveMultiplier() {
-      return ((TrueImpactConfig.DamagePreset)DAMAGE_PRESET.get()).multiplier() * (Double)TOTAL_DAMAGE_MULTIPLIER.get();
+      return ((TrueImpactConfig.DamagePreset)DAMAGE_PRESET.get()).multiplier() * (Double)TOTAL_DAMAGE_MULTIPLIER.get()
+         * ImpactRuntimeConfig.GAMEPLAY_MODE.damageScale();
    }
 
    public static double effectivePhysicsStructureMultiplier() {
@@ -123,6 +129,18 @@ public final class TrueImpactConfig {
             }
          )
          .push("general");
+      GAMEPLAY_MODE = b.comment(
+            "CUSTOM uses individual settings. PRACTICE only shows impact particles.",
+            "SURVIVAL scales damage by 0.6, raises the driving threshold to at least 3.5 m/s and disables impact shear.",
+            "COMBAT protects terrain and Create machinery. REALISTIC enables impact shear.",
+            "DESTRUCTION enables impact shear and scales damage by 2.5. Existing damage multipliers still apply."
+         ).defineEnum("gameplayMode", ModeOption.CUSTOM);
+      ENABLE_DRIVING_PROTECTION = b.comment(
+            "Require an approaching contact for damage. Disable for legacy velocity-based detection."
+         ).define("enableDrivingProtection", true);
+      DRIVING_MIN_NORMAL_SPEED_MS = b.comment(
+            "Minimum closing speed along the contact normal in m/s. Sliding speed does not count."
+         ).defineInRange("drivingMinNormalSpeed", 2.0, 0.0, 20.0);
       ENABLE_BLOCK_BREAKING = b.comment(
             new String[]{
                "Whether damaged blocks are actually destroyed. Does NOT gate damage",
@@ -548,6 +566,20 @@ public final class TrueImpactConfig {
       b.pop();
       b.pop();
       SPEC = b.build();
+   }
+
+   // Keep the core damage rules loadable without Minecraft or NeoForge.
+   public enum ModeOption implements TranslatableEnum {
+      CUSTOM, PRACTICE, SURVIVAL, COMBAT, REALISTIC, DESTRUCTION;
+
+      public GameplayMode mode() {
+         return GameplayMode.valueOf(name());
+      }
+
+      @Override
+      public Component getTranslatedName() {
+         return Component.translatableWithFallback("true_impact.gameplayMode." + mode().id(), mode().id());
+      }
    }
 
    public static enum DamagePreset implements TranslatableEnum {

@@ -23,6 +23,21 @@ class DamageFeedbackTrackerTest {
         ImpactRuntimeConfig.ENABLE_DAMAGE_FEEDBACK = true;
     }
 
+    @Test
+    void identical_coordinates_in_different_levels_have_separate_feedback() {
+        assertTrue(DamageFeedbackTracker.shouldEmit("overworld", 1, 64, 1, DamageState.CRITICAL, 1L));
+        assertTrue(DamageFeedbackTracker.shouldEmit("nether", 1, 64, 1, DamageState.CRITICAL, 1L));
+        assertFalse(DamageFeedbackTracker.shouldEmit("nether", 1, 64, 1, DamageState.CRITICAL, 2L));
+    }
+
+    @Test
+    void moving_contacts_release_expired_feedback_positions() {
+        for (int tick = 0; tick < 20_000; tick++) {
+            assertTrue(DamageFeedbackTracker.shouldEmit(tick, 64, 0, DamageState.CRITICAL, tick));
+        }
+        assertEquals(ImpactRuntimeConfig.FEEDBACK_COOLDOWN_TICKS, DamageFeedbackTracker.trackedPositions());
+    }
+
     // -- state filter -------------------------------------------------------------
 
     @Test

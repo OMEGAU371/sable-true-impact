@@ -65,6 +65,10 @@ public final class TrueImpactBlockCallbackRegistry {
       return copy;
    }
 
+   static BlockContact at(int x, int y, int z) {
+      return contactsByPos.get(posKey(x, y, z));
+   }
+
    public static boolean hasContacts() {
       return !contactsByPos.isEmpty();
    }

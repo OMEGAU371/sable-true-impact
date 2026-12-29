@@ -3,6 +3,9 @@ package io.github.omegau371.trueimpact.damage;
 import java.util.List;
 
 public final class ImpactRuntimeConfig {
+   public static volatile GameplayMode GAMEPLAY_MODE = GameplayMode.CUSTOM;
+   public static volatile boolean DRIVING_PROTECTION_ENABLED = true;
+   public static volatile double DRIVING_MIN_NORMAL_SPEED_MS = 2.0;
    public static volatile boolean APPLY_BLOCK_EFFECTS = true;
    public static volatile boolean ENABLE_COMPACTION = true;
    public static volatile List<CompactionRule> COMPACTION_RULES = List.of(

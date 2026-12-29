@@ -10,6 +10,7 @@ import io.github.omegau371.trueimpact.damage.DeferredSublevelDamageEvent;
 import io.github.omegau371.trueimpact.damage.DeferredSublevelDamageQueue;
 import io.github.omegau371.trueimpact.damage.DeferredWorldContactEvent;
 import io.github.omegau371.trueimpact.damage.DeferredWorldContactQueue;
+import io.github.omegau371.trueimpact.damage.GameplayMode;
 import io.github.omegau371.trueimpact.damage.ImpactRuntimeConfig;
 import io.github.omegau371.trueimpact.damage.MaterialThresholdProfile;
 import io.github.omegau371.trueimpact.damage.VictimInfo;
@@ -148,6 +149,9 @@ public final class SableImpactCapture {
       } else {
          double substepDt = substepCount > 0 ? 0.05 / (double)substepCount : 0.05;
          Map<Long, SableImpactCapture.PairAccum> pairMap = new LinkedHashMap<>();
+         boolean protect = ImpactRuntimeConfig.DRIVING_PROTECTION_ENABLED;
+         double minSpeed = ImpactRuntimeConfig.DRIVING_MIN_NORMAL_SPEED_MS;
+         Map<Integer, TerrainHits> hits = protect ? new LinkedHashMap<>() : Map.of();
          boolean sawWorldContact = false;
          double worldKImpact = Double.NaN;
          int worldDiagActiveId = -1;
@@ -187,7 +191,9 @@ public final class SableImpactCapture {
                   SableImpactCapture.PairAccum acc = pairMap.computeIfAbsent(key, k -> new SableImpactCapture.PairAccum(idA, idB));
                   acc.sumForce += forceRaw;
                   acc.contactCount++;
-                  if (!acc.contactGeomValid) {
+                  DrivingProtection.Hit hit = protect
+                     ? DrivingProtection.evaluate(data, base, snapA, snapB, tickStartVels, minSpeed) : null;
+                  if (protect ? hit != null && hit.energySpeedSq() > acc.vRelSq : !acc.contactGeomValid) {
                      boolean sameOrder = idA == acc.idA;
                      BodySnapshot snpA = sameOrder ? snapA : snapB;
                      BodySnapshot snpB = sameOrder ? snapB : snapA;
@@ -201,26 +207,37 @@ public final class SableImpactCapture {
                      acc.cpBz = data[base + cpBaseB + 2];
                      acc.snapARef = snpA;
                      acc.snapBRef = snpB;
-                     double[] vbA = tickStartVels.get(acc.idA);
-                     double[] vbB = tickStartVels.get(acc.idB);
-                     double vAx = vbA != null ? vbA[0] : snpA.linVelX();
-                     double vAy = vbA != null ? vbA[1] : snpA.linVelY();
-                     double vAz = vbA != null ? vbA[2] : snpA.linVelZ();
-                     double vBx = vbB != null ? vbB[0] : snpB.linVelX();
-                     double vBy = vbB != null ? vbB[1] : snpB.linVelY();
-                     double vBz = vbB != null ? vbB[2] : snpB.linVelZ();
-                     double relX = vAx - vBx;
-                     double relY = vAy - vBy;
-                     double relZ = vAz - vBz;
-                     acc.vRelSq = relX * relX + relY * relY + relZ * relZ;
-                     double relSpd = Math.sqrt(acc.vRelSq);
-                     if (relSpd > 1.0E-9) {
-                        acc.impDirAx = relX / relSpd;
-                        acc.impDirAy = relY / relSpd;
-                        acc.impDirAz = relZ / relSpd;
-                        acc.impDirBx = -relX / relSpd;
-                        acc.impDirBy = -relY / relSpd;
-                        acc.impDirBz = -relZ / relSpd;
+                     if (hit != null) {
+                        if (!sameOrder) hit = hit.reversed();
+                        acc.vRelSq = hit.energySpeedSq();
+                        acc.impDirAx = hit.dx();
+                        acc.impDirAy = hit.dy();
+                        acc.impDirAz = hit.dz();
+                        acc.impDirBx = -hit.dx();
+                        acc.impDirBy = -hit.dy();
+                        acc.impDirBz = -hit.dz();
+                     } else {
+                        double[] vbA = tickStartVels.get(acc.idA);
+                        double[] vbB = tickStartVels.get(acc.idB);
+                        double vAx = vbA != null ? vbA[0] : snpA.linVelX();
+                        double vAy = vbA != null ? vbA[1] : snpA.linVelY();
+                        double vAz = vbA != null ? vbA[2] : snpA.linVelZ();
+                        double vBx = vbB != null ? vbB[0] : snpB.linVelX();
+                        double vBy = vbB != null ? vbB[1] : snpB.linVelY();
+                        double vBz = vbB != null ? vbB[2] : snpB.linVelZ();
+                        double relX = vAx - vBx;
+                        double relY = vAy - vBy;
+                        double relZ = vAz - vBz;
+                        acc.vRelSq = relX * relX + relY * relY + relZ * relZ;
+                        double relSpd = Math.sqrt(acc.vRelSq);
+                        if (relSpd > 1.0E-9) {
+                           acc.impDirAx = relX / relSpd;
+                           acc.impDirAy = relY / relSpd;
+                           acc.impDirAz = relZ / relSpd;
+                           acc.impDirBx = -relX / relSpd;
+                           acc.impDirBy = -relY / relSpd;
+                           acc.impDirBz = -relZ / relSpd;
+                        }
                      }
 
                      acc.contactGeomValid = true;
@@ -254,6 +271,38 @@ public final class SableImpactCapture {
                   BodySnapshot aSnap = snapA != null ? snapA : snapB;
                   int aId = snapA != null ? idA : idB;
                   worldDiagActiveId = aId;
+                  if (protect) {
+                     double[] start = tickStartVels.get(aId);
+                     worldDiagHasPostVel |= aSnap.velocityReadValid();
+                     worldDiagHasStartVel |= start != null;
+                     if (!aSnap.velocityReadValid() || start == null) {
+                        if (worldDiagStatus == WorldKImpactStatus.NOT_SEEN) {
+                           worldDiagStatus = !aSnap.velocityReadValid() ? WorldKImpactStatus.NO_POST_VEL : WorldKImpactStatus.NO_START_VEL;
+                        }
+                        continue;
+                     }
+
+                     DrivingProtection.Hit hit = DrivingProtection.evaluate(data, base, snapA, snapB, tickStartVels, minSpeed);
+                     if (hit != null && snapA == null) hit = hit.reversed();
+                     double energy = hit == null ? 0 : 0.5 * aSnap.massKpg() * hit.energySpeedSq();
+                     if (!Double.isFinite(energy)) {
+                        if (worldDiagStatus != WorldKImpactStatus.OK) worldDiagStatus = WorldKImpactStatus.NON_FINITE;
+                        continue;
+                     }
+                     worldDiagStatus = WorldKImpactStatus.OK;
+                     if (Double.isNaN(worldKImpact) || energy > worldKImpact) worldKImpact = energy;
+                     if (hit == null || energy <= GLOBAL_DETECTION_THRESHOLD_J) continue;
+
+                     int cp = base + (snapA != null ? 9 : 12);
+                     int wp = base + (snapA != null ? 12 : 9);
+                     if (!Double.isFinite(data[wp]) || !Double.isFinite(data[wp+1]) || !Double.isFinite(data[wp+2])) continue;
+                     if (ImpactRuntimeConfig.ENABLE_IMPACT_SHEAR && (snapA != null ? idB : idA) == -1) {
+                        ShearContacts.record(levelKey, serverTick, aSnap, data, base, snapA != null, hit.deltaSpeed());
+                     }
+                     hits.computeIfAbsent(aId, key -> new TerrainHits(aSnap))
+                        .add(data, cp, wp, hit, capKImpact(energy, aSnap));
+                     continue;
+                  }
                   if (ImpactRuntimeConfig.ENABLE_IMPACT_SHEAR && (snapA != null ? idB : idA) == -1) {
                      ShearContacts.record(levelKey, serverTick, aSnap, tickStartVels.get(aId), data, base, snapA != null);
                   }
@@ -380,10 +429,17 @@ public final class SableImpactCapture {
             }
          }
 
+         if (protect && sawWorldContact) {
+            for (TerrainHits terrain : hits.values()) terrain.dispatch(serverTick, levelKey, count);
+            if (TrueImpactBlockCallbackRegistry.hasContacts()) TrueImpactBlockCallbackRegistry.snapshotAndClear();
+         }
+
          if (pairMap.isEmpty()) {
             VictimInfo noActiveVictim = null;
             if (sawWorldContact) {
                noActiveVictim = SableVictimCapture.hasCaptureThisTick() ? SableVictimCapture.buildWorldVictimInfo() : VictimInfo.worldContactNoCallback();
+            }
+            if (sawWorldContact && !protect) {
                double strikerMassKpg = maxSnapshotMass(phase3aSnapMap);
                double effectiveKImpact = Math.max(
                   Double.isFinite(worldKImpact) ? worldKImpact : 0.0, maxSnapshotSpeedEnergyJ(phase3aSnapMap)
@@ -502,7 +558,7 @@ public final class SableImpactCapture {
                }
 
                DamageResolver.resolve(record);
-               if (ImpactRuntimeConfig.ENABLE_PHYSICS_STRUCTURE_DAMAGE
+               if ((ImpactRuntimeConfig.ENABLE_PHYSICS_STRUCTURE_DAMAGE || ImpactRuntimeConfig.GAMEPLAY_MODE == GameplayMode.PRACTICE)
                   && ImpactRuntimeConfig.ENABLE_STRUCTURE_VS_STRUCTURE
                   && accx.contactGeomValid
                   && type == ContactType.ACTIVE_IMPACT) {
@@ -553,7 +609,7 @@ public final class SableImpactCapture {
                tickVictim = VictimInfo.activeSublevel();
             }
 
-            if (sawWorldContact) {
+            if (sawWorldContact && !protect) {
                double narrowPhaseK = latestRecordMetrics != null && Double.isFinite(latestRecordMetrics.kineticImpactEnergyJ())
                   ? latestRecordMetrics.kineticImpactEnergyJ()
                   : worldKImpact;
@@ -837,7 +893,7 @@ public final class SableImpactCapture {
       return (long)minId << 32 | (long)maxId & 4294967295L;
    }
 
-   private static double[] rotateVec(BodySnapshot s, double lx, double ly, double lz) {
+   static double[] rotateVec(BodySnapshot s, double lx, double ly, double lz) {
       double qx = s.oriX();
       double qy = s.oriY();
       double qz = s.oriZ();
@@ -864,7 +920,8 @@ public final class SableImpactCapture {
    }
 
    public static void tryEnqueueVelocityDelta(int runtimeId, BodySnapshot snap, double[] vBefore, long serverTick, String levelKey) {
-      if (dragged.contains(runtimeId)) return;
+      // A loss of centre-of-mass speed alone also occurs during ordinary braking.
+      if (ImpactRuntimeConfig.DRIVING_PROTECTION_ENABLED || dragged.contains(runtimeId)) return;
       if (snap.velocityReadValid() && !(snap.massKpg() <= 0.0)) {
          if (runtimeId >= 0) {
             double vbx = vBefore[0];
@@ -946,10 +1003,24 @@ public final class SableImpactCapture {
    }
 
    private static boolean wasEmbeddedEnqueuedThisTick(long serverTick, int runtimeId) {
-      return serverTick == embeddedEnqueueTick && EMBEDDED_ENQUEUED_THIS_TICK.contains(runtimeId);
+      // DeferredSublevelDamageQueue keeps the strongest hit per level and body. In protected
+      // mode let that queue arbitrate terrain vs. body impacts instead of keeping the first.
+      return !ImpactRuntimeConfig.DRIVING_PROTECTION_ENABLED && serverTick == embeddedEnqueueTick
+         && EMBEDDED_ENQUEUED_THIS_TICK.contains(runtimeId);
    }
 
-   private static double capKImpact(double kImpact, BodySnapshot snap) {
+   static boolean protectedByStaff(int runtimeId) {
+      return dragged.contains(runtimeId);
+   }
+
+   static void enqueueSingleBlockImpact(BodySnapshot body, String levelKey, DrivingProtection.Hit hit, double energy, double distance) {
+      // The body consists of one occupied cell. Use the verified terrain overlap point.
+      // The sublevel queue arbitrates with any concurrent native contact, never duplicating it.
+      enqueueEmbeddedContact(energy, body.serverTick(), levelKey, 0, 0, 0, body.runtimeId(), body,
+         hit.dx(), hit.dy(), hit.dz(), body.posX() + distance * hit.dx(), body.posY() + distance * hit.dy(), body.posZ() + distance * hit.dz());
+   }
+
+   static double capKImpact(double kImpact, BodySnapshot snap) {
       if (snap == null) {
          return kImpact;
       } else {
@@ -978,7 +1049,7 @@ public final class SableImpactCapture {
       if (Double.isFinite(kImpact) && !(kImpact <= GLOBAL_DETECTION_THRESHOLD_J)) {
          if (!Double.isNaN(cpX) && snap != null && runtimeId >= 0) {
             if (!wasEmbeddedEnqueuedThisTick(serverTick, runtimeId)) {
-               markEmbeddedEnqueued(serverTick, runtimeId);
+               if (!ImpactRuntimeConfig.DRIVING_PROTECTION_ENABLED) markEmbeddedEnqueued(serverTick, runtimeId);
                kImpact = capKImpact(kImpact, snap);
 
                try {
@@ -989,7 +1060,10 @@ public final class SableImpactCapture {
                double comOffX = snap.comValid() ? snap.comX() - (double)snap.plotCenterX() : 0.0;
                double comOffY = snap.comValid() ? snap.comY() - (double)snap.plotCenterY() : 0.0;
                double comOffZ = snap.comValid() ? snap.comZ() - (double)snap.plotCenterZ() : 0.0;
-               double[] gridOff = rotateVecInverse(snap, terrainWcpX - snap.posX(), terrainWcpY - snap.posY(), terrainWcpZ - snap.posZ());
+               // Rapier points refer to voxel boundaries. Phase 3A rounds around voxel centres.
+               double[] gridOff = ImpactRuntimeConfig.DRIVING_PROTECTION_ENABLED
+                  ? new double[]{cpX - 0.5, cpY - 0.5, cpZ - 0.5}
+                  : rotateVecInverse(snap, terrainWcpX - snap.posX(), terrainWcpY - snap.posY(), terrainWcpZ - snap.posZ());
                double plotCpX = comOffX + gridOff[0];
                double plotCpY = comOffY + gridOff[1];
                double plotCpZ = comOffZ + gridOff[2];
@@ -1083,7 +1157,7 @@ public final class SableImpactCapture {
       if (Double.isFinite(kImpact) && !(kImpact <= GLOBAL_DETECTION_THRESHOLD_J)) {
          if (!Double.isNaN(cpX) && snap != null && runtimeId >= 0) {
             if (!wasEmbeddedEnqueuedThisTick(serverTick, runtimeId)) {
-               markEmbeddedEnqueued(serverTick, runtimeId);
+               if (!ImpactRuntimeConfig.DRIVING_PROTECTION_ENABLED) markEmbeddedEnqueued(serverTick, runtimeId);
                kImpact = capKImpact(kImpact, snap);
 
                try {
@@ -1094,9 +1168,10 @@ public final class SableImpactCapture {
                double comOffX = snap.comValid() ? snap.comX() - (double)snap.plotCenterX() : 0.0;
                double comOffY = snap.comValid() ? snap.comY() - (double)snap.plotCenterY() : 0.0;
                double comOffZ = snap.comValid() ? snap.comZ() - (double)snap.plotCenterZ() : 0.0;
-               double plotCpX = comOffX + cpX;
-               double plotCpY = comOffY + cpY;
-               double plotCpZ = comOffZ + cpZ;
+               double shift = ImpactRuntimeConfig.DRIVING_PROTECTION_ENABLED ? 0.5 : 0;
+               double plotCpX = comOffX + cpX - shift;
+               double plotCpY = comOffY + cpY - shift;
+               double plotCpZ = comOffZ + cpZ - shift;
                double otherPlotCpX = Double.NaN;
                double otherPlotCpY = Double.NaN;
                double otherPlotCpZ = Double.NaN;
@@ -1104,9 +1179,9 @@ public final class SableImpactCapture {
                   double oComX = otherSnap.comValid() ? otherSnap.comX() - (double)otherSnap.plotCenterX() : 0.0;
                   double oComY = otherSnap.comValid() ? otherSnap.comY() - (double)otherSnap.plotCenterY() : 0.0;
                   double oComZ = otherSnap.comValid() ? otherSnap.comZ() - (double)otherSnap.plotCenterZ() : 0.0;
-                  otherPlotCpX = oComX + otherCpX;
-                  otherPlotCpY = oComY + otherCpY;
-                  otherPlotCpZ = oComZ + otherCpZ;
+                  otherPlotCpX = oComX + otherCpX - shift;
+                  otherPlotCpY = oComY + otherCpY - shift;
+                  otherPlotCpZ = oComZ + otherCpZ - shift;
                }
 
                double gridDirX = Double.NaN;
@@ -1175,7 +1250,7 @@ public final class SableImpactCapture {
             double wx = snap != null ? snap.posX() : Double.NaN;
             double wy = snap != null ? snap.posY() : Double.NaN;
             double wz = snap != null ? snap.posZ() : Double.NaN;
-            DeferredContraptionDamageQueue.enqueue(new DeferredContraptionDamageEvent(levelKey, cpX, cpY, cpZ, wx, wy, wz, kImpact, sublevelRuntimeId));
+            DeferredContraptionDamageQueue.enqueue(new DeferredContraptionDamageEvent(levelKey, wx, wy, wz, kImpact, sublevelRuntimeId, false));
          }
       }
    }
@@ -1354,6 +1429,79 @@ public final class SableImpactCapture {
                   tangentialSpeedMs
                )
             );
+         }
+      }
+   }
+
+   private record WorldBlock(int x, int y, int z) {}
+   private record TerrainPoint(double cx, double cy, double cz, double wx, double wy, double wz,
+         DrivingProtection.Hit hit, double energy) {}
+
+   /** A manifold repeats points and forces. Budget the strongest impact once per body and tick. */
+   private static final class TerrainHits {
+      final BodySnapshot body;
+      final Map<WorldBlock, TerrainPoint> blocks = new LinkedHashMap<>();
+      TerrainPoint strongest;
+
+      TerrainHits(BodySnapshot body) {
+         this.body = body;
+      }
+
+      void add(double[] data, int cp, int wp, DrivingProtection.Hit hit, double energy) {
+         double x = data[wp], y = data[wp + 1], z = data[wp + 2];
+         // Sample just inside the struck face. A fixed downward offset misses walls and ceilings.
+         WorldBlock block = new WorldBlock((int)Math.floor(x + 0.1 * hit.dx()),
+            (int)Math.floor(y + 0.1 * hit.dy()), (int)Math.floor(z + 0.1 * hit.dz()));
+         TerrainPoint old = blocks.get(block);
+         if (old != null && old.energy >= energy) return;
+         TerrainPoint point = new TerrainPoint(data[cp], data[cp + 1], data[cp + 2], x, y, z, hit, energy);
+         blocks.put(block, point);
+         if (strongest == null || strongest.energy < energy) strongest = point;
+      }
+
+      void dispatch(long tick, String level, int rawCount) {
+         TerrainPoint p = strongest;
+         if (p.energy <= GLOBAL_DETECTION_THRESHOLD_J) return;
+         enqueueEmbeddedContact(p.energy, tick, level, p.cx, p.cy, p.cz, body.runtimeId(), body,
+            p.hit.dx(), p.hit.dy(), p.hit.dz(), p.wx, p.wy, p.wz);
+         ContraptionContact.enqueueContact(level, body, p.wx, p.wy, p.wz, p.hit.dx(), p.hit.dy(), p.hit.dz(), p.energy);
+
+         VictimInfo sample = SableVictimCapture.buildWorldVictimInfo();
+         double worldMult = 1;
+         try {
+            worldMult = TrueImpactConfig.effectiveWorldBlockMultiplier();
+         } catch (IllegalStateException | LinkageError ignored) {
+            // Config unavailable during early startup.
+         }
+         for (Entry<WorldBlock, TerrainPoint> entry : blocks.entrySet()) {
+            WorldBlock b = entry.getKey();
+            TerrainPoint point = entry.getValue();
+            double energy = point.energy / blocks.size();
+            // Registry speeds include tangential movement and have no body ID. Only use the
+            // callback for block identity, and never apply another body's energy at that position.
+            var callback = TrueImpactBlockCallbackRegistry.at(b.x, b.y, b.z);
+            VictimInfo victim;
+            if (callback != null) {
+               victim = VictimInfo.worldBlock(callback.blockId(), b.x, b.y, b.z,
+                  VictimInfo.Confidence.APPROX, VictimInfo.Source.CALLBACK_BLOCK_POS);
+            } else if (sample.kind() == VictimInfo.Kind.WORLD_BLOCK
+                  && ((sample.posX() == b.x && sample.posY() == b.y && sample.posZ() == b.z)
+                     || (rawCount == 1 && sample.source() == VictimInfo.Source.CONTACT_POINT_SAMPLE))) {
+               victim = sample;
+            } else {
+               // Server-side lookup uses floor(y - 0.1). A block centre preserves this face's
+               // selection without carrying a global callback or reading world state here.
+               DeferredWorldContactQueue.enqueue(new DeferredWorldContactEvent(level,
+                  b.x + 0.5, b.y + 0.5, b.z + 0.5, energy));
+               continue;
+            }
+
+            var h = point.hit;
+            var mc = victim.materialClass();
+            DeferredDamageQueue.enqueue(new DeferredDamageEvent(tick, level, victim.blockId(),
+               victim.posX(), victim.posY(), victim.posZ(), mc, energy * worldMult,
+               MaterialThresholdProfile.threshold(mc) * MaterialThresholdProfile.breakMultiplier(mc),
+               victim.source(), victim.confidence(), h.dx(), h.dy(), h.dz(), -h.dx(), -h.dy(), -h.dz(), h.tangentialSpeed()));
          }
       }
    }

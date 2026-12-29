@@ -8,6 +8,10 @@ import dev.ryanhcode.sable.sublevel.ServerSubLevel;
 import dev.ryanhcode.sable.sublevel.plot.EmbeddedPlotLevelAccessor;
 import dev.ryanhcode.sable.sublevel.plot.ServerLevelPlot;
 import io.github.omegau371.trueimpact.command.DamageCommand;
+import io.github.omegau371.trueimpact.command.GameplayModeCommand;
+import io.github.omegau371.trueimpact.command.PerfCommand;
+import io.github.omegau371.trueimpact.damage.GameplayMode;
+import io.github.omegau371.trueimpact.diagnostic.ImpactPerformance;
 import io.github.omegau371.trueimpact.command.DiagnosticCommand;
 import io.github.omegau371.trueimpact.command.StatusCommand;
 import io.github.omegau371.trueimpact.damage.DisguisedMaterialResolver;
@@ -46,6 +50,7 @@ import io.github.omegau371.trueimpact.diagnostic.ExperimentLog;
 import io.github.omegau371.trueimpact.observation.DiagnosticConfig;
 import io.github.omegau371.trueimpact.observation.DiagnosticStateManager;
 import io.github.omegau371.trueimpact.platform.DistInfo;
+import io.github.omegau371.trueimpact.sable.ContraptionContact;
 import io.github.omegau371.trueimpact.sable.SableEventBridge;
 import io.github.omegau371.trueimpact.sable.SableImpactCapture;
 import io.github.omegau371.trueimpact.stress.SubLevelFractureHelper;
@@ -159,6 +164,7 @@ public class TrueImpactMod {
       DiagnosticStateManager.registerFlushHook(ShearContacts::clear);
       DiagnosticStateManager.registerFlushHook(DeferredContraptionDamageQueue::clear);
       DiagnosticStateManager.registerFlushHook(ANCHOR_DAMAGE::clear);
+      DiagnosticStateManager.registerFlushHook(ImpactPerformance::clear);
       DiagnosticStateManager.registerFlushHook(CONTRAPTION_BLOCK_CACHE::clear);
       if (DistInfo.isSableLoaded()) {
          NeoForge.EVENT_BUS.addListener(SableEventBridge::onForgePrePhysics);
@@ -173,6 +179,8 @@ public class TrueImpactMod {
       StatusCommand.register(event.getDispatcher());
       DiagnosticCommand.register(event.getDispatcher(), DistInfo.isSableLoaded());
       DamageCommand.register(event.getDispatcher());
+      GameplayModeCommand.register(event.getDispatcher());
+      PerfCommand.register(event.getDispatcher());
    }
 
    private void onBlockBreak(BreakEvent event) {
@@ -191,6 +199,7 @@ public class TrueImpactMod {
    }
 
    private void onServerTick(Pre event) {
+      ImpactPerformance.beginTick();
       if (DistInfo.isSableLoaded()) {
          SableEventBridge.captureServerThread();
       }
@@ -207,6 +216,15 @@ public class TrueImpactMod {
    }
 
    private void onServerTickPost(Post event) {
+      ImpactPerformance.beginDamage();
+      try {
+         processDamage(event);
+      } finally {
+         ImpactPerformance.finishTick();
+      }
+   }
+
+   private void processDamage(Post event) {
       STRIKER_FACE_BREAK_J.clear();
       if (DistInfo.isSableLoaded()) {
          shearCellsLeft = SectionShear.MAX_CELLS;
@@ -220,6 +238,20 @@ public class TrueImpactMod {
       }
 
       List<DeferredDamageEvent> events = DeferredDamageQueue.drainAll();
+      ImpactPerformance.world(events.size());
+      GameplayMode mode = ImpactRuntimeConfig.GAMEPLAY_MODE;
+      if (!mode.allowsWorldDamage()) {
+         if (mode == GameplayMode.PRACTICE && ImpactRuntimeConfig.ENABLE_DAMAGE_FEEDBACK) {
+            for (DeferredDamageEvent hit : events) {
+               ServerLevel level = findLevel(event.getServer(), hit.levelKey());
+               if (level != null && DamageFeedbackTracker.shouldEmit(hit.levelKey(), hit.posX(), hit.posY(), hit.posZ(),
+                     DamageState.CRITICAL, event.getServer().getTickCount())) {
+                  emitDamageFeedback(level, hit.posX(), hit.posY(), hit.posZ(), DamageState.CRITICAL);
+               }
+            }
+         }
+         return;
+      }
       if (!events.isEmpty()) {
          if (ImpactRuntimeConfig.APPLY_BLOCK_EFFECTS || ImpactRuntimeConfig.ENABLE_COMPACTION) {
             MinecraftServer server = event.getServer();
@@ -394,7 +426,7 @@ public class TrueImpactMod {
                   }
 
                   MaterialResponsePlanner.recordExecuted(plan);
-                  if (level != null && DamageFeedbackTracker.shouldEmit(e.posX(), e.posY(), e.posZ(), snap.damageState(), (long)server.getTickCount())) {
+                  if (level != null && DamageFeedbackTracker.shouldEmit(e.levelKey(), e.posX(), e.posY(), e.posZ(), snap.damageState(), (long)server.getTickCount())) {
                      emitDamageFeedback(level, e.posX(), e.posY(), e.posZ(), snap.damageState());
                   }
 
@@ -412,12 +444,14 @@ public class TrueImpactMod {
 
    private static void applyDeferredSublevelDamage(MinecraftServer server) {
       List<DeferredSublevelDamageEvent> events = DeferredSublevelDamageQueue.drainAll();
+      ImpactPerformance.sublevel(events.size());
       if (!events.isEmpty()) {
          if (ImpactRuntimeConfig.LOG_PHASE3A) {
             LOGGER.info("[TI3A-D] applyDeferred: {} events, ENABLE_BLOCK_BREAKING={}", events.size(), ImpactRuntimeConfig.ENABLE_BLOCK_BREAKING);
          }
 
-         if (ImpactRuntimeConfig.ENABLE_PHYSICS_STRUCTURE_DAMAGE) {
+         GameplayMode mode = ImpactRuntimeConfig.GAMEPLAY_MODE;
+         if (ImpactRuntimeConfig.ENABLE_PHYSICS_STRUCTURE_DAMAGE || mode == GameplayMode.PRACTICE) {
             try {
                for (ServerLevel level : server.getAllLevels()) {
                   String lk = level.dimension().location().toString();
@@ -426,6 +460,7 @@ public class TrueImpactMod {
                      List<ServerSubLevel> allSubs = container.getAllSubLevels();
 
                      for (DeferredSublevelDamageEvent event : events) {
+                        if (event.otherRuntimeId() >= 0 && !ImpactRuntimeConfig.ENABLE_STRUCTURE_VS_STRUCTURE) continue;
                         if (lk.equals(event.levelKey())) {
                            boolean found = false;
 
@@ -439,7 +474,11 @@ public class TrueImpactMod {
                                  }
 
                                  if (!sl.isRemoved()) {
-                                    tryBreakSublevelBlock(level, sl, event);
+                                    if (mode.allowsStructureDamage()) {
+                                       tryBreakSublevelBlock(level, sl, event);
+                                    } else {
+                                       emitPracticeFeedback(level, sl, event);
+                                    }
                                  }
                                  break;
                               }
@@ -461,31 +500,17 @@ public class TrueImpactMod {
 
    private static void applyDeferredContraptionDamage(MinecraftServer server) {
       List<DeferredContraptionDamageEvent> events = DeferredContraptionDamageQueue.drainAll();
+      ImpactPerformance.contraption(events.size());
       if (!events.isEmpty()) {
-         if (ImpactRuntimeConfig.ENABLE_CREATE_INTERACTION) {
+         if (ImpactRuntimeConfig.GAMEPLAY_MODE.allowsWorldDamage() && ImpactRuntimeConfig.ENABLE_CREATE_INTERACTION
+            && ImpactRuntimeConfig.APPLY_BLOCK_EFFECTS && ImpactRuntimeConfig.ENABLE_BLOCK_BREAKING) {
             Map<String, DeferredContraptionDamageEvent> merged = new LinkedHashMap<>();
 
             for (DeferredContraptionDamageEvent e : events) {
                String key = e.levelKey() + ":" + e.sublevelRuntimeId();
-               DeferredContraptionDamageEvent prev = merged.get(key);
-               if (prev == null) {
-                  merged.put(key, e);
-               } else {
-                  merged.put(
-                     key,
-                     new DeferredContraptionDamageEvent(
-                        prev.levelKey(),
-                        prev.cpLocalX(),
-                        prev.cpLocalY(),
-                        prev.cpLocalZ(),
-                        prev.bodyWorldX(),
-                        prev.bodyWorldY(),
-                        prev.bodyWorldZ(),
-                        prev.kImpact() + e.kImpact(),
-                        prev.sublevelRuntimeId()
-                     )
-                  );
-               }
+               // The same strike may be reported by both the physics step and the callback.
+               merged.merge(key, e, (a, b) -> a.requireContact() || b.requireContact()
+                  ? (a.kImpact() >= b.kImpact() ? a : b) : a.withEnergy(a.kImpact() + b.kImpact()));
             }
 
             if (ImpactRuntimeConfig.LOG_PHASE4A) {
@@ -498,7 +523,7 @@ public class TrueImpactMod {
 
                   for (DeferredContraptionDamageEvent event : merged.values()) {
                      if (lk.equals(event.levelKey())) {
-                        tryDamageContraption(level, event);
+                        tryDamageContraption(level, event.withEnergy(event.kImpact() * ImpactRuntimeConfig.GAMEPLAY_MODE.damageScale()));
                      }
                   }
                }
@@ -511,14 +536,16 @@ public class TrueImpactMod {
 
    private static void tryDamageContraption(ServerLevel level, DeferredContraptionDamageEvent event) {
       try {
-         double wx = event.bodyWorldX();
-         double wy = event.bodyWorldY();
-         double wz = event.bodyWorldZ();
+         double wx = event.worldX();
+         double wy = event.worldY();
+         double wz = event.worldZ();
          if (!Double.isFinite(wx) || !Double.isFinite(wy) || !Double.isFinite(wz)) {
             return;
          }
 
-         AABB searchBox = new AABB(wx - 3.0, wy - 10.0, wz - 3.0, wx + 3.0, wy + 2.0, wz + 3.0);
+         AABB searchBox = event.requireContact()
+            ? new AABB(wx - 0.5, wy - 0.5, wz - 0.5, wx + 0.5, wy + 0.5, wz + 0.5)
+            : new AABB(wx - 3.0, wy - 10.0, wz - 3.0, wx + 3.0, wy + 2.0, wz + 3.0);
          List<Entity> nearby = level.getEntities((Entity)null, searchBox, e -> {
             if (e instanceof KinematicContraption kc && kc.sable$isValid()) {
                return true;
@@ -534,6 +561,7 @@ public class TrueImpactMod {
          }
 
          for (Entity entity : nearby) {
+            if (event.requireContact() && !ContraptionContact.intersects((KinematicContraption) entity, event)) continue;
             if (isClassNamed(entity, "com.simibubi.create.content.trains.entity.CarriageContraptionEntity")) {
                tryDerailTrain(level, entity, event.kImpact(), ImpactRuntimeConfig.TRAIN_DERAIL_THRESHOLD_J);
                break;
@@ -546,12 +574,13 @@ public class TrueImpactMod {
 
             BlockPos anchor = getContraptionAnchor(entity);
             if (anchor != null) {
+               if (!level.hasChunkAt(anchor)) continue;
                BlockState anchorState = level.getBlockState(anchor);
-               if (level.hasChunkAt(anchor) && !anchorState.isAir()) {
+               if (!anchorState.isAir()) {
                   double[][] contraptionBlocks = getContraptionBlocks(level, entity);
-                  double localCX = event.bodyWorldX() - entity.getX();
-                  double localCY = event.bodyWorldY() - entity.getY();
-                  double localCZ = event.bodyWorldZ() - entity.getZ();
+                  double localCX = event.worldX() - entity.getX();
+                  double localCY = event.worldY() - entity.getY();
+                  double localCZ = event.worldZ() - entity.getZ();
                   double minDistSq = Double.MAX_VALUE;
                   double structureStrength = 0.0;
 
@@ -567,7 +596,7 @@ public class TrueImpactMod {
                      structureStrength += b[3];
                   }
 
-                  if (contraptionBlocks.length <= 0 || !(minDistSq > 9.0)) {
+                  if (event.requireContact() || contraptionBlocks.length == 0 || minDistSq <= 9.0) {
                      float anchorHardness = anchorState.getDestroySpeed(level, anchor);
                      float anchorBlastResist = anchorState.getBlock().getExplosionResistance();
                      String anchorId = BuiltInRegistries.BLOCK.getKey(anchorState.getBlock()).toString();
@@ -596,7 +625,8 @@ public class TrueImpactMod {
                         BlockDamageAccumulator.AccKey anchorKey = new BlockDamageAccumulator.AccKey(
                            event.levelKey(), anchor.getX(), anchor.getY(), anchor.getZ(), blockId
                         );
-                        double accumulated = ANCHOR_DAMAGE.merge(anchorKey, event.kImpact(), Double::sum);
+                        double accumulated = ImpactRuntimeConfig.ENABLE_DAMAGE_ACCUMULATION
+                           ? ANCHOR_DAMAGE.merge(anchorKey, event.kImpact(), Double::sum) : event.kImpact();
                         double ratio = accumulated / anchorThreshold;
                         DamageState state = DamageState.of(ratio);
                         int progress = CrackOverlayTracker.tryUpdate(anchorKey, state, ratio, level.getGameTime());
@@ -644,6 +674,8 @@ public class TrueImpactMod {
 
    private static void applyDeferredWorldContacts(MinecraftServer server) {
       List<DeferredWorldContactEvent> contacts = DeferredWorldContactQueue.drainAll();
+      ImpactPerformance.contacts(contacts.size());
+      if (ImpactRuntimeConfig.GAMEPLAY_MODE == GameplayMode.COMBAT) return;
       if (!contacts.isEmpty()) {
          Map<String, DeferredWorldContactEvent> merged = new LinkedHashMap<>();
 
@@ -1037,6 +1069,7 @@ public class TrueImpactMod {
       if (dx < 1 || dy < 1 || dz < 1 || Math.max(dx, Math.max(dy, dz)) > SectionShear.MAX_LENGTH
             || dx * dy * dz > shearCellsLeft) return 0;
       shearCellsLeft -= (int)(dx * dy * dz);
+      ImpactPerformance.shear((int)(dx * dy * dz));
       List<SectionShear.Cell> cells = new ArrayList<>();
       for (BlockPos pos : BlockPos.betweenClosed(box.minX(), box.minY(), box.minZ(), box.maxX(), box.maxY(), box.maxZ())) {
          var chunk = plot.getChunk(plot.toLocal(new net.minecraft.world.level.ChunkPos(pos)));
@@ -1317,6 +1350,7 @@ public class TrueImpactMod {
 
          boolean terrainYieldable = isTerrainYieldableInFront(level, event, contactStrikerBreakJ);
          if (ImpactRuntimeConfig.ENABLE_PENETRATION && ImpactRuntimeConfig.ENABLE_BLOCK_BREAKING
+            && ImpactRuntimeConfig.GAMEPLAY_MODE.allowsWorldDamage() && ImpactRuntimeConfig.APPLY_BLOCK_EFFECTS
             && Double.isFinite(event.visX())
             && terrainYieldable
             && effectiveKImpact >= ImpactRuntimeConfig.PENETRATION_TRIGGER_J
@@ -1685,7 +1719,11 @@ public class TrueImpactMod {
                level.destroyBlockProgress(fakeBreakerId, absPos, -1);
                SublevelDamageAccumulator.removeEntry(accKey);
                if (!shear && ImpactRuntimeConfig.ENABLE_STRESS_FRACTURE) {
-                  SubLevelFractureHelper.execute(sl, accessor, level, center, localX, localY, localZ, cellK, event.cpX(), event.cpY(), event.cpZ());
+                  // Contact filtering uses voxel-centred indices. Stress propagation expects
+                  // block-space coordinates where the centre of cell 0 is at 0.5.
+                  double offset = ImpactRuntimeConfig.DRIVING_PROTECTION_ENABLED ? 0.5 : 0;
+                  SubLevelFractureHelper.execute(sl, accessor, level, center, localX, localY, localZ, cellK,
+                     event.cpX() + offset, event.cpY() + offset, event.cpZ() + offset);
                }
 
                return adjustedBreakJ;
@@ -1933,6 +1971,21 @@ public class TrueImpactMod {
       }
    }
 
+   private static void emitPracticeFeedback(ServerLevel level, ServerSubLevel sl, DeferredSublevelDamageEvent event) {
+      if (!ImpactRuntimeConfig.ENABLE_DAMAGE_FEEDBACK || !Double.isFinite(event.visX())
+         || !Double.isFinite(event.visY()) || !Double.isFinite(event.visZ())) return;
+      // The block lives in plot space. Only the visible contact belongs in the particle packet.
+      BlockPos local = new BlockPos(Phase3ADamage.faceAwareRound(event.cpX()),
+         Phase3ADamage.faceAwareRound(event.cpY()), Phase3ADamage.faceAwareRound(event.cpZ()));
+      BlockState state = sl.getPlot().getEmbeddedLevelAccessor().getBlockState(local);
+      BlockPos visible = BlockPos.containing(event.visX(), event.visY(), event.visZ());
+      if (!state.isAir() && DamageFeedbackTracker.shouldEmit(event.levelKey(), visible.getX(), visible.getY(), visible.getZ(),
+         DamageState.CRITICAL, level.getServer().getTickCount())) {
+         level.sendParticles(new BlockParticleOption(ParticleTypes.BLOCK, state),
+            event.visX(), event.visY(), event.visZ(), 5, 0.2, 0.2, 0.2, 0.0);
+      }
+   }
+
    private static void emitDamageFeedback(ServerLevel level, int x, int y, int z, DamageState state) {
       BlockPos pos = new BlockPos(x, y, z);
       if (level.hasChunkAt(pos)) {
@@ -2001,7 +2054,24 @@ public class TrueImpactMod {
       }
    }
 
+   /** Server command overrides expire on reload or when the server config is loaded for a new world. */
+   public static void setGameplayMode(GameplayMode mode) {
+      if (ImpactRuntimeConfig.GAMEPLAY_MODE != mode) {
+         // An impact captured under one mode must never be applied under a more destructive one.
+         DeferredDamageQueue.clear();
+         DeferredWorldContactQueue.clear();
+         DeferredSublevelDamageQueue.clear();
+         DeferredContraptionDamageQueue.clear();
+         ShearContacts.clear();
+      }
+      ImpactRuntimeConfig.DRIVING_PROTECTION_ENABLED = TrueImpactConfig.ENABLE_DRIVING_PROTECTION.get();
+      ImpactRuntimeConfig.DRIVING_MIN_NORMAL_SPEED_MS = mode.minimumNormalSpeed(TrueImpactConfig.DRIVING_MIN_NORMAL_SPEED_MS.get());
+      ImpactRuntimeConfig.ENABLE_IMPACT_SHEAR = mode.shearEnabled(TrueImpactConfig.ENABLE_IMPACT_SHEAR.get());
+      ImpactRuntimeConfig.GAMEPLAY_MODE = mode;
+   }
+
    private static void applyConfig() {
+      setGameplayMode(TrueImpactConfig.GAMEPLAY_MODE.get().mode());
       ImpactRuntimeConfig.ENABLE_BLOCK_BREAKING = (Boolean)TrueImpactConfig.ENABLE_BLOCK_BREAKING.get();
       ImpactRuntimeConfig.ENABLE_DAMAGE_ACCUMULATION = (Boolean)TrueImpactConfig.ENABLE_DAMAGE_ACCUMULATION.get();
       ImpactRuntimeConfig.APPLY_BLOCK_EFFECTS = (Boolean)TrueImpactConfig.ENABLE_WORLD_BLOCK_DAMAGE.get();
@@ -2076,7 +2146,6 @@ public class TrueImpactMod {
       }
 
       try {
-         ImpactRuntimeConfig.ENABLE_IMPACT_SHEAR = TrueImpactConfig.ENABLE_IMPACT_SHEAR.get();
          ImpactRuntimeConfig.SUBLEVEL_ELASTIC_FLOOR = (Double)TrueImpactConfig.SUBLEVEL_ELASTIC_FLOOR.get();
          ImpactRuntimeConfig.SUBLEVEL_DAMAGE_HALF_LIFE_TICKS = (Integer)TrueImpactConfig.SUBLEVEL_DAMAGE_HALF_LIFE_TICKS.get();
          ImpactRuntimeConfig.SUBLEVEL_MAX_DELTA_V_MS = (Double)TrueImpactConfig.SUBLEVEL_MAX_DELTA_V_MS.get();

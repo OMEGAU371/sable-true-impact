@@ -6,6 +6,18 @@ Version scheme: `MAJOR.MINOR.PATCH-PHASE[-build]`
 
 ---
 
+## [0.5.21-delta] — 2026-12-30
+
+### Added
+- Driving protection uses relative speed into the contact surface, including rotation. The default threshold is 2 m/s. Disable `general.enableDrivingProtection` to use the legacy detector.
+- Added five gameplay presets alongside custom settings. Operators can inspect and switch them with `/trueimpact mode` and restore `general.gameplayMode` with `/trueimpact mode reset`.
+- Added `/trueimpact perf` for server tick and damage processing times, queue counts and shear scans over the last 200 ticks.
+
+### Fixed
+- A fast single block that stops without a first contact callback now requires a collision shape at the impact before damage can apply.
+- Protected Create impacts check the moving block shape. Nearby bearings, tracks and minecarts no longer qualify from proximity alone.
+- World hit deduplication and feedback cooldowns distinguish dimensions. Expired particle cooldowns are reclaimed during travel.
+
 ## [0.5.20-delta] — 2026-12-30
 
 ### Added

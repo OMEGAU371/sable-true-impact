@@ -20,10 +20,20 @@ public final class ShearContacts {
       Arrays.fill(high, Double.NEGATIVE_INFINITY);
    }
 
-   static synchronized void record(String level, long tick, BodySnapshot body, double[] before,
+   static void record(String level, long tick, BodySnapshot body, double[] before,
          double[] data, int base, boolean bodyA) {
       if (body == null || !body.comValid() || !body.velocityReadValid() || before == null
             || !(data[base+2] > 0) || !Double.isFinite(data[base+2])) return;
+      int w = base + (bodyA ? 6 : 3);
+      double v0 = before[0]*data[w] + before[1]*data[w+1] + before[2]*data[w+2];
+      double v1 = body.linVelX()*data[w] + body.linVelY()*data[w+1] + body.linVelZ()*data[w+2];
+      double dv = Math.abs(v0) - Math.abs(v1);
+      record(level, tick, body, data, base, bodyA, dv);
+   }
+
+   static synchronized void record(String level, long tick, BodySnapshot body,
+         double[] data, int base, boolean bodyA, double dv) {
+      if (!body.comValid()) return;
       Key key = new Key(level, body.runtimeId(), tick);
       if (pending.size() >= 32 && !pending.containsKey(key)) return;
       ShearContacts hit = pending.computeIfAbsent(key, k -> new ShearContacts());
@@ -31,10 +41,7 @@ public final class ShearContacts {
       hit.extend(0, data[point] + (body.comX() - body.plotCenterX()));
       hit.extend(1, data[point+1] + (body.comY() - body.plotCenterY()));
       hit.extend(2, data[point+2] + (body.comZ() - body.plotCenterZ()));
-      int w = base + (bodyA ? 6 : 3), n = base + (bodyA ? 3 : 6);
-      double v0 = before[0]*data[w] + before[1]*data[w+1] + before[2]*data[w+2];
-      double v1 = body.linVelX()*data[w] + body.linVelY()*data[w+1] + body.linVelZ()*data[w+2];
-      double dv = Math.abs(v0) - Math.abs(v1);
+      int n = base + (bodyA ? 3 : 6);
       double limit = ImpactRuntimeConfig.SUBLEVEL_MAX_DELTA_V_MS;
       if (limit > 0) dv = Math.min(dv, limit);
       if (!(dv >= 2) || !Double.isFinite(dv)) return;

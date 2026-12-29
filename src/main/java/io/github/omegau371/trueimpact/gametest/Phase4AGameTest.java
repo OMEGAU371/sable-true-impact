@@ -1,6 +1,10 @@
 package io.github.omegau371.trueimpact.gametest;
 
 import dev.ryanhcode.sable.api.physics.handle.RigidBodyHandle;
+import dev.ryanhcode.sable.api.sublevel.KinematicContraption;
+import dev.ryanhcode.sable.companion.math.Pose3d;
+import io.github.omegau371.trueimpact.damage.DeferredContraptionDamageEvent;
+import io.github.omegau371.trueimpact.sable.ContraptionContact;
 import dev.ryanhcode.sable.api.sublevel.ServerSubLevelContainer;
 import dev.ryanhcode.sable.api.sublevel.SubLevelContainer;
 import dev.ryanhcode.sable.neoforge.gametest.SableTestHelper;
@@ -225,10 +229,25 @@ public final class Phase4AGameTest {
 
                 java.util.List<net.minecraft.world.entity.Entity> contraptions =
                     level.getEntities((net.minecraft.world.entity.Entity) null, entityCheckBox,
-                        e -> e instanceof dev.ryanhcode.sable.api.sublevel.KinematicContraption kc
+                        e -> e instanceof KinematicContraption kc
                              && kc.sable$isValid());
                 TrueImpactMod.LOGGER.info("[TI4A-TEST] valid KinematicContraption entities nearby: {}",
                     contraptions.size());
+
+                // Test points in the rotating assembly's own frame. Both are inside the
+                // entity search box but only the first one intersects the solid block.
+                var moving = contraptions.stream()
+                    .filter(e -> e.blockPosition().equals(bearingAbsPos.above()))
+                    .findFirst().orElseThrow();
+                var target = (KinematicContraption) moving;
+                var pose = target.sable$getLocalPose(new Pose3d(), 1.0);
+                for (double localX : new double[]{0.5, 1.12}) {
+                    var point = pose.transformPosition(new Vector3d(localX, 0.5, 0.5));
+                    var sample = new DeferredContraptionDamageEvent(level.dimension().location().toString(),
+                        point.x, point.y, point.z, 2000, slRef.get().getRuntimeId(), true);
+                    helper.assertTrue(ContraptionContact.intersects(target, sample) == (localX < 1),
+                        "Rotating contact shape mismatch at local x=" + localX);
+                }
 
                 ServerSubLevel sl = slRef.get();
                 RigidBodyHandle handle = sl != null ? RigidBodyHandle.of(sl) : null;

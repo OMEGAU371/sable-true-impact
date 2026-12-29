@@ -281,6 +281,16 @@ class DeferredDamageQueueTest {
 
     // -- helpers -----------------------------------------------------------------
 
+    @Test
+    void identical_hits_in_different_dimensions_are_independent() {
+        assertTrue(DeferredDamageQueue.enqueue(stoneEvent(1L, 12, 64, 20, 100.0)));
+        assertTrue(DeferredDamageQueue.enqueue(new DeferredDamageEvent(1L, "minecraft:the_nether",
+                "minecraft:stone", 12, 64, 20, MaterialThresholdProfile.MaterialClass.STONE,
+                100, 20, VictimInfo.Source.CONTACT_POINT_SAMPLE, VictimInfo.Confidence.APPROX)));
+        assertFalse(DeferredDamageQueue.enqueue(stoneEvent(1L, 12, 64, 20, 100.0)));
+        assertEquals(2, DeferredDamageQueue.drainAll().size());
+    }
+
     private static DeferredDamageEvent stoneEvent(long tick, int x, int y, int z, double kImpact) {
         return new DeferredDamageEvent(tick, "minecraft:overworld", "minecraft:stone", x, y, z,
                 MaterialThresholdProfile.MaterialClass.STONE,

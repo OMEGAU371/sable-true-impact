@@ -8,6 +8,7 @@ import dev.ryanhcode.sable.neoforge.event.ForgeSablePrePhysicsTickEvent;
 import dev.ryanhcode.sable.sublevel.ServerSubLevel;
 import dev.ryanhcode.sable.sublevel.system.SubLevelPhysicsSystem;
 import io.github.omegau371.trueimpact.damage.DeferredDamageQueue;
+import io.github.omegau371.trueimpact.damage.ImpactRuntimeConfig;
 import io.github.omegau371.trueimpact.diagnostic.ExperimentLog;
 import io.github.omegau371.trueimpact.diagnostic.T4ApplyForceExperiment;
 import io.github.omegau371.trueimpact.observation.BodySnapshot;
@@ -103,7 +104,17 @@ public final class SableEventBridge {
                         RigidBodyHandle handle = system.getPhysicsHandle(sl);
                         if (handle != null && handle.isValid()) {
                            Vector3d lv = handle.getLinearVelocity(new Vector3d());
-                           tickStartVelById.put(sl.getRuntimeId(), new double[]{lv.x, lv.y, lv.z});
+                           // Keep the first three entries compatible with the existing diagnostics.
+                           double[] velocity = {lv.x, lv.y, lv.z};
+                           if (ImpactRuntimeConfig.DRIVING_PROTECTION_ENABLED) {
+                              try {
+                                 Vector3d av = handle.getAngularVelocity(new Vector3d());
+                                 velocity = new double[]{lv.x, lv.y, lv.z, av.x, av.y, av.z};
+                              } catch (Exception ignored) {
+                                 // A missing spin sample must not discard the linear measurement.
+                              }
+                           }
+                           tickStartVelById.put(sl.getRuntimeId(), velocity);
                         }
                      } catch (Exception var11) {
                      }
@@ -180,7 +191,11 @@ public final class SableEventBridge {
                      BodySnapshot snap = lastPostSnaps.get(ridx);
                      double[] vb = tickStartVelById.get(ridx);
                      if (snap != null && vb != null) {
-                        SableImpactCapture.tryEnqueueVelocityDelta(ridx, snap, vb, tick, levelKey);
+                        if (ImpactRuntimeConfig.DRIVING_PROTECTION_ENABLED) {
+                           verifySingleBlockStop(system, slx, snap, vb, levelKey);
+                        } else {
+                           SableImpactCapture.tryEnqueueVelocityDelta(ridx, snap, vb, tick, levelKey);
+                        }
                      }
                   }
                }
@@ -221,6 +236,40 @@ public final class SableEventBridge {
                );
          }
       }
+   }
+
+   // Rapier can omit the first manifold when a fast single voxel stops inside a solid.
+   // Never infer a contact from braking alone or from a multi-block body's centre of mass.
+   private static void verifySingleBlockStop(SubLevelPhysicsSystem system, ServerSubLevel sl,
+         BodySnapshot snap, double[] before, String levelKey) {
+      if (SableImpactCapture.protectedByStaff(snap.runtimeId())) return;
+      var hit = DrivingProtection.abruptStop(snap, before, ImpactRuntimeConfig.DRIVING_MIN_NORMAL_SPEED_MS);
+      if (hit == null) return;
+      double energy = SableImpactCapture.capKImpact(0.5 * snap.massKpg() * hit.energySpeedSq(), snap);
+      if (energy <= SableImpactCapture.GLOBAL_DETECTION_THRESHOLD_J) return;
+      var bounds = sl.getPlot().getBoundingBox();
+      if (bounds.minX() != bounds.maxX() || bounds.minY() != bounds.maxY() || bounds.minZ() != bounds.maxZ()) return;
+      var level = system.getLevel();
+      double x = snap.posX(), y = snap.posY(), z = snap.posZ();
+      if (!Double.isFinite(x) || !Double.isFinite(y) || !Double.isFinite(z)) return;
+      var rear = BlockPos.containing(x - 0.5 * hit.dx(), y - 0.5 * hit.dy(), z - 0.5 * hit.dz());
+      // Include a face exactly on the negative edge of the voxel. overlap() enforces the
+      // physical half-block limit, including for partial shapes such as slabs.
+      var front = BlockPos.containing(x + 0.500001 * hit.dx(), y + 0.500001 * hit.dy(), z + 0.500001 * hit.dz());
+      for (BlockPos pos : BlockPos.betweenClosed(rear, front)) {
+         if (!level.hasChunkAt(pos)) return;
+         var shape = level.getBlockState(pos).getCollisionShape(level, pos);
+         for (var box : shape.toAabbs()) {
+            double distance = DrivingProtection.overlap(hit,
+               pos.getX() + box.minX - x, pos.getY() + box.minY - y, pos.getZ() + box.minZ - z,
+               pos.getX() + box.maxX - x, pos.getY() + box.maxY - y, pos.getZ() + box.maxZ - z);
+            if (Double.isFinite(distance)) {
+               SableImpactCapture.enqueueSingleBlockImpact(snap, levelKey, hit, energy, distance);
+               return;
+            }
+         }
+      }
+      ContraptionContact.probe(level, snap, hit.dx(), hit.dy(), hit.dz(), energy);
    }
 
    private static void handleT4PostStep(ServerSubLevel sl, SubLevelPhysicsSystem system, T4ApplyForceExperiment.Pending p, String t4Key, double dt, long tick) {
