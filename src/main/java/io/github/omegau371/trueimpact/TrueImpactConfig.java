@@ -82,6 +82,14 @@ public final class TrueImpactConfig {
    public static final IntValue FEEDBACK_COOLDOWN_TICKS;
    public static final IntValue FEEDBACK_BUDGET_PER_TICK;
    public static final BooleanValue LOG_PHASE3A_VERBOSE;
+   public static final BooleanValue ENABLE_STRESS_SYSTEM;
+   public static final BooleanValue ENABLE_STATIC_SELF_STRESS;
+   public static final BooleanValue STRESS_PLAYER_BUILT_STRUCTURES;
+   public static final IntValue STRESS_CHECK_INTERVAL_TICKS;
+   public static final IntValue STRESS_MAX_BLOCKS_PER_TICK;
+   public static final DoubleValue STRESS_BRITTLE_MATERIAL_SCALE;
+   public static final DoubleValue STRESS_SUPPORT_GRACE_MINUTES;
+   public static final BooleanValue LOG_STATIC_STRESS;
    public static final BooleanValue ENABLE_IMPACT_SHEAR;
    public static final DoubleValue SUBLEVEL_ELASTIC_FLOOR;
    public static final IntValue SUBLEVEL_DAMAGE_HALF_LIFE_TICKS;
@@ -364,6 +372,26 @@ public final class TrueImpactConfig {
             }
          )
          .defineInRange("physicsStructureMaxImpactSpeed", 40.0, 0.0, 1000.0);
+      b.pop();
+      b.comment("Supported Sable structures. Static damage requires both opt-ins.").push("stress");
+      ENABLE_STRESS_SYSTEM = b.comment("Master switch for secondary fracture, impact shear and static self-weight.")
+         .define("enableStressSystem", true);
+      ENABLE_STATIC_SELF_STRESS = b.comment("Periodically calculate loads on stationary structures supported by terrain. Off by default.")
+         .define("enableStaticSelfStress", false);
+      STRESS_PLAYER_BUILT_STRUCTURES = b.comment(
+            "Allow static loads to damage builds. Sable does not identify every builder.",
+            "All structures are protected unless this is enabled. Leave false for monitoring only.")
+         .define("stressPlayerBuiltStructures", false);
+      STRESS_CHECK_INTERVAL_TICKS = b.comment("Minimum interval between scans of each body in server ticks.")
+         .defineInRange("stressCheckIntervalTicks", 20, 5, 200);
+      STRESS_MAX_BLOCKS_PER_TICK = b.comment("Server-wide bounding-box cell budget per tick. Bodies above 4096 cells are skipped.")
+         .defineInRange("stressMaxBlocksPerTick", 8192, 64, 32768);
+      STRESS_BRITTLE_MATERIAL_SCALE = b.comment("Static stress multiplier for brittle blocks. Higher values weaken them.")
+         .defineInRange("stressBrittleMaterialScale", 1.0, 0.1, 10.0);
+      STRESS_SUPPORT_GRACE_MINUTES = b.comment("Minutes of protection after first observation of a loaded structure.")
+         .defineInRange("stressSupportGraceMinutes", 1.0, 0.0, 120.0);
+      LOG_STATIC_STRESS = b.comment("Log static load samples, skip reasons and fractures for diagnostics.")
+         .define("logStaticStress", false);
       b.pop();
       b.comment("Integration toggles for other mods.").push("compatibility");
       b.comment(new String[]{"Create mod dynamic structure (contraption) impact interactions:", "anchor damage, train derailment, minecart destruction."})

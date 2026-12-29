@@ -2,7 +2,7 @@
 
 **Physics-based structural damage for [Sable](https://github.com/ryanhcode/sable) — damage thresholds derived from real block data, mutual structure-vs-structure damage, and energy-driven terrain penetration.**
 
-NeoForge 1.21.1 · Java 21 · Mod ID: `true_impact` · Current: `0.5.21-delta`
+NeoForge 1.21.1 · Java 21 · Mod ID: `true_impact` · Current: `0.5.22-delta`
 
 💬 **QQ 交流群 / QQ Group:`775113798`** | **Discord:`https://discord.com/invite/QrRpR8XMHs`** — bugs, feedback, discussion welcome / 欢迎反馈问题、交流想法
 
@@ -55,6 +55,43 @@ speed threshold rather than raw energy so that objects merely settling under gra
 mistaken for active impacts. Two physics structures colliding damage each other simultaneously,
 with the outcome determined by their relative velocity and each side's material hardness — a
 softer object cannot damage a harder one regardless of how it's swung.
+
+### Terrain support and self-weight
+
+Static damage is **off by default**, including in Realistic and Destruction modes.
+An operator can use `/trueimpact stress` to inspect the nearest loaded structure in the current
+dimension or `/trueimpact stress <id>` to select a Sable runtime ID. The command works with
+automatic scans off and never advances damage. A reading of 1.0 means the most heavily loaded
+section is at capacity. The coordinates refer to the structure's local grid.
+
+To monitor without breaking blocks, edit the existing section in `config/true_impact-server.toml`.
+
+```toml
+[advanced.stress]
+enableStressSystem = true
+enableStaticSelfStress = true
+stressPlayerBuiltStructures = false
+stressSupportGraceMinutes = 1.0
+stressCheckIntervalTicks = 20
+stressMaxBlocksPerTick = 8192
+stressBrittleMaterialScale = 1.0
+logStaticStress = false
+```
+
+Set **`stressPlayerBuiltStructures = true`** to allow static damage after the initial grace period.
+This includes structures of unknown origin. Structure damage and block breaking must also be
+enabled. Practice mode protects builds. The master `enableStressSystem` switch also controls
+impact shear and secondary fracture. `/trueimpact perf` includes scan counts and cell usage.
+
+The server routes each block's weight through face neighbours to terrain contacts. It tests
+compression, tension, shear and bending at cross sections. A sustained overload at the same
+location builds a crack after three observations. Repairing the support before failure releases
+the static contribution while retaining impact damage. Sable handles separation after a break.
+
+This approximation uses 9.81 m/s² and loaded terrain support. It skips moving, held and freely
+falling structures, tilt over 5°, incomplete geometry, and boxes above 4096 cells or 256 cells
+on one axis. The tick budget is shared by all dimensions. Loads through ropes, joints or other
+moving bodies, cargo mass and torsion are outside this version's model.
 
 ### Create integration
 
@@ -209,6 +246,39 @@ True Impact 会按 Create、Copycats+ 和 FramedBlocks 支持的覆面材料计�
 判定用的是速度阈值而不是绝对能量,确保单纯在重力下沉降的物体不会被误判为主动撞击。两个物理
 结构相撞时双方会同时受伤,结果由相对速度和各自接触面的材质硬度决定——较软的一方无论怎么撞
 都伤不了更硬的一方。
+
+### 地形支撑、自重与结构应力
+
+**默认关闭静载破坏**，真实和毁灭模式也不会自动开启。权限等级 2 及以上可用
+`/trueimpact stress` 只读检查当前维度质心最近的已加载刚体，或用
+`/trueimpact stress <运行时ID>` 指定刚体。关闭自动扫描也能检查，手动检查不会加快损伤。
+结果中的坐标是刚体局部坐标，倍率为 1 表示最危险的截面刚好达到承载上限。
+
+只监测时，在 `config/true_impact-server.toml` 已有的配置段中修改这些值。
+
+```toml
+[advanced.stress]
+enableStressSystem = true
+enableStaticSelfStress = true
+stressPlayerBuiltStructures = false
+stressSupportGraceMinutes = 1.0
+stressCheckIntervalTicks = 20
+stressMaxBlocksPerTick = 8192
+stressBrittleMaterialScale = 1.0
+logStaticStress = false
+```
+
+要让结构因自重断裂，再将 **`stressPlayerBuiltStructures` 改为 `true`**，并保持物理结构伤害与方块破坏开启。
+来源不明的刚体也受该选项控制。初次观察后默认保护 1 分钟，练飞模式不会触发静载破坏。
+`enableStressSystem` 总开关同时控制撞击剪切与二次断裂。`/trueimpact perf` 可查看扫描次数和格数。
+
+服务端按方块质量、材料和实际接地面积计算载荷，沿共面的相邻方块传到支点，并检查受压、受拉、剪切和弯曲。
+同一截面连续三次超载后开始积累裂纹。断裂前补回支撑可消除这部分静载损伤，保留已有撞击损伤。
+接头断开后由 Sable 拆分刚体。
+
+当前以 9.81 米/秒² 近似重力，只计算已加载的静态地形支撑。运动中、被魔杖拖动、无地形接触、倾斜超过 5°、
+碰撞数据不完整、包围盒超过 4096 格或任意轴超过 256 格的刚体会跳过。所有维度共用每刻扫描预算。
+跨刚体、绳索或机械关节传力、容器货物质量与扭转暂未计算。
 
 ### Create 联动
 

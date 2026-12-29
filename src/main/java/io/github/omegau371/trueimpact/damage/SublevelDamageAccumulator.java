@@ -37,7 +37,7 @@ public final class SublevelDamageAccumulator {
       double effectiveJ = Math.min(kImpact, breakThresholdJ);
       AccKey key = new AccKey(levelKey, id, x, y, z, mc);
       Entry e = entries.get(key);
-      if (e == null) {
+      if (e == null || e.hitCount == 0) {
          e = new Entry(mc, breakThresholdJ, effectiveJ, mc.name());
          entries.put(key, e);
       } else {
@@ -76,8 +76,12 @@ public final class SublevelDamageAccumulator {
             return e != null ? e.toSnapshot(key) : new Snapshot(key, mc, 0.0, breakThresholdJ, 0, DamageState.INTACT);
          } else {
             double effectiveJ = Math.min(kImpact, breakThresholdJ);
-            if (e == null) {
+            if (e == null || e.hitCount == 0) {
+               // The first impact chooses its own confinement threshold even if there
+               // is already a temporary crack from a sustained load on this cell.
+               double staticRatio = e == null ? 0 : e.staticRatio;
                e = new Entry(mc, breakThresholdJ, effectiveJ, blockId);
+               e.staticRatio = staticRatio;
                entries.put(key, e);
             } else {
                e.addHit(effectiveJ);
@@ -139,6 +143,42 @@ public final class SublevelDamageAccumulator {
       }
    }
 
+   /** Replace the reversible stress contribution without counting another impact. */
+   public static Snapshot setStaticLoad(AccKey key, String identity, double capacityJ, double ratio, long tick) {
+      if (!Double.isFinite(capacityJ) || capacityJ <= 0 || !Double.isFinite(ratio) || ratio <= 0)
+         throw new IllegalArgumentException("Invalid static load or capacity");
+      ratio = Math.min(1, ratio);
+      if (!ImpactRuntimeConfig.ENABLE_DAMAGE_ACCUMULATION) {
+         return new Snapshot(key, key.materialClass(), capacityJ * ratio, capacityJ, 0, DamageState.of(ratio));
+      }
+      Entry e = entries.get(key);
+      if (e == null || !Objects.equals(e.blockId, identity)) {
+         e = new Entry(key.materialClass(), capacityJ, 0, identity);
+         e.hitCount = 0;
+         entries.put(key, e);
+      } else if (e.hitCount != 0 && e.lastHitTick != Long.MIN_VALUE && tick > e.lastHitTick) {
+         e.decayTo(tick, ImpactRuntimeConfig.SUBLEVEL_DAMAGE_HALF_LIFE_TICKS);
+         e.lastHitTick = tick;
+      }
+      e.staticRatio = ratio;
+      return e.toSnapshot(key);
+   }
+
+   /** Remove only the stationary load. Retain impact energy and restore its overlay. */
+   public static void releaseStaticLoad(AccKey key, IntConsumer restoreProgress) {
+      Entry e = entries.get(key);
+      if (e == null || e.staticRatio <= 0) return;
+      e.staticRatio = 0;
+      if (e.hitCount == 0) {
+         entries.remove(key);
+         restoreProgress.accept(-1);
+      } else {
+         var retained = e.toSnapshot(key);
+         e.maxProgressShown = CrackOverlayTracker.ratioToProgress(retained.damageState(), retained.ratio());
+         restoreProgress.accept(e.maxProgressShown);
+      }
+   }
+
    public static void removeEntry(AccKey key) {
       entries.remove(key);
    }
@@ -171,7 +211,7 @@ public final class SublevelDamageAccumulator {
       final String blockId;
       double accumulatedJ;
       int hitCount;
-      DamageState damageState;
+      double staticRatio;
       long lastHitTick;
       int maxProgressShown = -1;
 
@@ -181,25 +221,23 @@ public final class SublevelDamageAccumulator {
          this.blockId = blockId;
          this.accumulatedJ = firstEffective;
          this.hitCount = 1;
-         this.damageState = DamageState.of(firstEffective / breakThresholdJ);
          this.lastHitTick = Long.MIN_VALUE;
       }
 
       void addHit(double effectiveJ) {
          this.accumulatedJ += effectiveJ;
          this.hitCount++;
-         this.damageState = DamageState.of(this.accumulatedJ / this.breakThresholdJ);
       }
 
       void decayTo(long nowTick, int halfLifeTicks) {
          if (halfLifeTicks > 0 && this.lastHitTick != Long.MIN_VALUE && nowTick > this.lastHitTick) {
             this.accumulatedJ = this.accumulatedJ * Math.pow(0.5, (double)(nowTick - this.lastHitTick) / (double)halfLifeTicks);
-            this.damageState = DamageState.of(this.accumulatedJ / this.breakThresholdJ);
          }
       }
 
       Snapshot toSnapshot(AccKey key) {
-         return new Snapshot(key, this.materialClass, this.accumulatedJ, this.breakThresholdJ, this.hitCount, this.damageState);
+         double total = staticRatio > 0 ? accumulatedJ + staticRatio * breakThresholdJ : accumulatedJ;
+         return new Snapshot(key, materialClass, total, breakThresholdJ, hitCount, DamageState.of(total / breakThresholdJ));
       }
    }
 

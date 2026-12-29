@@ -15,6 +15,21 @@ final class ImpactPerformanceTest {
         ImpactPerformance.clear();
     }
 
+    @Test void selfWeightScanCountersAreSeparateAndExpireWithTheWindow() {
+        ImpactPerformance.beginTick(0);
+        ImpactPerformance.staticScan(12);
+        ImpactPerformance.staticScan(29);
+        ImpactPerformance.beginDamage(1);
+        ImpactPerformance.finishTick(3);
+        var snapshot = ImpactPerformance.snapshot();
+        assertEquals(2, snapshot.staticScans());
+        assertEquals(41, snapshot.staticCells());
+        assertEquals(41, snapshot.peakStaticCells());
+        assertEquals(0, snapshot.shearScans());
+        for (int i = 0; i < 200; i++) tick(10, 4);
+        assertEquals(0, ImpactPerformance.snapshot().staticScans());
+    }
+
     private static void tick(long total, long post) {
         ImpactPerformance.beginTick(0);
         ImpactPerformance.beginDamage(total - post);

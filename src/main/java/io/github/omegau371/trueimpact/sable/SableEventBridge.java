@@ -66,6 +66,11 @@ public final class SableEventBridge {
 
    private static final StaffLandingGuard<ServerSubLevel> landing = new StaffLandingGuard<>();
 
+   static boolean staffProtected(ServerSubLevel sl) {
+      // The global contact buffer is per physics step. Use the body's own dimension at Post.
+      return landing.protects(sl, sl.getLevel().getGameTime(), false);
+   }
+
    public static void onPreStep(SubLevelPhysicsSystem system) {
       int substep = SableBodyReader.substepIndex(system);
       if (substep == 0) {

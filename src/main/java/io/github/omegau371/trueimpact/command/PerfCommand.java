@@ -36,6 +36,8 @@ public final class PerfCommand {
                 stats.world(), stats.sublevel(), stats.contraption(), stats.contacts());
         send(source, "shear", "[TI] Shear scans %s | bounding-box cells %s, peak per tick %s",
                 stats.shearScans(), stats.shearCells(), stats.peakShearCells());
+        send(source, "static", "[TI] Self-weight scans %s | bounding-box cells %s, peak per tick %s",
+                stats.staticScans(), stats.staticCells(), stats.peakStaticCells());
         return 1;
     }
 

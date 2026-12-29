@@ -6,6 +6,14 @@ Version scheme: `MAJOR.MINOR.PATCH-PHASE[-build]`
 
 ---
 
+## [0.5.22-delta] — 2026-12-30
+
+### Added
+- Added an opt-in self-weight model for stationary Sable structures. Terrain contact, material strength, beam depth and support spacing affect where a structure can fail.
+- Added read-only `/trueimpact stress [id]` and self-weight scan counters in `/trueimpact perf`.
+- Added monitoring and damage controls under `advanced.stress`. Static damage requires both `enableStaticSelfStress` and `stressPlayerBuiltStructures`.
+- Sustained overload creates a reversible crack. Adding support before failure releases static stress while preserving collision damage.
+
 ## [0.5.21-delta] — 2026-12-30
 
 ### Added

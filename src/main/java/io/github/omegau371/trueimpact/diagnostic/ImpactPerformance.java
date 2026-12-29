@@ -30,7 +30,7 @@ public final class ImpactPerformance {
     static void beginTick(long now) {
         current.tickNs = now;
         current.world = current.sublevel = current.contraption = current.contacts = 0;
-        current.scans = current.cells = 0;
+        current.scans = current.cells = current.loadScans = current.loadCells = 0;
         running = true;
         processing = false;
     }
@@ -45,6 +45,11 @@ public final class ImpactPerformance {
     public static void sublevel(int count) { current.sublevel += count; }
     public static void contraption(int count) { current.contraption += count; }
     public static void contacts(int count) { current.contacts += count; }
+
+    public static void staticScan(int cells) {
+        current.loadScans++;
+        current.loadCells += cells;
+    }
 
     public static void shear(int cells) {
         current.scans++;
@@ -73,7 +78,8 @@ public final class ImpactPerformance {
     public static Snapshot snapshot() {
         long[] ticks = new long[size];
         long[] damage = new long[size];
-        int slow = 0, peakCells = 0;
+        int slow = 0, peakCells = 0, peakLoad = 0;
+        long loadScans = 0, loadCells = 0;
         long world = 0, sublevel = 0, contraption = 0, contacts = 0, scans = 0, cells = 0;
         for (int i = 0; i < size; i++) {
             Sample s = history[i];
@@ -87,9 +93,12 @@ public final class ImpactPerformance {
             scans += s.scans;
             cells += s.cells;
             peakCells = Math.max(peakCells, s.cells);
+            loadScans += s.loadScans;
+            loadCells += s.loadCells;
+            peakLoad = Math.max(peakLoad, s.loadCells);
         }
         return new Snapshot(size, summarize(ticks), summarize(damage), slow, world, sublevel,
-                contraption, contacts, scans, cells, peakCells);
+                contraption, contacts, scans, cells, peakCells, loadScans, loadCells, peakLoad);
     }
 
     private static Timing summarize(long[] ns) {
@@ -104,11 +113,12 @@ public final class ImpactPerformance {
 
     private static final class Sample {
         long tickNs, damageNs;
-        int world, sublevel, contraption, contacts, scans, cells;
+        int world, sublevel, contraption, contacts, scans, cells, loadScans, loadCells;
     }
 
     public record Timing(long medianNs, long p95Ns, long p99Ns, long maxNs) {}
     public record Snapshot(int samples, Timing tick, Timing damage, int slowTicks,
                            long world, long sublevel, long contraption, long contacts,
-                           long shearScans, long shearCells, int peakShearCells) {}
+                           long shearScans, long shearCells, int peakShearCells,
+                           long staticScans, long staticCells, int peakStaticCells) {}
 }
