@@ -1,0 +1,183 @@
+package io.github.omegau371.trueimpact.gametest;
+
+import dev.ryanhcode.sable.api.SubLevelAssemblyHelper;
+import dev.ryanhcode.sable.api.sublevel.SubLevelContainer;
+import dev.ryanhcode.sable.companion.math.BoundingBox3i;
+import dev.ryanhcode.sable.neoforge.gametest.SableTestHelper;
+import dev.ryanhcode.sable.sublevel.ServerSubLevel;
+import dev.ryanhcode.sable.sublevel.storage.SubLevelRemovalReason;
+import dev.ryanhcode.sable.sublevel.storage.serialization.SubLevelSerializer;
+import io.github.omegau371.trueimpact.damage.ImpactRuntimeConfig;
+import io.github.omegau371.trueimpact.damage.MaterialThresholdProfile.MaterialClass;
+import io.github.omegau371.trueimpact.damage.SublevelDamageAccumulator;
+import io.github.omegau371.trueimpact.sable.DamageBodies;
+import java.util.List;
+import net.minecraft.core.BlockPos;
+import net.minecraft.gametest.framework.GameTest;
+import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.world.level.block.Blocks;
+import net.neoforged.neoforge.gametest.GameTestHolder;
+import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
+import org.joml.Vector3d;
+
+@GameTestHolder("true_impact")
+@PrefixGameTestTemplate(false)
+public final class DamageBodiesGameTest {
+    @GameTest(batch = "ti_damage_reload", templateNamespace = "sable", template = "physicstest.gravity")
+    public static void immediateReloadRebindsDamageAndMergesANewHit(GameTestHelper helper) {
+        var level = helper.getLevel();
+        var dim = level.dimension().location().toString();
+        var container = SubLevelContainer.getContainer(level);
+        var halfLife = ImpactRuntimeConfig.SUBLEVEL_DAMAGE_HALF_LIFE_TICKS;
+        var original = SableTestHelper.spawnSingleBlockSubLevel(container,
+                SableTestHelper.absolutePosition(helper, new Vector3d(2.5, 7.5, 2.5)), Blocks.GLASS.defaultBlockState());
+        var uuid = DamageBodies.id(original);
+        int oldId = original.getRuntimeId();
+
+        class Trial {
+            ServerSubLevel loaded;
+
+            void reload() {
+                boolean scheduled = false;
+                try {
+                    ImpactRuntimeConfig.SUBLEVEL_DAMAGE_HALF_LIFE_TICKS = 0;
+                    long tick = level.getGameTime();
+                    SublevelDamageAccumulator.accumulate(dim, oldId, 0, 0, 0, MaterialClass.BRITTLE,
+                            4, 10, tick, "minecraft:glass");
+                    var data = SubLevelSerializer.toData(original, List.of());
+                    container.removeSubLevel(original, SubLevelRemovalReason.UNLOADED);
+                    helper.assertTrue(DamageBodies.get(level, oldId) == null && DamageBodies.byId(level, uuid) == null
+                            && read(oldId) == null, "Unloaded body left a live runtime handle or impact");
+                    loaded = SubLevelSerializer.fullyLoad(level, data);
+                    helper.assertTrue(loaded != null && loaded.getRuntimeId() != oldId
+                            && DamageBodies.byId(level, uuid) == loaded
+                            && DamageBodies.get(level, loaded.getRuntimeId()) == loaded,
+                            "Sable did not bind the saved UUID to a new runtime ID");
+                    // Hit the new handle before the next tick can restore its previous damage.
+                    SublevelDamageAccumulator.accumulate(dim, loaded.getRuntimeId(), 0, 0, 0, MaterialClass.BRITTLE,
+                            3, 10, tick, "minecraft:glass");
+                    helper.runAfterDelay(3, this::verify);
+                    scheduled = true;
+                } finally {
+                    if (!scheduled) cleanup();
+                }
+            }
+
+            SublevelDamageAccumulator.Snapshot read(int id) {
+                return SublevelDamageAccumulator.getSnapshot(dim, id, 0, 0, 0, MaterialClass.BRITTLE);
+            }
+
+            void verify() {
+                try {
+                    var damage = read(loaded.getRuntimeId());
+                    helper.assertTrue(read(oldId) == null && damage != null && damage.hitCount() == 2
+                            && damage.accumulatedJ() == 7 && damage.breakThresholdJ() == 10,
+                            "Immediate reload lost or duplicated a hit. Expected 7 J from two hits, got " + damage);
+                } finally {
+                    cleanup();
+                }
+                helper.succeed();
+            }
+
+            void cleanup() {
+                ImpactRuntimeConfig.SUBLEVEL_DAMAGE_HALF_LIFE_TICKS = halfLife;
+                var body = DamageBodies.byId(level, uuid);
+                if (body != null) container.removeSubLevel(body, SubLevelRemovalReason.REMOVED);
+            }
+        }
+        helper.runAfterDelay(2, new Trial()::reload);
+    }
+
+    @GameTest(batch = "ti_damage_move", templateNamespace = "sable", template = "physicstest.gravity")
+    public static void splitMovesOnlyTheDetachedDamage(GameTestHelper helper) {
+        var level = helper.getLevel();
+        var dim = level.dimension().location().toString();
+        var container = SubLevelContainer.getContainer(level);
+        var halfLife = ImpactRuntimeConfig.SUBLEVEL_DAMAGE_HALF_LIFE_TICKS;
+        var parent = SableTestHelper.spawnSubLevel(container,
+            SableTestHelper.absolutePosition(helper, new Vector3d(2.5, 7.5, 2.5)), blocks -> {
+                for (int y = 0; y < 3; y++) {
+                    blocks.setBlock(new BlockPos(0, y, 0), Blocks.GLASS.defaultBlockState(), 2);
+                }
+            });
+
+        class Trial {
+            ServerSubLevel child;
+
+            void split() {
+                boolean scheduled = false;
+                try {
+                    helper.assertTrue(DamageBodies.get(level, parent.getRuntimeId()) == parent,
+                        "Missing runtime ID at assembly");
+                    BlockPos middle = DamageBodies.plotPos(parent, 0, 1, 0);
+                    var before = DamageBodies.worldCenter(parent, middle);
+                    helper.assertTrue(DamageBodies.containing(level, middle) == parent,
+                        "Could not identify parent plot");
+                    ImpactRuntimeConfig.SUBLEVEL_DAMAGE_HALF_LIFE_TICKS = 0;
+                    hit(parent, 0, 3);
+                    hit(parent, 1, 5);
+                    // Use the same assembler as Sable's connectivity split. The top
+                    // cell becomes the anchor, so the middle cell moves to Y=-1.
+                    var detached = List.of(middle.above(), middle);
+                    child = SubLevelAssemblyHelper.assembleBlocks(level, detached.getFirst(), detached,
+                        BoundingBox3i.from(detached));
+                    var target = DamageBodies.plotPos(child, 0, -1, 0);
+                    helper.assertTrue(!DamageBodies.id(child).equals(DamageBodies.id(parent))
+                            && DamageBodies.byId(level, DamageBodies.id(child)) == child,
+                        "Child UUID was not allocated independently");
+                    helper.assertTrue(DamageBodies.localPos(child, target).equals(new BlockPos(0, -1, 0))
+                            && DamageBodies.containing(level, target) == child
+                            && DamageBodies.state(child, target).is(Blocks.GLASS)
+                            && DamageBodies.state(parent, target) == null,
+                        "Moved block resolved to the wrong plot");
+                    helper.assertTrue(before.distanceToSqr(DamageBodies.worldCenter(child, target)) < 1e-10,
+                        "Changing plots shifted the visible block");
+                    // Include delayed block-change processing after Sable clears the old plot.
+                    helper.runAfterDelay(2, this::verify);
+                    scheduled = true;
+                } finally {
+                    if (!scheduled) cleanup();
+                }
+            }
+
+            void hit(ServerSubLevel body, int y, double joules) {
+                SublevelDamageAccumulator.accumulate(dim, body.getRuntimeId(), 0, y, 0, MaterialClass.BRITTLE,
+                        joules, 10, level.getGameTime(), "minecraft:glass");
+            }
+
+            SublevelDamageAccumulator.Snapshot read(ServerSubLevel body, int y) {
+                return SublevelDamageAccumulator.getSnapshot(dim, body.getRuntimeId(), 0, y, 0, MaterialClass.BRITTLE);
+            }
+
+            void verify() {
+                try {
+                    var retained = read(parent, 0);
+                    var moved = read(child, -1);
+                    helper.assertTrue(retained != null && retained.accumulatedJ() == 3 && retained.hitCount() == 1,
+                        "Parent lost its own damage");
+                    helper.assertTrue(read(parent, 1) == null && read(child, 0) == null,
+                        "Split duplicated damage or assigned it to the anchor");
+                    helper.assertTrue(moved != null && moved.accumulatedJ() == 5 && moved.hitCount() == 1,
+                        "Child did not inherit exactly one hit at local Y=-1");
+                    hit(child, -1, 3);
+                    helper.assertTrue(read(child, -1).accumulatedJ() == 8 && read(child, -1).hitCount() == 2,
+                        "First post-split hit double-counted or forgot the earlier impact");
+                    container.removeSubLevel(child, SubLevelRemovalReason.REMOVED);
+                    helper.assertTrue(DamageBodies.get(level, child.getRuntimeId()) == null
+                            && DamageBodies.byId(level, DamageBodies.id(child)) == null && read(child, -1) == null,
+                        "Destroyed body retained its ID or active damage");
+                } finally {
+                    cleanup();
+                }
+                helper.succeed();
+            }
+
+            void cleanup() {
+                ImpactRuntimeConfig.SUBLEVEL_DAMAGE_HALF_LIFE_TICKS = halfLife;
+                if (child != null && !child.isRemoved()) container.removeSubLevel(child, SubLevelRemovalReason.REMOVED);
+                if (!parent.isRemoved()) container.removeSubLevel(parent, SubLevelRemovalReason.REMOVED);
+            }
+        }
+        helper.runAfterDelay(2, new Trial()::split);
+    }
+}

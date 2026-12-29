@@ -57,18 +57,19 @@ public final class SublevelDamageAccumulator {
    ) {
       AccKey key = new AccKey(levelKey, id, x, y, z, mc);
       if (!ImpactRuntimeConfig.ENABLE_DAMAGE_ACCUMULATION) {
-         entries.remove(key);
+         removeEntry(key);
          double effectiveJ = Math.min(kImpact, breakThresholdJ);
          return new Snapshot(key, mc, effectiveJ, breakThresholdJ, 1, DamageState.of(effectiveJ / breakThresholdJ));
       } else {
          Entry e = entries.get(key);
          if (e != null && !Objects.equals(e.blockId, blockId)) {
-            entries.remove(key);
+            removeEntry(key);
             e = null;
          }
 
          if (e != null) {
             e.decayTo(serverTick, ImpactRuntimeConfig.SUBLEVEL_DAMAGE_HALF_LIFE_TICKS);
+            e.lastHitTick = serverTick;
          }
 
          double elasticFloorJ = ImpactRuntimeConfig.SUBLEVEL_ELASTIC_FLOOR * breakThresholdJ;
@@ -88,6 +89,8 @@ public final class SublevelDamageAccumulator {
             }
 
             e.lastHitTick = serverTick;
+            if (DamageChanges.Hook.listener != null) DamageChanges.Hook.listener.body(key, blockId,
+               e.accumulatedJ, e.breakThresholdJ, serverTick, e.hitCount, kImpact, effectiveJ);
             return e.toSnapshot(key);
          }
       }
@@ -137,7 +140,7 @@ public final class SublevelDamageAccumulator {
          AccKey key = new AccKey(levelKey, id, x, y, z, material);
          Entry previous = entries.get(key);
          if (previous != null && (identity == null || !identity.equals(previous.blockId))) {
-            entries.remove(key);
+            removeEntry(key);
             clearOverlay.accept(fakeBreakerIdFor(key));
          }
       }
@@ -161,6 +164,7 @@ public final class SublevelDamageAccumulator {
          e.lastHitTick = tick;
       }
       e.staticRatio = ratio;
+      if (DamageChanges.Hook.listener != null) DamageChanges.Hook.listener.temporary(key, ratio);
       return e.toSnapshot(key);
    }
 
@@ -169,6 +173,7 @@ public final class SublevelDamageAccumulator {
       Entry e = entries.get(key);
       if (e == null || e.staticRatio <= 0) return;
       e.staticRatio = 0;
+      if (DamageChanges.Hook.listener != null) DamageChanges.Hook.listener.temporary(key, 0);
       if (e.hitCount == 0) {
          entries.remove(key);
          restoreProgress.accept(-1);
@@ -180,7 +185,21 @@ public final class SublevelDamageAccumulator {
    }
 
    public static void removeEntry(AccKey key) {
+      if (DamageChanges.Hook.listener != null) DamageChanges.Hook.listener.removeBody(key);
       entries.remove(key);
+   }
+
+   public static void detach(AccKey key) {
+      entries.remove(key);
+   }
+
+   public static void restore(AccKey key, String identity, double energy, double threshold, long now, int hits) {
+      Entry previous = entries.get(key);
+      Entry e = new Entry(key.materialClass(), threshold, energy, identity);
+      if (previous != null && previous.blockId.equals(identity)) e.staticRatio = previous.staticRatio;
+      e.hitCount = hits;
+      e.lastHitTick = now;
+      entries.put(key, e);
    }
 
    public static void clearForRuntimeId(int runtimeId) {
@@ -192,6 +211,7 @@ public final class SublevelDamageAccumulator {
    }
 
    public static void clear() {
+      if (DamageChanges.Hook.listener != null) DamageChanges.Hook.listener.clear(true);
       entries.clear();
    }
 

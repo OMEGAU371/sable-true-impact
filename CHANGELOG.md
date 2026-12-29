@@ -6,6 +6,19 @@ Version scheme: `MAJOR.MINOR.PATCH-PHASE[-build]`
 
 ---
 
+## [0.5.23-delta] — 2026-12-30
+
+### Added
+- Save terrain and Sable impact damage by dimension, section, body UUID and local block. Reapply game-time decay on load.
+- Write dirty sections asynchronously and recover interrupted batches or corrupt snapshots from the world save.
+- Show nearby players existing cracks on entry and send stage changes, clears and expiry refreshes using vanilla packets.
+- Report damage sections, write activity and crack packets in `/trueimpact perf`.
+
+### Fixed
+- Moving a block to a split body transfers its damage instead of leaving a damaged air cell in the parent.
+- Replacing a block clears old damage, including removal followed by placing the same type again.
+- Clear visible cracks from the previous dimension on travel. Disabling diagnostics preserves accumulated impacts.
+
 ## [0.5.22-delta] — 2026-12-30
 
 ### Added

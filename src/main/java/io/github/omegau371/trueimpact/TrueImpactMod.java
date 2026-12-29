@@ -12,6 +12,7 @@ import io.github.omegau371.trueimpact.command.GameplayModeCommand;
 import io.github.omegau371.trueimpact.command.PerfCommand;
 import io.github.omegau371.trueimpact.command.StressCommand;
 import io.github.omegau371.trueimpact.sable.StaticStressSystem;
+import io.github.omegau371.trueimpact.storage.DamageSession;
 import io.github.omegau371.trueimpact.damage.GameplayMode;
 import io.github.omegau371.trueimpact.diagnostic.ImpactPerformance;
 import io.github.omegau371.trueimpact.command.DiagnosticCommand;
@@ -153,17 +154,16 @@ public class TrueImpactMod {
       LOGGER.info("True Impact {} initializing", TrueImpactVersion.VERSION);
       modBus.addListener(TrueImpactMod::onConfigLoad);
       modBus.addListener(TrueImpactMod::onConfigReload);
+      DamageSession.install();
       NeoForge.EVENT_BUS.addListener(this::onRegisterCommands);
       NeoForge.EVENT_BUS.addListener(this::onBlockBreak);
       NeoForge.EVENT_BUS.addListener(this::onServerTick);
       NeoForge.EVENT_BUS.addListener(this::onServerTickPost);
       NeoForge.EVENT_BUS.addListener(this::onServerStopped);
-      DiagnosticStateManager.registerFlushHook(BlockDamageAccumulator::clear);
       DiagnosticStateManager.registerFlushHook(DamageFeedbackTracker::clear);
       DiagnosticStateManager.registerFlushHook(MaterialResponsePlanner::clear);
       DiagnosticStateManager.registerFlushHook(CrackOverlayTracker::clear);
       if (DistInfo.isSableLoaded()) DiagnosticStateManager.registerFlushHook(StaticStressSystem::clear);
-      DiagnosticStateManager.registerFlushHook(SublevelDamageAccumulator::clear);
       DiagnosticStateManager.registerFlushHook(ShearContacts::clear);
       DiagnosticStateManager.registerFlushHook(DeferredContraptionDamageQueue::clear);
       DiagnosticStateManager.registerFlushHook(ANCHOR_DAMAGE::clear);
@@ -193,11 +193,7 @@ public class TrueImpactMod {
          String levelKey = level.dimension().location().toString();
          String blockId = BuiltInRegistries.BLOCK.getKey(event.getState().getBlock()).toString();
          BlockDamageAccumulator.AccKey key = new BlockDamageAccumulator.AccKey(levelKey, var8.getX(), var8.getY(), var8.getZ(), blockId);
-         int breakerId = CrackOverlayTracker.removeEntry(key);
-         if (breakerId != Integer.MIN_VALUE) {
-            level.destroyBlockProgress(breakerId, var8, -1);
-         }
-
+         CrackOverlayTracker.removeEntry(key);
          BlockDamageAccumulator.removeEntry(key);
       }
    }
@@ -222,9 +218,11 @@ public class TrueImpactMod {
    private void onServerTickPost(Post event) {
       ImpactPerformance.beginDamage();
       try {
+         DamageSession.beforeDamage();
          processDamage(event);
          // Re-evaluate supports after all terrain, penetration and structure mutations this tick.
          if (DistInfo.isSableLoaded()) StaticStressSystem.tick(event.getServer());
+         DamageSession.tick();
       } finally {
          ImpactPerformance.finishTick();
       }
@@ -299,10 +297,7 @@ public class TrueImpactMod {
                         );
                         BlockDamageAccumulator.removeEntry(staleKey);
                         MaterialResponsePlanner.forget(staleKey);
-                        int staleBreakerId = CrackOverlayTracker.removeEntry(staleKey);
-                        if (staleBreakerId != Integer.MIN_VALUE) {
-                           level.destroyBlockProgress(staleBreakerId, checkPos, -1);
-                        }
+                        CrackOverlayTracker.removeEntry(staleKey);
                         continue;
                      }
 
@@ -358,11 +353,8 @@ public class TrueImpactMod {
                   && level.hasChunkAt(new BlockPos(e.posX(), e.posY(), e.posZ()))
                   ? BlockDamageAccumulator.accumulate(e, materialId, key -> {
                      MaterialResponsePlanner.forget(key);
-                     int breaker = CrackOverlayTracker.removeEntry(key);
-                     if (breaker != Integer.MIN_VALUE) {
-                        level.destroyBlockProgress(breaker, new BlockPos(key.posX(), key.posY(), key.posZ()), -1);
-                     }
-                  }) : null;
+                     CrackOverlayTracker.removeEntry(key);
+                  }, level.getGameTime()) : null;
                boolean criticalSoil = snap != null
                   && snap.materialClass() == MaterialThresholdProfile.MaterialClass.SOFT_SOIL
                   && snap.damageState() == DamageState.CRITICAL;
@@ -410,7 +402,6 @@ public class TrueImpactMod {
                            blockBroken = level.destroyBlock(breakPos, false);
                            if (blockBroken) {
                               if (dropTool != null) Block.dropResources(bs, level, breakPos, be, null, dropTool);
-                              level.destroyBlockProgress(CrackOverlayTracker.fakeBreakerIdFor(snap.key()), breakPos, -1);
                               CrackOverlayTracker.removeEntry(snap.key());
                               BlockDamageAccumulator.removeEntry(snap.key());
                               if (ImpactRuntimeConfig.LOG_PATH1) {
@@ -437,10 +428,7 @@ public class TrueImpactMod {
                   }
 
                   if (!blockBroken && level != null) {
-                     int crackProgress = CrackOverlayTracker.tryUpdate(snap.key(), snap.damageState(), snap.ratio(), (long)server.getTickCount());
-                     if (crackProgress >= 0) {
-                        applyCrackOverlay(level, snap.key(), crackProgress);
-                     }
+                     CrackOverlayTracker.tryUpdate(snap.key(), snap.damageState(), snap.ratio(), level.getGameTime());
                   }
                }
             }
@@ -799,11 +787,7 @@ public class TrueImpactMod {
                   }
 
                   BlockDamageAccumulator.AccKey trackKey = new BlockDamageAccumulator.AccKey(lk, candidate.getX(), candidate.getY(), candidate.getZ(), trackId);
-                  int progress = CrackOverlayTracker.tryUpdate(trackKey, trackSnap.damageState(), trackSnap.ratio(), level.getGameTime());
-                  if (progress >= 0) {
-                     level.destroyBlockProgress(CrackOverlayTracker.fakeBreakerIdFor(trackKey), candidate, progress);
-                  }
-
+                  CrackOverlayTracker.tryUpdate(trackKey, trackSnap.damageState(), trackSnap.ratio(), level.getGameTime());
                   if (ImpactRuntimeConfig.LOG_PHASE4A) {
                      LOGGER.info(
                         "[TI4A-TRAIN] track={} pos={} kImpact={} accumulated={}J ratio={} state={}",
@@ -822,7 +806,6 @@ public class TrueImpactMod {
                      break;
                   }
 
-                  level.destroyBlockProgress(CrackOverlayTracker.fakeBreakerIdFor(trackKey), candidate, -1);
                   Block.dropResources(trackState, level, candidate, null, null, ItemStack.EMPTY);
                   level.destroyBlock(candidate, false);
                   BlockDamageAccumulator.removeEntry(trackKey);
@@ -1529,7 +1512,7 @@ public class TrueImpactMod {
                                  ownBroken++;
                                  if (TRACK_TEST_BREAKS) PHASE3A_BROKEN_SUBLEVELS.add(sl);
                                  SublevelDamageAccumulator.resetChangedCover(level.dimension().location().toString(),
-                                    sl.getRuntimeId(), gx, gy, gz, null, breaker -> level.destroyBlockProgress(breaker, absPos, -1));
+                                    sl.getRuntimeId(), gx, gy, gz, null, breaker -> {});
                               }
                            }
                         }
@@ -1632,7 +1615,7 @@ public class TrueImpactMod {
       String identity = state == material ? blockId : BuiltInRegistries.BLOCK.getKey(state.getBlock()) + "|" + blockId;
       if (state.hasBlockEntity()) {
          SublevelDamageAccumulator.resetChangedCover(event.levelKey(), sl.getRuntimeId(), localX, localY, localZ, identity,
-            breaker -> level.destroyBlockProgress(breaker, target, -1));
+            breaker -> {});
       }
       if (!shear) recordStrikerFace(event.levelKey(), event.visX(), event.visY(), event.visZ(), baseBreakJ);
       if (cellK < ImpactRuntimeConfig.SUBLEVEL_ELASTIC_FLOOR * baseBreakJ) {
@@ -1660,7 +1643,7 @@ public class TrueImpactMod {
          double adjustedBreakJ = baseBreakJ * (1.0 + confinement);
          SublevelDamageAccumulator.AccKey accKey = new SublevelDamageAccumulator.AccKey(event.levelKey(), sl.getRuntimeId(), localX, localY, localZ, mc);
          SublevelDamageAccumulator.Snapshot snap = SublevelDamageAccumulator.accumulate(
-            event.levelKey(), sl.getRuntimeId(), localX, localY, localZ, mc, cellK, adjustedBreakJ, event.serverTick(), identity
+            event.levelKey(), sl.getRuntimeId(), localX, localY, localZ, mc, cellK, adjustedBreakJ, level.getGameTime(), identity
          );
          if (ImpactRuntimeConfig.LOG_PHASE3A) {
             LOGGER.info(
@@ -1719,7 +1702,6 @@ public class TrueImpactMod {
       int localX = accKey.localX(), localY = accKey.localY(), localZ = accKey.localZ();
       BlockPos center = plot.getCenterBlock();
       BlockPos absPos = new BlockPos(center.getX() + localX, center.getY() + localY, center.getZ() + localZ);
-      int fakeBreakerId = SublevelDamageAccumulator.fakeBreakerIdFor(accKey);
       if (snap.damageState() == DamageState.CRITICAL && ImpactRuntimeConfig.ENABLE_BLOCK_BREAKING) {
          BlockPos localBlockPos = new BlockPos(localX, localY, localZ);
          ItemStack dropTool = resolveDropTool(cellK);
@@ -1732,7 +1714,6 @@ public class TrueImpactMod {
 
          if (broke) {
             if (TRACK_TEST_BREAKS) PHASE3A_BROKEN_SUBLEVELS.add(sl);
-            level.destroyBlockProgress(fakeBreakerId, absPos, -1);
             SublevelDamageAccumulator.removeEntry(accKey);
             if (event != null && ImpactRuntimeConfig.ENABLE_STRESS_FRACTURE) {
                // Contact filtering uses voxel-centred indices. Stress propagation expects
@@ -1746,10 +1727,7 @@ public class TrueImpactMod {
          }
       } else if (ImpactRuntimeConfig.ENABLE_DAMAGE_ACCUMULATION) {
          int progress = CrackOverlayTracker.ratioToProgress(snap.damageState(), snap.ratio());
-         progress = SublevelDamageAccumulator.monotonicProgress(accKey, progress);
-         if (progress >= 0) {
-            level.destroyBlockProgress(fakeBreakerId, absPos, progress);
-         }
+         SublevelDamageAccumulator.monotonicProgress(accKey, progress);
       }
 
       return false;
@@ -1979,13 +1957,6 @@ public class TrueImpactMod {
       }
    }
 
-   private static void applyCrackOverlay(ServerLevel level, BlockDamageAccumulator.AccKey key, int progress) {
-      BlockPos pos = new BlockPos(key.posX(), key.posY(), key.posZ());
-      if (level.hasChunkAt(pos)) {
-         level.destroyBlockProgress(CrackOverlayTracker.fakeBreakerIdFor(key), pos, progress);
-      }
-   }
-
    private static void emitPracticeFeedback(ServerLevel level, ServerSubLevel sl, DeferredSublevelDamageEvent event) {
       if (!ImpactRuntimeConfig.ENABLE_DAMAGE_FEEDBACK || !Double.isFinite(event.visX())
          || !Double.isFinite(event.visY()) || !Double.isFinite(event.visZ())) return;
@@ -2193,6 +2164,10 @@ public class TrueImpactMod {
    }
 
    private void onServerStopped(ServerStoppedEvent event) {
+      DamageSession.close(event.getServer());
+      // A diagnostic reset must not erase persistent gameplay damage.
+      BlockDamageAccumulator.clear();
+      SublevelDamageAccumulator.clear();
       DiagnosticStateManager.clearAll();
       LOGGER.info("True Impact: diagnostic state cleared on server stop");
    }

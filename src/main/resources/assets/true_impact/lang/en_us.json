@@ -16,6 +16,7 @@
   "true_impact.configuration.stressSupportGraceMinutes.tooltip": "Minutes of observation before automatic stress damage can begin.",
   "true_impact.configuration.logStaticStress": "Log static loads",
   "true_impact.configuration.logStaticStress.tooltip": "Log scan status, stress peaks and fractures on the server.",
+  "true_impact.perf.storage": "[TI] Loaded sections %s/%s, impact records %s, dirty %s, pending %s, peak %s, crack packets %s, I/O failures %s",
   "true_impact.perf.static": "[TI] Self-weight scans %s | bounding-box cells %s, peak per tick %s",
   "true_impact.stress.summary": "[TI] Body %s | %s | %s blocks, %s supports | periodic scans %s, damage permitted %s",
   "true_impact.stress.peak": "[TI] %s at local (%s, %s, %s) | %s× capacity | %s N, %s N·m",

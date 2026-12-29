@@ -2,7 +2,7 @@
 
 **Physics-based structural damage for [Sable](https://github.com/ryanhcode/sable) — damage thresholds derived from real block data, mutual structure-vs-structure damage, and energy-driven terrain penetration.**
 
-NeoForge 1.21.1 · Java 21 · Mod ID: `true_impact` · Current: `0.5.22-delta`
+NeoForge 1.21.1 · Java 21 · Mod ID: `true_impact` · Current: `0.5.23-delta`
 
 💬 **QQ 交流群 / QQ Group:`775113798`** | **Discord:`https://discord.com/invite/QrRpR8XMHs`** — bugs, feedback, discussion welcome / 欢迎反馈问题、交流想法
 
@@ -93,6 +93,33 @@ falling structures, tilt over 5°, incomplete geometry, and boxes above 4096 cel
 on one axis. The tick budget is shared by all dimensions. Loads through ropes, joints or other
 moving bodies, cargo mass and torsion are outside this version's model.
 
+### Saved impact damage and multiplayer cracks
+
+Terrain blocks and Sable structures now keep accumulated impact damage across restarts.
+Damage is indexed by dimension and 16×16×16 section. On a moving structure the key also
+includes its persistent UUID and the block's local coordinates. Splitting a structure
+moves each affected record to its new block. Changing the block type clears old damage.
+Loading checks both the original block and its cover material.
+
+The default half-life is **60 game ticks**. A server that is shut down contributes no
+extra ticks. Set `physicsStructureDamageHalfLife` to `0` to disable decay. The server
+recomputes temporary support stress. Create contraption anchor counters, collision
+impulses and physics queues stay in memory.
+
+- Keep the world's `data/true_impact/` directory with the rest of a world backup.
+  The server queues dirty sections every 600 ticks, on world saves and on unload.
+  A worker writes checksummed binary batches with a previous generation for recovery.
+  Shutdown drains pending writes. A crash can lose changes since the last committed batch.
+- A malformed file is isolated with a `.bad-…` suffix. The server tries the section's
+  previous snapshot and logs the affected path. A deleted record is removed from both
+  generations when its section becomes empty.
+- Nearby players receive vanilla crack stages for tracked blocks within 32 blocks.
+  Joining, returning to range or switching dimensions rebuilds the visible marks.
+  The server sends stage changes, removals and periodic refreshes before vanilla expiry.
+- `/trueimpact perf` also reports loaded and total sections, resident impacts, dirty
+  sections, current and peak write queue sizes, crack packets and I/O failures.
+  Queue peaks, packets and failures cover the server session.
+
 ### Create integration
 
 Anchor blocks that hold a Create contraption together — mechanical bearings, pistons, pulleys,
@@ -122,9 +149,9 @@ Prints mod version, Minecraft/NeoForge version, Sable detection status, and runt
 /trueimpact damage clear
 /trueimpact damage breaking on|off
 ```
-Inspect accumulated damage state at the last hit position or the player's current position;
-clear all accumulated damage; toggle whether damage actually destroys blocks (crack overlay and
-accumulation still run either way).
+Inspect the last hit or the player's current position. The clear command removes saved
+terrain damage across dimensions. The breaking toggle leaves accumulation and crack
+overlays enabled.
 
 ```
 /trueimpact debug status
@@ -280,6 +307,26 @@ logStaticStress = false
 碰撞数据不完整、包围盒超过 4096 格或任意轴超过 256 格的刚体会跳过。所有维度共用每刻扫描预算。
 跨刚体、绳索或机械关节传力、容器货物质量与扭转暂未计算。
 
+### 损伤存档与多人裂纹同步
+
+地形方块和 Sable 刚体的撞击损伤会随世界保存。每个维度按 16×16×16 区段记录受损方块。
+刚体额外使用持久 UUID 和局部坐标定位，分裂时损伤跟随对应的方块迁移。更换方块会清掉旧伤，
+恢复时还会核对方块本体和覆面材料。
+
+默认半衰期为 **60 个游戏刻**，关服期间不衰减。将 `physicsStructureDamageHalfLife`
+设为 `0` 可关闭衰减。临时自重应力会按当前支撑重新计算。Create 机械锚点的独立计数、
+碰撞冲量和物理队列只保留在内存中。
+
+- 备份世界时请一并保留 `data/true_impact/`。服务端每 600 刻、世界保存和区块或刚体卸载时
+  提交有变化的区段，后台分批写入带校验值的二进制快照，并保留上一代。关服时等待队列排空。
+  意外中断可能丢失上一次成功提交之后的变更。
+- 遇到损坏的文件会记录路径、隔离为 `.bad-…` 并尝试恢复该区段的上一代快照。
+  区段内的损伤全部清除后，两代数据都会删除。
+- 玩家进入跟踪范围、重连或切换维度时，会收到 32 格内应显示的原版裂纹。之后仅在阶段变化、
+  裂纹消失或原版显示即将过期时更新。
+- `/trueimpact perf` 增加已加载区段和总区段、内存中的撞击记录、待保存区段、当前和峰值写入
+  队列、裂纹包及读写失败数。峰值和累计数从本次开服开始统计。
+
 ### Create 联动
 
 把 Create 契约装置固定在一起的锚点方块——机械轴承、活塞、滑轮及同类部件——会像世界方块
@@ -308,8 +355,8 @@ logStaticStress = false
 /trueimpact damage clear
 /trueimpact damage breaking on|off
 ```
-查看上次命中位置或玩家当前位置的累积伤害状态;清空全部累积伤害;开关"伤害是否真的摧毁方块"
-(裂纹贴图和累积逻辑无论开关与否都会照常运行)。
+查看上次命中位置或玩家当前位置的累积伤害。`clear` 会清除所有维度的地形损伤存档。
+关闭方块破坏后，伤害仍会累积并显示裂纹。
 
 ```
 /trueimpact debug status

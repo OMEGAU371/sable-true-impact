@@ -17,6 +17,10 @@ public final class BlockDamageAccumulator {
 
    /** A cover can change material while the block ID and position stay the same. */
    public static Snapshot accumulate(DeferredDamageEvent event, String materialId, Consumer<AccKey> onMaterialChange) {
+      return accumulate(event, materialId, onMaterialChange, event.serverTick());
+   }
+
+   public static Snapshot accumulate(DeferredDamageEvent event, String materialId, Consumer<AccKey> onMaterialChange, long gameTick) {
       double rawImpact = event.kImpact();
       double effectiveJ = Math.min(rawImpact, event.threshold());
       BlockDamageAccumulator.AccKey key = new BlockDamageAccumulator.AccKey(event.levelKey(), event.posX(), event.posY(), event.posZ(), event.victimBlock());
@@ -27,7 +31,7 @@ public final class BlockDamageAccumulator {
          entry = null;
       }
       if (!ImpactRuntimeConfig.ENABLE_DAMAGE_ACCUMULATION) {
-         entries.remove(key);
+         removeEntry(key);
          BlockDamageAccumulator.Snapshot oneShot = new BlockDamageAccumulator.Snapshot(
             key,
             event.materialClass(),
@@ -35,7 +39,7 @@ public final class BlockDamageAccumulator {
             event.threshold(),
             rawImpact,
             effectiveJ,
-            event.serverTick(),
+            gameTick,
             1,
             DamageState.of(effectiveJ / event.threshold())
          );
@@ -45,14 +49,15 @@ public final class BlockDamageAccumulator {
          return entry != null ? entry.toSnapshot(key) : null;
       } else {
          if (entry == null) {
-            entry = new BlockDamageAccumulator.Entry(materialId, event.materialClass(), event.threshold(), rawImpact, effectiveJ, event.serverTick());
+            entry = new BlockDamageAccumulator.Entry(materialId, event.materialClass(), event.threshold(), rawImpact, effectiveJ, gameTick);
             entries.put(key, entry);
          } else {
-            entry.decayTo(event.serverTick(), ImpactRuntimeConfig.SUBLEVEL_DAMAGE_HALF_LIFE_TICKS);
-            entry.addImpact(rawImpact, effectiveJ, event.serverTick());
+            entry.decayTo(gameTick, ImpactRuntimeConfig.SUBLEVEL_DAMAGE_HALF_LIFE_TICKS);
+            entry.addImpact(rawImpact, effectiveJ, gameTick);
          }
 
          lastUpdatedSnapshot = entry.toSnapshot(key);
+         if (DamageChanges.Hook.listener != null) DamageChanges.Hook.listener.world(lastUpdatedSnapshot, materialId);
          return lastUpdatedSnapshot;
       }
    }
@@ -72,13 +77,29 @@ public final class BlockDamageAccumulator {
    }
 
    public static void removeEntry(BlockDamageAccumulator.AccKey key) {
+      if (DamageChanges.Hook.listener != null) DamageChanges.Hook.listener.removeWorld(key);
+      detach(key);
+   }
+
+   /** The section owns this record while the chunk is unloaded. */
+   public static void detach(AccKey key) {
       entries.remove(key);
       if (lastUpdatedSnapshot != null && lastUpdatedSnapshot.key().equals(key)) {
          lastUpdatedSnapshot = null;
       }
    }
 
+   public static void restore(AccKey key, String material, MaterialThresholdProfile.MaterialClass type,
+                              double energy, double threshold, double raw, double effective, long now, int hits) {
+      Entry e = new Entry(material, type, threshold, raw, effective, now);
+      e.accumulatedEffectiveDamageJ = energy;
+      e.damageState = DamageState.of(energy / threshold);
+      e.hitCount = hits;
+      entries.put(key, e);
+   }
+
    public static void clear() {
+      if (DamageChanges.Hook.listener != null) DamageChanges.Hook.listener.clear(false);
       entries.clear();
       lastUpdatedSnapshot = null;
    }

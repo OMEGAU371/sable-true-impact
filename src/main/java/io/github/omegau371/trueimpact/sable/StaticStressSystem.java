@@ -41,12 +41,7 @@ public final class StaticStressSystem {
          if (crack == null) return;
          var key = crack;
          crack = null;
-         SublevelDamageAccumulator.releaseStaticLoad(key, progress -> {
-            if (!body.isRemoved()) {
-               BlockPos pos = body.getPlot().getCenterBlock().offset(key.localX(), key.localY(), key.localZ());
-               body.getLevel().destroyBlockProgress(SublevelDamageAccumulator.fakeBreakerIdFor(key), pos, progress);
-            }
-         });
+         SublevelDamageAccumulator.releaseStaticLoad(key, progress -> {});
       }
 
       void reset(ServerSubLevel body) {
@@ -193,7 +188,7 @@ public final class StaticStressSystem {
       String id = BuiltInRegistries.BLOCK.getKey(material.getBlock()).toString();
       String identity = state == material ? id : BuiltInRegistries.BLOCK.getKey(state.getBlock()) + "|" + id;
       SublevelDamageAccumulator.resetChangedCover(key.levelKey(), key.runtimeId(), cell.x(), cell.y(), cell.z(),
-         identity, breaker -> level.destroyBlockProgress(breaker, target, -1));
+         identity, breaker -> {});
       var snap = SublevelDamageAccumulator.setStaticLoad(key, identity, cell.capacityJ(), progress, level.getGameTime());
       h.crack = key;
       if (TrueImpactMod.finishCellDamage(level, body, plot, plot.getEmbeddedLevelAccessor(), state,

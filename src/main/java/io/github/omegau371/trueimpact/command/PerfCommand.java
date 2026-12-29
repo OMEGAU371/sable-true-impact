@@ -3,6 +3,7 @@ package io.github.omegau371.trueimpact.command;
 import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.context.CommandContext;
 import io.github.omegau371.trueimpact.diagnostic.ImpactPerformance;
+import io.github.omegau371.trueimpact.storage.DamageSession;
 import java.util.Locale;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
@@ -38,6 +39,10 @@ public final class PerfCommand {
                 stats.shearScans(), stats.shearCells(), stats.peakShearCells());
         send(source, "static", "[TI] Self-weight scans %s | bounding-box cells %s, peak per tick %s",
                 stats.staticScans(), stats.staticCells(), stats.peakStaticCells());
+        var store = DamageSession.stats();
+        send(source, "storage", "[TI] Loaded sections %s/%s, impact records %s, dirty %s, pending %s, peak %s, crack packets %s, I/O failures %s",
+                store.loaded(), store.sections(), store.records(), store.dirty(), store.pending(),
+                store.peakPending(), store.packets(), store.failures());
         return 1;
     }
 

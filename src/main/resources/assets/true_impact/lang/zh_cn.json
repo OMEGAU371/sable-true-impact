@@ -16,6 +16,7 @@
   "true_impact.configuration.stressSupportGraceMinutes.tooltip": "从首次观察刚体算起，保护期内只测量载荷。",
   "true_impact.configuration.logStaticStress": "静载诊断日志",
   "true_impact.configuration.logStaticStress.tooltip": "在服务端记录各次检查的状态、峰值位置和断裂结果。",
+  "true_impact.perf.storage": "[TI] 已加载区段 %s/%s，撞击记录 %s，待保存 %s，排队及写入中 %s，峰值 %s，裂纹包 %s，读写失败 %s",
   "true_impact.perf.static": "[TI] 自重检查 %s 次，包围盒共 %s 格，单刻最高 %s 格",
   "true_impact.stress.summary": "[TI] 刚体 %s，%s，承重方块 %s 格，支点 %s 格。定期扫描 %s，允许静载破坏 %s",
   "true_impact.stress.peak": "[TI] %s峰值在局部坐标 (%s, %s, %s)，载荷为承载上限的 %s 倍，截面受力 %s N，弯矩 %s N·m",
