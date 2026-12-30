@@ -240,12 +240,11 @@ public final class ImpactParticles {
                   color = DebrisKind.glassColor(glassColor, dye);
                } else color = dustColor(chip.dustSprite());
             }
-            DebrisKind kind = family.piece(i);
+            DebrisKind kind = family.piece(id.getPath(), i);
             if (kind == DebrisKind.SOUL) {
                if (!broken || souls >= 2) kind = null;
                else souls++;
             }
-            if (kind == DebrisKind.LEAF) kind = DebrisKind.leaf(id.getPath());
             if (kind != null && pieces[kind.ordinal()] != null) chip.shape(kind, color);
             mc.particleEngine.add(chip);
             lastChip = velocity;
@@ -413,6 +412,13 @@ public final class ImpactParticles {
          quadSize = kind.halfWidth();
          roll = oRoll = kind == DebrisKind.SOUL ? 0 : random.nextFloat() * 6.2831855F;
          spin = (random.nextBoolean() ? 1 : -1) * kind.spin * (0.7F + random.nextFloat() * 0.6F);
+         if (kind == DebrisKind.DIAMOND || kind == DebrisKind.DIAMOND_CHIP
+            || kind == DebrisKind.EMERALD || kind == DebrisKind.EMERALD_CHIP) {
+            // The new facets carry their own colours. A light tint keeps the glints near white.
+            float tint = 0.16F / 255;
+            setColor(0.84F + (rgb >> 16 & 255) * tint, 0.84F + (rgb >> 8 & 255) * tint, 0.84F + (rgb & 255) * tint);
+            return;
+         }
          if (kind == DebrisKind.LEAF_FLOWERING) {
             // Preserve both petal pink and leaf green instead of averaging them into one brown tint.
             setColor(Math.min(1, (rgb >> 16 & 255) / 99F), Math.min(1, (rgb >> 8 & 255) / 111F),

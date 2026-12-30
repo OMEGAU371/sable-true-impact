@@ -27,6 +27,10 @@ enum DebrisKind {
    SLATE(      0.94, 0.93, 0.12, 0.34F, 17),
    PEBBLE(     1.17, 0.98, 0.36, 0.21F, 20),
    CRYSTAL(    0.86, 0.96, 0.28, 0.46F, 19),
+   DIAMOND(CRYSTAL),
+   DIAMOND_CHIP(CRYSTAL),
+   EMERALD(CRYSTAL),
+   EMERALD_CHIP(CRYSTAL),
    SOUL(       0.20, 0.88, 0.00, 0.01F, 13),
    FLINT(      1.08, 0.97, 0.18, 0.23F, 15),
    SHAVING(    0.92, 0.97, 0.38, 0.39F, 16),
@@ -41,6 +45,10 @@ enum DebrisKind {
    final int rest;
    final String texture;
    final boolean leaf;
+
+   DebrisKind(DebrisKind motion) {
+      this(motion.weight, motion.drag, motion.bounce, motion.spin, motion.rest);
+   }
 
    DebrisKind(double weight, double drag, float spin) {
       this(weight, drag, 0.0, spin, FragmentFlight.REST);
@@ -108,10 +116,10 @@ enum DebrisKind {
          };
       }
 
-      DebrisKind piece(int index) {
+      DebrisKind piece(String path, int index) {
          return switch (this) {
             case BRICKWORK -> index % 3 == 0 ? BRICK : RUBBLE;
-            case FOLIAGE -> index % 5 == 3 ? TWIG : LEAF;
+            case FOLIAGE -> index % 5 == 3 ? TWIG : leaf(path);
             case BOARD -> SPLINTER;
             case LOG -> switch (index % 5) {
                case 1 -> BARK;
@@ -122,7 +130,12 @@ enum DebrisKind {
             case GLASS -> index % 2 == 0 ? SHARD : SLIVER;
             case LAYERED -> index % 3 == 2 ? null : SLATE;
             case COBBLE -> index % 3 == 2 ? null : PEBBLE;
-            case GEM -> CRYSTAL;
+            // Keep the first facet visible even if the client grants a single particle.
+            case GEM -> switch (path) {
+               case "diamond_block" -> index % 3 == 0 ? DIAMOND : DIAMOND_CHIP;
+               case "emerald_block" -> index % 3 == 0 ? EMERALD : EMERALD_CHIP;
+               default -> CRYSTAL;
+            };
             case SCULK -> index == 0 ? SOUL : null;
             case ROCK -> index % 3 == 0 ? FLINT : null;
             case METAL -> index % 4 == 1 ? SHAVING : null;

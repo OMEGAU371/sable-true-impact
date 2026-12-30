@@ -6,6 +6,12 @@ Version scheme: `MAJOR.MINOR.PATCH-PHASE[-build]`
 
 ---
 
+## [0.5.29-delta] — 2026-12-30
+
+### Changed
+- Give diamond and emerald blocks separate hand-drawn facets and chips. Diamond fragments taper to a point. Emerald fragments have bevelled corners. Both use a light block tint to preserve the highlights.
+- Show the main facet first, then two smaller chips when the particle budget allows. Keep the existing pixel scale, particle count and crystal motion. Amethyst, quartz, ores and item icons are unchanged.
+
 ## [0.5.28-delta] — 2026-12-30
 
 ### Added

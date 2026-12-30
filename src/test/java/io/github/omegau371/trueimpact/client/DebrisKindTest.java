@@ -13,7 +13,7 @@ class DebrisKindTest {
       var kinds = EnumSet.noneOf(DebrisKind.class);
       var family = Family.identify(block);
       for (int i = 0; i < 6; i++) {
-         var kind = family.piece(i);
+         var kind = family.piece(block, i);
          if (kind != null) kinds.add(kind);
       }
       return kinds;
@@ -66,7 +66,59 @@ class DebrisKindTest {
    void hardGemBlocksUseCrystalShardsWithoutMetalSparks() {
       for (var path : new String[]{"diamond_block", "emerald_block", "amethyst_block"}) {
          assertEquals(Family.GEM, Family.identify(path));
-         assertEquals(EnumSet.of(CRYSTAL), pieces(path));
+         assertFalse(Family.identify(path).shedsRockDust(true, path));
+      }
+      assertEquals(EnumSet.of(DIAMOND, DIAMOND_CHIP), pieces("diamond_block"));
+      assertEquals(EnumSet.of(EMERALD, EMERALD_CHIP), pieces("emerald_block"));
+      assertEquals(EnumSet.of(CRYSTAL), pieces("amethyst_block"));
+      assertNotEquals(Family.GEM, Family.identify("diamond_ore"));
+      assertEquals(Family.LAYERED, Family.identify("deepslate_emerald_ore"));
+   }
+
+   @Test
+   void reducedBudgetsStillShowTheMainCutAndKeepTheCrystalMotion() {
+      for (var path : new String[]{"diamond_block", "emerald_block"}) {
+         var main = path.equals("diamond_block") ? DIAMOND : EMERALD;
+         var chip = main == DIAMOND ? DIAMOND_CHIP : EMERALD_CHIP;
+         for (int i = 0; i < 12; i++) {
+            var kind = Family.identify(path).piece(path, i);
+            assertSame(i % 3 == 0 ? main : chip, kind);
+            assertEquals(CRYSTAL.weight, kind.weight);
+            assertEquals(CRYSTAL.drag, kind.drag);
+            assertEquals(CRYSTAL.bounce, kind.bounce);
+            assertEquals(CRYSTAL.spin, kind.spin);
+            assertEquals(CRYSTAL.rest, kind.rest);
+         }
+      }
+   }
+
+   @Test
+   void gemCutsHaveDistinctSilhouettesAndColouredFacets() throws Exception {
+      var masks = new java.util.HashSet<Long>();
+      for (var kind : new DebrisKind[]{CRYSTAL, DIAMOND, DIAMOND_CHIP, EMERALD, EMERALD_CHIP}) {
+         try (var in = getClass().getResourceAsStream("/assets/true_impact/textures/particle/" + kind.texture + ".png")) {
+            assertNotNull(in);
+            var image = ImageIO.read(in);
+            long mask = 0;
+            int cyan = 0, green = 0;
+            var colours = new java.util.HashSet<Integer>();
+            for (int y = 0; y < image.getHeight(); y++) {
+               for (int x = 0; x < image.getWidth(); x++) {
+                  int rgb = image.getRGB(x, y);
+                  if (rgb >>> 24 == 0) continue;
+                  mask |= 1L << (y * image.getWidth() + x);
+                  colours.add(rgb);
+                  int g = rgb >> 8 & 255, b = rgb & 255;
+                  if (b > g && g > (rgb >> 16 & 255)) cyan++;
+                  if (g > b + 20) green++;
+               }
+            }
+            assertTrue(masks.add(mask), kind.name());
+            if (kind == CRYSTAL) continue;
+            assertTrue(colours.size() >= 4);
+            assertTrue(kind == DIAMOND || kind == DIAMOND_CHIP ? cyan > green : green > cyan);
+            assertEquals(kind == DIAMOND_CHIP || kind == EMERALD_CHIP, Long.bitCount(mask) <= 8);
+         }
       }
    }
 
@@ -79,7 +131,7 @@ class DebrisKindTest {
       for (var path : new String[]{"sculk", "sculk_vein", "sculk_sensor", "calibrated_sculk_sensor",
          "sculk_catalyst", "sculk_shrieker"}) {
          assertEquals(EnumSet.of(SOUL), pieces(path));
-         assertNull(Family.identify(path).piece(1));
+         assertNull(Family.identify(path).piece(path, 1));
       }
       for (var path : new String[]{"oak_planks", "spruce_log", "sculk", "amethyst_block", "light_gray_stained_glass"}) {
          assertFalse(Family.identify(path).shedsRockDust(true, path));
