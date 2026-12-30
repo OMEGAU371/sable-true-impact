@@ -1,5 +1,6 @@
 package io.github.omegau371.trueimpact.network;
 
+import io.github.omegau371.trueimpact.damage.BlockHardnessProfile;
 import io.github.omegau371.trueimpact.damage.ImpactRuntimeConfig;
 import io.github.omegau371.trueimpact.physics.RigidMotion;
 import java.util.function.UnaryOperator;
@@ -7,19 +8,73 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.sounds.SoundSource;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.phys.Vec3;
 
 /** Keep vanilla removal, neighbour updates, fluids and game events. Only replace this
  * invocation's combined vanilla sound + unbudgeted 2001 debris with a bounded effect. */
 public final class ImpactBreak {
     private ImpactBreak() {}
-    private record Target(ServerLevel level, BlockPos pos) {}
     private static final ThreadLocal<Target> active = new ThreadLocal<>();
 
-    public static boolean replaces(ServerLevel level, BlockPos pos) {
+    /** Only the primary break replaces event 2001. Observe wall torches before vanilla removes them. */
+    public static boolean onBreakEvent(ServerLevel level, BlockPos pos, int data) {
         var target = active.get();
-        return target != null && target.level == level && target.pos.equals(pos);
+        if (target == null || target.level != level) return false;
+        if (target.pos.equals(pos)) return true;
+        target.captureWallTorch(pos, data);
+        return false;
+    }
+
+    private static boolean bareFire(BlockState state) {
+        return state.is(Blocks.FIRE) || state.is(Blocks.SOUL_FIRE);
+    }
+
+    /** One synchronous removal can dislodge a flame above and up to four wall torches. */
+    private static final class Target {
+        final ServerLevel level;
+        final BlockPos pos;
+        final UnaryOperator<Vec3> toWorld;
+        SupportedFlame flames;
+
+        Target(ServerLevel level, BlockPos support, UnaryOperator<Vec3> toWorld) {
+            this.level = level;
+            this.pos = support.immutable();
+            this.toWorld = toWorld;
+            if (toWorld == null) return;
+            // Bare fire has no 2001 event. Check only the cell above in the support's own chunk.
+            var above = pos.above();
+            var state = level.getBlockState(above);
+            if (bareFire(state) || state.is(Blocks.TORCH) || state.is(Blocks.SOUL_TORCH)) {
+                flames = new SupportedFlame(above, state, toWorld.apply(new Vec3(0, 1, 0)), null);
+            }
+        }
+
+        void captureWallTorch(BlockPos torch, int data) {
+            if (toWorld == null || pos.getY() != torch.getY() || pos.distManhattan(torch) != 1) return;
+            var state = Block.stateById(data);
+            if (!state.is(Blocks.WALL_TORCH) && !state.is(Blocks.SOUL_WALL_TORCH)) return;
+            var facing = state.getValue(BlockStateProperties.HORIZONTAL_FACING);
+            if (!pos.relative(facing).equals(torch)) return;
+            for (var f = flames; f != null; f = f.next) if (f.pos.equals(torch)) return;
+            if (!level.isLoaded(torch) || level.getBlockState(torch) != state) return;
+            var offset = toWorld.apply(Vec3.atLowerCornerOf(facing.getNormal()));
+            flames = new SupportedFlame(torch.immutable(), state, offset, flames);
+        }
+    }
+
+    private record SupportedFlame(BlockPos pos, BlockState state, Vec3 offset, SupportedFlame next) {
+        void emitIfGone(ServerLevel level, Vec3 center, RigidMotion motion, double energy) {
+            // Ordinary fire can keep burning on a flammable neighbour.
+            if (!level.isLoaded(pos) || !level.getBlockState(pos).isAir()) return;
+            // The support already carries the impact. Cap the extra visual at an instant-break block's work.
+            double intensity = Math.min(energy, BlockHardnessProfile.breakThresholdJ(0, 0));
+            ImpactFeedback.offer(level, state, center.add(offset), motion, offset.x, offset.y, offset.z,
+                intensity, ImpactBurst.BREAK);
+        }
     }
 
     /** Sample the real pulley before removal, including on a Sable plot. Covers cannot supply a rope. */
@@ -59,7 +114,8 @@ public final class ImpactBreak {
                                   UnaryOperator<Vec3> toWorld) {
         var old = active.get();
         var machine = MachineEffect.NONE;
-        if (ImpactRuntimeConfig.ENABLE_DAMAGE_FEEDBACK && !level.players().isEmpty()) {
+        boolean feedback = ImpactRuntimeConfig.ENABLE_DAMAGE_FEEDBACK && !level.players().isEmpty();
+        if (feedback) {
             var id = BuiltInRegistries.BLOCK.getKey(material.getBlock());
             var data = DeviceBreakState.capture(level, absolute, material, id.getNamespace(), id.getPath());
             if (id.getNamespace().equals("create")) {
@@ -71,25 +127,28 @@ public final class ImpactBreak {
             }
             var direction = id.getNamespace().equals("minecraft") ? DeviceBreakState.direction(material, id.getPath()) : Vec3.ZERO;
             // A moving dust line lies on the plot floor, which need not be horizontal in the world.
-            if (motion != null && material.is(net.minecraft.world.level.block.Blocks.REDSTONE_WIRE)) {
+            if (motion != null && material.is(Blocks.REDSTONE_WIRE)) {
                 direction = new Vec3(0, 1, 0);
             }
             machine = machine.withDevice(data.bits(), direction == Vec3.ZERO ? direction : toWorld.apply(direction));
         }
         var sound = material.getSoundType(level, absolute, null);
         flags = (flags & ~ImpactBurst.ROPE) | (hasRope(level, absolute, material) ? ImpactBurst.ROPE : 0);
-        active.set(new Target(level, absolute.immutable()));
+        // A one-event budget belongs to the primary break.
+        var target = new Target(level, absolute, feedback && ImpactRuntimeConfig.FEEDBACK_BUDGET_PER_TICK > 1 ? toWorld : null);
+        active.set(target);
         try {
             if (!level.destroyBlock(absolute, false, null, 512)) return false;
         } finally {
             if (old == null) active.remove();
             else active.set(old);
         }
-        if (ImpactFeedback.allowSound(level, visible)) {
+        if (!bareFire(material) && ImpactFeedback.allowSound(level, visible)) {
             level.playSound(null, visible.x, visible.y, visible.z, sound.getBreakSound(),
                 SoundSource.BLOCKS, (sound.getVolume()+1)/2, sound.getPitch()*.8f);
         }
         ImpactFeedback.offer(level, material, visible, motion, nx, ny, nz, energy, flags | ImpactBurst.BREAK, machine);
+        for (var f = target.flames; f != null; f = f.next) f.emitIfGone(level, visible, motion, energy);
         return true;
     }
 }

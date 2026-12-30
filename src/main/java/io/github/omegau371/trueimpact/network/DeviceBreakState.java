@@ -20,6 +20,13 @@ final class DeviceBreakState {
             if (!level.getBlockState(pos).is(state.getBlock())) return DeviceData.EMPTY;
             if (namespace.equals("simulated")) return SimulatedState.capture(level, pos, state);
             if (namespace.equals("create")) return CreateSignals.read(level, pos, path);
+            if (namespace.equals("aeronautics") && path.equals("adjustable_burner")) {
+                var burner = level.getBlockEntity(pos);
+                if (burner == null || burner.isRemoved() || !burner.getBlockState().is(state.getBlock())) {
+                    return DeviceData.EMPTY;
+                }
+                return signal(AdjustableBurner.strength(burner));
+            }
             if (!namespace.equals("minecraft")) return DeviceData.EMPTY;
             return switch (path) {
                 case "chest", "trapped_chest" -> opened(ChestBlockEntity.getOpenCount(level, pos) > 0);
@@ -79,6 +86,18 @@ final class DeviceBreakState {
 
     private static DeviceData signal(int value) {
         return value > 0 ? new DeviceData(true, false, false, value, CreateBreakState.EMPTY) : DeviceData.EMPTY;
+    }
+
+    // Aeronautics renders the flame from this stored signal. The powered property alone can be stale.
+    static final class AdjustableBurner {
+        static int strength(Object burner) {
+            try {
+                Object value = burner.getClass().getMethod("getSignalStrength").invoke(burner);
+                return value instanceof Integer strength && strength > 0 && strength <= 15 ? strength : 0;
+            } catch (ReflectiveOperationException unavailable) {
+                return 0;
+            }
+        }
     }
 
     private static final class Spawner {

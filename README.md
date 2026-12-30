@@ -2,7 +2,7 @@
 
 **Physics-based structural damage for [Sable](https://github.com/ryanhcode/sable) — damage thresholds derived from real block data, mutual structure-vs-structure damage, and energy-driven terrain penetration.**
 
-NeoForge 1.21.1 · Java 21 · Mod ID: `true_impact` · Current: `0.5.34-delta`
+NeoForge 1.21.1 · Java 21 · Mod ID: `true_impact` · Current: `0.5.35-delta`
 
 💬 **QQ 交流群 / QQ Group:`775113798`** | **Discord:`https://discord.com/invite/QrRpR8XMHs`** — bugs, feedback, discussion welcome / 欢迎反馈问题、交流想法
 
@@ -113,6 +113,20 @@ and a basin with several liquids uses the largest stored amount. Water, lava, ho
 and chocolate have distinct effects. No fluid is placed in the world by the effect.
 Update both sides for machine motion and contents. The original fragment packet remains
 available to older peers. Create is optional.
+
+Small blocks shed fewer, smaller pieces. The client estimates occupied volume from the
+pre-break outline, with model-based estimates for candles, torches, fences, lanterns and
+campfires. A single candle gets at most two particles, four candles at most five.
+Small chips use whole texels from the original sprite. This visual estimate leaves mass,
+fracture thresholds and the shared particle budget unchanged.
+
+Lit campfires and torches shed cooling charcoal, sparks, thin strands of fire and ash.
+The strands curl into wisps of smoke. Soul fire uses a cyan palette. Bare fire only
+releases strands and sparks. Knocking out a support can also extinguish a fire or
+dislodge a torch. The effect runs only if the flame or torch actually disappears.
+Lit candles, furnaces, lanterns, jack o'lanterns, Create burners, Aeronautics adjustable
+burners and running Simulated portable engines have their own combinations. Update
+both sides for support changes and the adjustable burner's signal.
 
 A single redstone line raises at most two small puffs. They start at the height of the
 wire and use the vanilla colour for its last signal level. The core stays bright as
@@ -462,6 +476,10 @@ TI 会合并自己造成的破坏声，并替换这类破坏的原版碎屑事�
 机械动力的设备破坏前，服务端会读取带正负号的转速和转轴。钻头、锯齿等旋转零件叠加断裂处的切向速度，外壳只受整体运动和破碎冲量影响。鼓风机和搅拌器读取扇叶或搅拌头的速度。传送带的橡胶碎片沿带面方向飞出，包括上坡和下坡。每个方块取一根代表轴，齿轮箱取输入轴，锯片按驱动转速和刀盘平面计算。Sable 移动结构上的方向会转换到世界坐标。
 
 管道和泵只有内部存在有效流动才会喷液，外部含水不算。储罐按破裂层和液位判断，注液器、工作盆、排液器和软管滑轮读取本地存液。分支管优先取压力最强的出口，混合工作盆取存量最多的一种液体。水、熔岩、蜂蜜和巧克力有各自的液滴，特效不会在世界里放置液体。联机时两端都更新才能同步机械运动和存液。旧版仍可接收基础碎屑包，机械动力保持可选。
+
+小方块破坏时，碎片更少也更小。客户端按破坏前的方块选框估算体积，蜡烛、火把、栅栏、灯笼和篝火则参考原版模型用料。单根蜡烛最多产生 2 个粒子，四根最多 5 个。小碎片从贴图裁取完整像素。体积估算只影响特效，方块质量、断裂阈值与粒子总预算保持不变。
+
+点燃的篝火和火把会飞出逐渐冷却的炭屑、火星、细丝状余焰和灰烬。余焰卷曲后化为轻烟，灵魂火使用青蓝色。裸火只产生余焰和火星。撞坏支撑时，只有火或火把确实消失才触发对应效果。蜡烛、炉具、灯笼、南瓜灯、机械动力燃烧室、航空学可调燃烧器和 Simulated 便携引擎也按实际状态搭配特效。联机时两端都更新才能同步支撑脱落和可调燃烧器信号。
 
 单格红石线断裂时，最多两小团红尘从线面扬起。颜色按断裂前的 0～15 级信号取自原版，云团边缘先暗下来。同一批反馈中，半径 6 格内至少有 3 格红石线或红石块破坏，且总能量达到 2,700 J，才会出现较大的尘云。最大一档需要 5 格和 5,400 J，每格最多计入 1,800 J。粉尘、碎块和火花共用原有粒子上限。
 

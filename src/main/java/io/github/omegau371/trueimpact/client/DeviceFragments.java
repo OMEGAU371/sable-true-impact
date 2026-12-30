@@ -13,14 +13,12 @@ final class DeviceFragments implements DeviceState {
    private final ImpactBurst burst;
    private final String path;
    private final Group group;
-   private final int bits;
    private final Map<String, String> values = new HashMap<>(4);
 
    private DeviceFragments(ImpactBurst burst, String path, Group group) {
       this.burst = burst;
       this.path = path;
       this.group = group;
-      bits = burst.machine().device();
    }
 
    static DeviceFragments at(ResourceLocation id, ImpactBurst burst) {
@@ -34,19 +32,24 @@ final class DeviceFragments implements DeviceState {
    @Override public String value(String property) {
       String existing = values.get(property);
       if (existing != null) return existing;
-      String text = switch (property) {
+      String text = read(burst, property);
+      values.put(property, text);
+      return text;
+   }
+
+   static String read(ImpactBurst burst, String property) {
+      int bits = burst.machine().device();
+      return switch (property) {
          case "ti_active" -> Boolean.toString((bits & 1) != 0);
          case "ti_stored" -> Boolean.toString((bits & 2) != 0);
          case "ti_open" -> Boolean.toString((bits & 4) != 0);
          case "ti_level" -> Integer.toString(bits >>> 3);
          case "ti_rope" -> Boolean.toString((burst.flags() & ImpactBurst.ROPE) != 0);
-         default -> canonical(burst.state().getBlock().getStateDefinition().getProperty(property));
+         default -> canonical(burst, burst.state().getBlock().getStateDefinition().getProperty(property));
       };
-      values.put(property, text);
-      return text;
    }
 
-   private <T extends Comparable<T>> String canonical(Property<T> prop) {
+   private static <T extends Comparable<T>> String canonical(ImpactBurst burst, Property<T> prop) {
       return prop == null ? "" : prop.getName(burst.state().getValue(prop));
    }
 

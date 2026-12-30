@@ -14,6 +14,7 @@ final class ImpactCloud {
       int neighbours = 0;
       for (var other : events) {
          if ((other.flags() & ImpactBurst.BREAK) == 0 || !Float.isFinite(other.energy()) || other.energy() <= 0) continue;
+         if (other.state().is(Blocks.FIRE) || other.state().is(Blocks.SOUL_FIRE)) continue;
          if (redstone && !other.state().is(Blocks.REDSTONE_WIRE) && !other.state().is(Blocks.REDSTONE_BLOCK)) continue;
          double dx = hit.x() - other.x(), dy = hit.y() - other.y(), dz = hit.z() - other.z();
          if (!(dx * dx + dy * dy + dz * dz <= 36)) continue;

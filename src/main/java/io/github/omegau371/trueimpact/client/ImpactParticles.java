@@ -50,6 +50,7 @@ public final class ImpactParticles {
    static void reloadPieces(TextureAtlasStitchedEvent event) {
       TextureAtlas atlas = event.getAtlas();
       if (!TextureAtlas.LOCATION_PARTICLES.equals(atlas.location())) return;
+      FireParticle.reload(atlas);
       var glow = atlas.getSprite(ResourceLocation.fromNamespaceAndPath("true_impact", "impact/spark_glow"));
       sparkGlow = glow.contents().name().equals(MissingTextureAtlasSprite.getLocation()) ? null : glow;
       for (var kind : DebrisKind.values()) {
@@ -148,25 +149,34 @@ public final class ImpactParticles {
    private void spawn(ImpactBurst b, List<ImpactBurst> events) {
       BlockState state = b.state();
       boolean liquid = state.is(Blocks.WATER) || state.is(Blocks.LAVA);
-      if (!liquid && (state.is(Blocks.MOVING_PISTON) || !state.shouldSpawnTerrainParticles())) {
+      boolean broken = (b.flags() & ImpactBurst.BREAK) != 0;
+      boolean bare = state.is(Blocks.FIRE) || state.is(Blocks.SOUL_FIRE);
+      if (bare ? !broken : !liquid && (state.is(Blocks.MOVING_PISTON) || !state.shouldSpawnTerrainParticles())) {
          skipped++;
          return;
       }
-      boolean broken = (b.flags() & ImpactBurst.BREAK) != 0;
       boolean scrape = !broken && (b.flags() & ImpactBurst.SCRAPE) != 0;
       boolean moving = (b.flags() & ImpactBurst.MOVING) != 0;
       double distance = camera.distanceToSqr(b.x(), b.y(), b.z());
       double power = Math.min(1.0, Math.sqrt(b.energy() / 1800.0));
       boolean wire = broken && state.is(Blocks.REDSTONE_WIRE);
+      if (limit == 0 || distance > 48 * 48) {
+         skipped++;
+         return;
+      }
+      ResourceLocation id = BuiltInRegistries.BLOCK.getKey(state.getBlock());
+      var fire = broken ? FireSource.select(id.getNamespace(), id.getPath(), key -> DeviceFragments.read(b, key)) : null;
+      var volume = broken && !bare && !wire && !liquid ? BlockVolume.of(state) : FragmentVolume.FULL;
+      int sourceLimit = wire ? RedstonePowder.wireLimit(b.energy()) : fire != null ? fire.limit() : ImpactParticleBudget.FULL;
+      if (state.hasProperty(BlockStateProperties.CANDLES)) sourceLimit = 1 + state.getValue(BlockStateProperties.CANDLES);
       int count = budget.takeImpact(level.getGameTime(), System.nanoTime(), limit, mc.getFps(),
          distance, power, broken, scrape, broken || b.energy() >= 500, events.size(),
-         wire ? RedstonePowder.wireLimit(b.energy()) : ImpactParticleBudget.FULL);
+         sourceLimit, volume);
       if (count == 0) {
          skipped++;
          return;
       }
 
-      ResourceLocation id = BuiltInRegistries.BLOCK.getKey(state.getBlock());
       MaterialClass material = MaterialThresholdProfile.classify(id.toString());
       boolean metal = material == MaterialClass.METAL || state.is(Blocks.NETHERITE_BLOCK);
       var device = DeviceFragments.at(id, b);
@@ -223,8 +233,20 @@ public final class ImpactParticles {
       boolean internal = broken && machine.fluid() != null;
       ImpactSplash splash = !liquid && !scrape && count >= 2 && (internal || b.energy() >= 100)
          ? ImpactSplash.at(level, b, family) : null;
-      if (splash != null) profile = null;
-      spark &= splash == null && pieces[DebrisKind.SPARK.ordinal()] != null;
+      if (acceleration == null) acceleration = gravity(level);
+      if (fire != null && (splash != null || !state.getFluidState().isEmpty() || submerged(b.x(), b.y(), b.z()))) fire = null;
+      if (bare && fire == null) return;
+      if (splash != null || fire != null) profile = null;
+      if (fire != null) {
+         int airborne = fire.airborne(count);
+         emitFire(b, source, fire, airborne, power, moving);
+         count -= airborne;
+         if (count == 0) {
+            bursts++;
+            return;
+         }
+      }
+      spark &= fire == null && splash == null && pieces[DebrisKind.SPARK.ordinal()] != null;
       // Put extra slots into solid pieces. Share the original allowance with loose dust and sparks.
       int secondary = Math.min(count, Math.min(6 + (int)(power * 6), Math.max(1, ImpactParticleBudget.FULL / events.size())));
       int effects = 0;
@@ -236,7 +258,6 @@ public final class ImpactParticles {
          int loose = profile.looseAmount(secondary, scale);
          effects = Math.min(Math.max(1, count - 1), (int)Math.round(loose * plan.fraction()));
       }
-      if (acceleration == null) acceleration = gravity(level);
       double spray = (scrape ? 0.045 : 0.08 + 0.19 * power) * switch (material) {
          case BRITTLE -> 1.25;
          case SOFT_SOIL -> 0.75;
@@ -262,6 +283,9 @@ public final class ImpactParticles {
          // The first dust frame lies on the tangent plane. Only chips get an outward offset.
          boolean plume = profile != null && i >= count - effects;
          DebrisKind kind = i >= count - effects ? null : device == null ? family.piece(id.getPath(), i) : device.piece(i);
+         if (kind == DebrisKind.UTIL_CINDER && fire != null && fire.kind() == FireSource.Kind.CANDLE) {
+            kind = DebrisKind.UTIL_WAX;
+         }
          boolean rotaryPart = broken && (device == null ? RotorMotion.turns(family, kind) : device.turns(kind));
          var launch = ejection != null && DeviceFragments.directed(kind) ? ejection : basis;
          FragmentMotion offset = wire ? basis.sample(lineOffset, 0.10, plume ? 0 : 0.04, random)
@@ -281,7 +305,11 @@ public final class ImpactParticles {
                   velocity.y() + axis.choose(0, split, 0), velocity.z() + axis.choose(0, 0, split));
             }
             var piecePhysics = WallFilm.of(kind) != null ? FragmentPhysics.LIQUID : physics;
-            Chip chip = new Chip(level, state, x, y, z, velocity, acceleration, piecePhysics);
+            boolean hot = fire != null && fire.burnsWood() && (kind == DebrisKind.UTIL_CHAR
+               || kind == DebrisKind.UTIL_CINDER || kind == DebrisKind.UTIL_SOUL_CINDER);
+            Chip chip = hot && FireParticle.charcoal(fire.soul()) != null
+               ? new Ember(level, state, x, y, z, velocity, acceleration, piecePhysics, fire.soul())
+               : new Chip(level, state, x, y, z, velocity, acceleration, piecePhysics);
             // Sample the block before changing the UVs to a fragment silhouette.
             if (i == 0 && (family != DebrisKind.Family.DEFAULT || profile != null)) {
                if (family == DebrisKind.Family.FOLIAGE) {
@@ -337,6 +365,7 @@ public final class ImpactParticles {
                   chip.delayRelease(origin);
                }
             }
+            if (!hot && volume != FragmentVolume.FULL) chip.crop(volume.pixels());
             mc.particleEngine.add(chip);
             lastChip = chip.release == null ? velocity : new FragmentMotion(
                velocity.x() - chip.release.x(), velocity.y() - chip.release.y(), velocity.z() - chip.release.z());
@@ -367,11 +396,59 @@ public final class ImpactParticles {
             dust++;
          } else if (spark) {
             var velocity = basis.sample(source, spray * 1.4, random);
-            mc.particleEngine.add(new Spark(level, state, x, y, z, velocity, acceleration));
+            mc.particleEngine.add(new Spark(level, state, x, y, z, velocity, acceleration, null));
             sparks++;
          }
       }
       bursts++;
+   }
+
+   private void emitFire(ImpactBurst b, FragmentMotion source, FireSource fire, int count, double power, boolean moving) {
+      double x = b.x(), y = b.y(), z = b.z();
+      // A rotating plot's local facing is not a world direction. Its break point already travels with the body.
+      if (!moving) {
+         y += switch (fire.kind()) {
+            case TORCH -> 0.16;
+            case WALL -> 0.20;
+            case CAKE -> 0.38;
+            case BURNER -> 0.30;
+            case FURNACE -> -0.20;
+            case OPEN -> -0.16;
+            default -> 0.0;
+         };
+         if ((fire.kind() == FireSource.Kind.WALL || fire.kind() == FireSource.Kind.FURNACE)
+               && b.state().hasProperty(BlockStateProperties.HORIZONTAL_FACING)) {
+            var facing = b.state().getValue(BlockStateProperties.HORIZONTAL_FACING);
+            double offset = fire.kind() == FireSource.Kind.WALL ? -0.27 : 0.43;
+            x += offset * facing.getStepX();
+            z += offset * facing.getStepZ();
+         }
+      }
+      double radius = switch (fire.kind()) {
+         case OPEN, CAMP, BURNER -> 0.28;
+         case FURNACE, ENGINE -> 0.18;
+         default -> 0.065;
+      };
+      var up = new FragmentMotion.Spray(acceleration.scaled(-1).unitOrUp());
+      for (int i = 0; i < count; i++) {
+         var offset = up.sample(FragmentMotion.STILL, radius, 0.05, random);
+         double px = x + offset.x(), py = y + offset.y(), pz = z + offset.z();
+         var part = fire.part(i);
+         if (part == FireSource.Part.SPARK) {
+            if (pieces[DebrisKind.SPARK.ordinal()] == null) continue;
+            var velocity = up.sample(source, 0.13 + power * 0.14, 0.17 + power * 0.12, random);
+            mc.particleEngine.add(new Spark(level, b.state(), px, py, pz, velocity, acceleration.scaled(0.44), fire));
+            sparks++;
+         } else {
+            boolean ash = part == FireSource.Part.ASH;
+            boolean small = fire.small(i);
+            if (FireParticle.frames(fire.soul(), ash, small) == null) continue;
+            double spread = (0.045 + power * 0.05) * (radius < 0.1 ? 0.6 : 1);
+            var velocity = up.sample(source, spread, ash ? 0.06 : small ? 0.075 : 0.095, random);
+            mc.particleEngine.add(new FireParticle(level, px, py, pz, velocity, acceleration, fire.soul(), ash, small));
+            dust++;
+         }
+      }
    }
 
    private boolean submerged(double x, double y, double z) {
@@ -395,17 +472,48 @@ public final class ImpactParticles {
       return new FragmentMotion(0, -0.04, 0);
    }
 
+   /** A cooled coal is still a solid fragment, with the same contact and burial rules as other chips. */
+   private static final class Ember extends Chip {
+      private final boolean blue;
+      private final int duration;
+
+      Ember(ClientLevel level, BlockState state, double x, double y, double z, FragmentMotion velocity,
+            FragmentMotion acceleration, FragmentPhysics physics, boolean blue) {
+         super(level, state, x, y, z, velocity, acceleration, physics);
+         this.blue = blue;
+         duration = 17 + random.nextInt(12);
+      }
+
+      @Override void shape(DebrisKind shape, int rgb) {
+         super.shape(shape, rgb);
+         quadSize = 3 / 32F;
+         setSprite(FireParticle.charcoal(blue)[0]);
+      }
+
+      @Override public void tick() {
+         super.tick();
+         var frames = FireParticle.charcoal(blue);
+         if (frames != null && age <= duration) setSprite(frames[age * (frames.length - 1) / duration]);
+      }
+
+      @Override int glow(float partialTick) {
+         return SparkCooling.light(SparkCooling.heat(age + partialTick, duration), 0);
+      }
+   }
+
    private static final class Spark extends Chip {
       private static final FragmentPhysics SPARK_PHYSICS = new FragmentPhysics(7800, 0.25, 0.4);
       private final int coolingTicks;
+      private final FireSource fire;
       private double previousX, previousY, previousZ;
       private int drawingLight = -1;
 
       Spark(ClientLevel level, BlockState state, double x, double y, double z,
-            FragmentMotion velocity, FragmentMotion acceleration) {
+            FragmentMotion velocity, FragmentMotion acceleration, FireSource fire) {
          super(level, state, x, y, z, velocity, acceleration, SPARK_PHYSICS);
+         this.fire = fire;
          shape(DebrisKind.SPARK, 0xffffff);
-         coolingTicks = 24 + random.nextInt(9);
+         coolingTicks = (fire == null ? 24 : 13) + random.nextInt(9);
          previousX = x;
          previousY = y;
          previousZ = z;
@@ -423,6 +531,13 @@ public final class ImpactParticles {
       private void cool() {
          float heat = SparkCooling.heat(age, coolingTicks);
          float hot = heat * heat;
+         if (fire != null) {
+            if (age >= coolingTicks) remove();
+            setAlpha(Math.min(1, 3 * heat));
+            if (fire.soul()) setColor(0.12F + 0.18F * hot, 0.28F + 0.72F * hot, 0.4F + 0.6F * heat);
+            else setColor(0.5F + 0.5F * Math.min(1, 2 * heat), 0.05F + 0.35F * hot, 0.05F + 0.045F * hot);
+            return;
+         }
          // Yellow core, orange, dull red, then a cold chip lit only by the world.
          setColor(0.43F + 0.57F * Math.min(1, 2 * heat), 0.21F + 0.65F * hot, 0.13F + 0.29F * hot * hot);
       }
@@ -497,7 +612,8 @@ public final class ImpactParticles {
       private static final Optional<ParticleGroup> FRAGMENTS = Optional.of(new ParticleGroup(2048));
       private static final Vec3 BELOW = new Vec3(0, -0.012, 0);
       private static final int CROP_PIXELS = 2;
-      private static final float CROP_WIDTH = CROP_PIXELS / 16F;
+      private float cropWidth = CROP_PIXELS / 16F;
+      private float inset, edge = 1;
       private final float cropU, cropV;
       private int landed = -1;
       private double landingY;
@@ -516,7 +632,7 @@ public final class ImpactParticles {
          // of a small crop to the vanilla grid instead of scaling a larger tile.
          cropU = random.nextInt(17 - CROP_PIXELS) / 16F;
          cropV = random.nextInt(17 - CROP_PIXELS) / 16F;
-         quadSize = CROP_WIDTH / 2;
+         quadSize = cropWidth / 2;
          lifetime = FragmentFlight.MAX_AGE;
          setSize(0.08F, 0.08F);
       }
@@ -632,11 +748,31 @@ public final class ImpactParticles {
          return kind == null ? super.getRenderType() : ParticleRenderType.PARTICLE_SHEET_TRANSLUCENT;
       }
 
-      // TerrainParticle normally draws a random crop of the block. Detailed sprites need their full UV range.
-      @Override protected float getU0() { return kind == null ? sprite.getU(cropU + CROP_WIDTH) : sprite.getU0(); }
-      @Override protected float getU1() { return kind == null ? sprite.getU(cropU) : sprite.getU1(); }
-      @Override protected float getV0() { return kind == null ? sprite.getV(cropV) : sprite.getV0(); }
-      @Override protected float getV1() { return kind == null ? sprite.getV(cropV + CROP_WIDTH) : sprite.getV1(); }
+      // Cut whole texels out of the artwork; never stretch a 6-pixel fragment onto a 2-pixel quad.
+      void crop(int pixels) {
+         if (kind == null) {
+            if (pixels <= 3) {
+               cropWidth = 1 / 16F;
+               quadSize = cropWidth / 2;
+            }
+         } else if (pixels < kind.pixels() && WallFilm.of(kind) == null && kind != DebrisKind.SOUL) {
+            int start = (kind.pixels() - pixels) / 2;
+            // The centre of a curled thread is a hole.
+            if (pixels == 2 && (kind == DebrisKind.FIBRE || kind == DebrisKind.SHAVING)) start = 1;
+            inset = (float)start / kind.pixels();
+            edge = (float)(start + pixels) / kind.pixels();
+            quadSize = pixels / 32F;
+         }
+      }
+
+      @Override protected float getU0() { return kind == null ? sprite.getU(cropU + cropWidth) : sprite.getU(inset); }
+      @Override protected float getU1() { return kind == null ? sprite.getU(cropU) : sprite.getU(edge); }
+      @Override protected float getV0() { return kind == null ? sprite.getV(cropV) : sprite.getV(inset); }
+      @Override protected float getV1() { return kind == null ? sprite.getV(cropV + cropWidth) : sprite.getV(edge); }
+
+      int glow(float partialTick) {
+         return wirePower >= 0 ? RedstonePowder.remaining(wirePower, age) : kind.emittedLight(age);
+      }
 
       @Override
       public int getLightColor(float partialTick) {
@@ -647,7 +783,7 @@ public final class ImpactParticles {
             return LightTexture.pack(Math.max(LavaCooling.light(age), LightTexture.block(packed)), LightTexture.sky(packed));
          }
          if (kind != null && kind.devicePart) {
-            int glow = wirePower >= 0 ? RedstonePowder.remaining(wirePower, age) : kind.emittedLight(age);
+            int glow = glow(partialTick);
             if (glow > LightTexture.block(packed)) return LightTexture.pack(glow, LightTexture.sky(packed));
          }
          if (kind != DebrisKind.SOUL) return packed;

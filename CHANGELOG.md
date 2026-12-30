@@ -6,6 +6,20 @@ Version scheme: `MAJOR.MINOR.PATCH-PHASE[-build]`
 
 ---
 
+## [0.5.35-delta] — 2026-12-31
+
+### Added
+
+- Fire breaks use 81 new pixel sprites. Two sizes of warm and soul-coloured wisps each run through 17 frames, cooling into smoke. Both charcoal palettes have five stages. Ash has three shapes. Bare fire emits only wisps and sparks.
+- Campfires, torches, candles, lanterns, jack o'lanterns, furnace variants, Create burners, Aeronautics adjustable burners and Simulated portable engines select effects from the source state. The adjustable burner's signal uses the existing device packet.
+- Impact removal checks the flame or floor torch above a broken support and observes wall torches released during the same update. A flame that continues burning does not emit a second burst.
+
+### Changed
+
+- Estimate occupied block volume before allocating fragment slots. Thin solids use smaller whole-pixel crops. Vanilla candles, torches, lanterns, campfires and fence posts have model-based estimates. Other shapes use the pre-break outline or collision shape, which can differ from the rendered model.
+- A single candle allows at most two particles, including any wisp. A cluster of four allows five. Bare fire no longer plays a wool break sound or contributes to neighbouring rock dust.
+- All effects share the existing client budget. The change leaves block damage, fluid simulation and normal mining unchanged.
+
 ## [0.5.34-delta] — 2026-12-31
 
 ### Added
