@@ -6,6 +6,15 @@ Version scheme: `MAJOR.MINOR.PATCH-PHASE[-build]`
 
 ---
 
+## [0.5.32-delta] — 2026-12-30
+
+### Changed
+- Combine a solid fragment's own friction and elasticity with the surface it hits. Ice allows continued sliding, blue ice carries chips farther and slime makes them bounce. Softer surfaces absorb more of the impact.
+- Check for changing support, walls and ledges during a slide. Honey catches solid chips on all six faces and releases them if removed.
+
+### Fixed
+- Draw stuck fragments on the outside of honey's translucent shell and sample light from the exposed side. Keep their visible size if the block is removed during shrink.
+
 ## [0.5.31-delta] — 2026-12-30
 
 ### Added

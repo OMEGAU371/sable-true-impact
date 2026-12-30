@@ -22,6 +22,8 @@ import net.minecraft.client.renderer.texture.MissingTextureAtlasSprite;
 import net.minecraft.client.renderer.texture.TextureAtlas;
 import net.minecraft.client.renderer.texture.TextureAtlasSprite;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.core.Direction.Axis;
 import net.minecraft.core.particles.ParticleGroup;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
@@ -424,6 +426,7 @@ public final class ImpactParticles {
       private float spin;
       private FragmentMotion release;
       private WallStreak wall;
+      private HoneyAttachment honey;
       // Bound new emissions during long falls. Minecraft releases each slot when the particle dies.
       private static final Optional<ParticleGroup> FRAGMENTS = Optional.of(new ParticleGroup(2048));
       private static final Vec3 BELOW = new Vec3(0, -0.012, 0);
@@ -539,6 +542,10 @@ public final class ImpactParticles {
 
       @Override public float getQuadSize(float partialTick) {
          if (landed < 0) return quadSize * FragmentFlight.scale(age - 1 + partialTick, lifetime);
+         if (honey != null) {
+            float remaining = Math.clamp((lifetime + 1 - age - partialTick) / FragmentFlight.SINK, 0, 1);
+            return quadSize * remaining * remaining * (3 - 2 * remaining);
+         }
          return WallFilm.of(kind) == WallFilm.GEL ? quadSize * (1 - FragmentFlight.melt(age - landed + partialTick)) : quadSize;
       }
 
@@ -555,7 +562,7 @@ public final class ImpactParticles {
       @Override
       public int getLightColor(float partialTick) {
          // During burial the centre is inside the block but the exposed edge is still in daylight.
-         BlockPos pos = BlockPos.containing(x, landed < 0 ? y : landingY + 0.001, z);
+         BlockPos pos = honey != null ? honey.lightPos() : BlockPos.containing(x, landed < 0 ? y : landingY + 0.001, z);
          int packed = level.hasChunkAt(pos) ? LevelRenderer.getLightColor(level, pos) : 0;
          if (kind == DebrisKind.LAVA_DROP || kind == DebrisKind.LAVA_BEAD) {
             return LightTexture.pack(Math.max(LavaCooling.light(age), LightTexture.block(packed)), LightTexture.sky(packed));
@@ -567,12 +574,18 @@ public final class ImpactParticles {
       @Override
       public AABB getRenderBoundingBox(float partialTick) {
          AABB box = super.getRenderBoundingBox(partialTick);
-         if (landed >= 0 && WallFilm.of(kind) != null) return box.inflate(0.20);
+         if (honey != null || landed >= 0 && WallFilm.of(kind) != null) return box.inflate(0.30);
          return wall == null ? box : box.expandTowards(0, Math.max(0, wall.top - y), 0);
       }
 
       @Override
       public void render(VertexConsumer out, Camera camera, float partialTick) {
+         if (honey != null) {
+            Vec3 point = honey.centre(), view = camera.getPosition();
+            renderRotatedQuad(out, honey.facing(), (float)(point.x - view.x), (float)(point.y - view.y),
+               (float)(point.z - view.z), partialTick);
+            return;
+         }
          WallFilm wet = landed < 0 ? null : WallFilm.of(kind);
          if (wet != null) {
             Vec3 view = camera.getPosition();
@@ -676,6 +689,15 @@ public final class ImpactParticles {
          if (kind == DebrisKind.LAVA_DROP || kind == DebrisKind.LAVA_BEAD) setTint(LavaCooling.tint(age));
          oRoll = roll;
          if (wall != null && slide()) return;
+         if (honey != null) {
+            if (level.hasChunkAt(honey.anchor()) && level.getBlockState(honey.anchor()).is(Blocks.HONEY_BLOCK)) return;
+            // If the surface disappears during shrink, resume at the last visible size.
+            quadSize = getQuadSize(0);
+            honey = null;
+            landed = -1;
+            onGround = false;
+            lifetime = FragmentFlight.airborneLife(kind);
+         }
          if (landed >= 0) {
             // Check support at the original contact even while the graphic is sinking.
             int elapsed = age - landed;
@@ -709,7 +731,7 @@ public final class ImpactParticles {
                if (age <= 24) dy += 0.021 * (1 - age / 25.0);
                roll = (float)Math.sin(age * 0.20 + spin * 130) * 0.18F;
             } else roll += spin;
-            if (kind.floats()) {
+            if (kind.floats() && !onGround) {
                double sway = Math.sin(age * 0.38 + roll) * (0.023 - kind.weight * 0.05);
                dx += sway;
                dz += Math.cos(age * 0.31 + roll) * (0.017 - kind.weight * 0.035);
@@ -717,10 +739,27 @@ public final class ImpactParticles {
             }
          }
          // Reuse vanilla world clipping without Particle.move's permanent stop or a second Sable motion kick.
-         Vec3 step = Entity.collideBoundingBox(null, new Vec3(dx, dy, dz), getBoundingBox(), level, List.of());
-         setBoundingBox(getBoundingBox().move(step));
-         setLocationFromBoundingbox();
+         AABB before = getBoundingBox();
+         Vec3 step = Entity.collideBoundingBox(null, new Vec3(dx, dy, dz), before, level, List.of());
          onGround = dy < 0 && step.y != dy;
+         boolean hit = dx != step.x || dy != step.y || dz != step.z;
+         if (hit) release = null;
+         double shapeDrag = FragmentFlight.drag(kind, dx * dx + dy * dy + dz * dz, roll);
+         double air = Math.max(0.35, 1 - (1 - shapeDrag) * airLoss);
+         spin *= onGround ? 0.5F : 0.99F;
+         if (hit && WallFilm.of(kind) == null) {
+            collideSolid(before, step, dx, dy, dz, air);
+            return;
+         }
+         setBoundingBox(before.move(step));
+         setLocationFromBoundingbox();
+         if (!hit) {
+            xd = dx * air;
+            yd = dy * air;
+            zd = dz * air;
+            return;
+         }
+         // Liquids and gel keep their own runoff, bounce and melt sequence.
          if (!onGround && (dx != step.x || dz != step.z) && age < FragmentFlight.TIMEOUT) {
             WallFilm film = WallFilm.of(kind);
             if (film != null) {
@@ -733,29 +772,84 @@ public final class ImpactParticles {
                return;
             }
          }
-         if (release != null && (dx != step.x || dy != step.y || dz != step.z)) release = null;
-         double shapeDrag = FragmentFlight.drag(kind, dx * dx + dy * dy + dz * dz, roll);
-         double drag = Math.max(0.35, 1 - (1 - shapeDrag) * airLoss) / 0.98;
+         double drag = air / 0.98;
          double tangent = physics.tangential();
          double verticalBounce = restitution;
          if (onGround && WallFilm.of(kind) == WallFilm.GEL) {
             verticalBounce = FragmentFlight.gelBounce(gelBounces++);
             if (-dy * verticalBounce <= Math.max(0, -acceleration.y() * weight) * 1.5) verticalBounce = 0;
          }
-         spin *= onGround ? 0.5F : 0.99F;
          xd = FragmentMotion.rebound(dx, step.x, restitution) * (dy != step.y || dz != step.z ? tangent : drag);
          yd = FragmentMotion.rebound(dy, step.y, verticalBounce) * (dx != step.x || dz != step.z ? tangent : drag);
          zd = FragmentMotion.rebound(dz, step.z, restitution) * (dy != step.y || dx != step.x ? tangent : drag);
-         // A wall or a bounce is not a landing. Do not interrupt an ongoing airborne shrink.
          if (onGround && yd == 0 && age <= FragmentFlight.TIMEOUT) {
-            landed = age;
-            landingY = y;
-            if (WallFilm.of(kind) != null) wetOffset = GroundDrop.plane();
-            int rest = kind == null ? FragmentFlight.REST : kind.rest;
-            int delay = random.nextInt(10);
-            lifetime = age + rest + delay + FragmentFlight.SINK;
-            xd = yd = zd = 0;
+            wetOffset = GroundDrop.plane();
+            settle();
          }
+      }
+
+      private void settle() {
+         landed = age;
+         landingY = y;
+         int rest = kind == null ? FragmentFlight.REST : kind.rest;
+         lifetime = age + rest + random.nextInt(10) + FragmentFlight.SINK;
+         xd = yd = zd = 0;
+      }
+
+      private boolean stick(FragmentContact contact, AABB box, Direction face) {
+         if (!contact.surface().adheres() || age > FragmentFlight.TIMEOUT) return false;
+         honey = HoneyAttachment.on(contact.anchor(), face, box.getCenter(), roll);
+         setBoundingBox(box);
+         setLocationFromBoundingbox();
+         spin = 0;
+         settle();
+         return true;
+      }
+
+      private void collideSolid(AABB before, Vec3 step, double dx, double dy, double dz, double air) {
+         // Reconstruct vanilla's clipped faces in order. The Y contact can be on a different
+         // material from the one underneath the final position after a fast horizontal move.
+         FragmentSurface sx = null, sy = null, sz = null;
+         if (dy != step.y) {
+            AABB floor = before.move(0, step.y, 0);
+            var hit = FragmentContact.at(level, floor, Axis.Y, dy);
+            if (stick(hit, floor, dy < 0 ? Direction.UP : Direction.DOWN)) return;
+            sy = hit.surface();
+         }
+         boolean zFirst = Math.abs(dx) < Math.abs(dz);
+         if (dx != step.x) {
+            AABB side = before.move(step.x, step.y, zFirst ? step.z : 0);
+            var hit = FragmentContact.at(level, side, Axis.X, dx);
+            if (stick(hit, side, dx < 0 ? Direction.EAST : Direction.WEST)) return;
+            sx = hit.surface();
+         }
+         if (dz != step.z) {
+            AABB side = before.move(zFirst ? 0 : step.x, step.y, step.z);
+            var hit = FragmentContact.at(level, side, Axis.Z, dz);
+            if (stick(hit, side, dz < 0 ? Direction.SOUTH : Direction.NORTH)) return;
+            sz = hit.surface();
+         }
+         setBoundingBox(before.move(step));
+         setLocationFromBoundingbox();
+         xd = response(dx, acceleration.x(), air, sx, sy, sz);
+         yd = response(dy, acceleration.y(), air, sy, sx, sz);
+         zd = response(dz, acceleration.z(), air, sz, sx, sy);
+         // Continue vanilla clipping every tick while gliding, so a change of floor,
+         // a ledge or a wall takes effect without a second motion simulation.
+         if (onGround && yd == 0 && age <= FragmentFlight.TIMEOUT && !sy.glides(xd, zd)) settle();
+      }
+
+      private double response(double speed, double gravity, double air, FragmentSurface normal,
+                              FragmentSurface first, FragmentSurface second) {
+         if (normal != null) {
+            double rebound = normal.rebound(Math.abs(speed), restitution, Math.abs(gravity));
+            speed = -Math.copySign(rebound, speed);
+         }
+         if (first == null && second == null) return speed * air;
+         double grip = physics.friction();
+         double retained = first == null ? 1 : first.retention(grip);
+         if (second != null) retained = Math.min(retained, second.retention(grip));
+         return speed * retained;
       }
 
       TextureAtlasSprite dustSprite() {

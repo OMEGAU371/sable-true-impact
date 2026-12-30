@@ -2,7 +2,7 @@
 
 **Physics-based structural damage for [Sable](https://github.com/ryanhcode/sable) — damage thresholds derived from real block data, mutual structure-vs-structure damage, and energy-driven terrain penetration.**
 
-NeoForge 1.21.1 · Java 21 · Mod ID: `true_impact` · Current: `0.5.31-delta`
+NeoForge 1.21.1 · Java 21 · Mod ID: `true_impact` · Current: `0.5.32-delta`
 
 💬 **QQ 交流群 / QQ Group:`775113798`** | **Discord:`https://discord.com/invite/QrRpR8XMHs`** — bugs, feedback, discussion welcome / 欢迎反馈问题、交流想法
 
@@ -107,8 +107,16 @@ also have their own fragments. Rope pulleys and winches only shed fibres when th
 confirms that a rope is deployed or attached before the block breaks. Update both ends for
 this check. When the signal is absent, you will see only the drum and metal fragments.
 
-Solid chips bounce off walls according to their material. Honey, slime, water and
-lava stick to vertical faces and leave a fading streak as they slide. Losing contact
+Solid fragments also respond to the blocks they hit. Ice, packed ice and frosted ice
+let them slide. Blue ice carries them farther. They can slide over an edge or onto a
+different surface. Slime returns part of the impact speed. Wool, soil and sand cushion
+the landing. Planks, logs and common metal blocks have their own contact response.
+Solid chips stick to the top, sides and underside of honey blocks. They stay visible on
+the outer face and shrink in place. Removing the honey releases them. These effects use
+client-side block collisions in the world. Moving Sable sublevels have separate collision
+geometry and are outside this surface check.
+
+Honey droplets, slime beads, water and lava stick to vertical faces and leave a fading streak as they slide. Losing contact
 releases the drop. A strong True Impact hit on a waterlogged block or near an exposed
 liquid surface can spend some of its particle allowance on splashes. This effect
 requires impact feedback and leaves no blocks or permanent marks behind. Water beads are one
