@@ -31,6 +31,14 @@ enum DebrisKind {
    DIAMOND_CHIP(CRYSTAL),
    EMERALD(CRYSTAL),
    EMERALD_CHIP(CRYSTAL),
+   GOLD_CURL(  0.59, 0.94, 0.09, 0.36F, 22),
+   GOLD_FLAKE( 0.32, 0.90, 0.02, 0.27F, 25),
+   GOLD_NUGGET(1.24, 0.98, 0.16, 0.22F, 18),
+   GOLD_GRIT(  0.91, 0.96, 0.21, 0.34F, 16),
+   SAIL_CORNER(0.25, 0.88, 0.00, 0.12F, 27),
+   CANVAS_STRIP(0.18, 0.85, 0.00, 0.19F, 24),
+   ENVELOPE_PATCH(0.22, 0.87, 0.00, 0.10F, 28),
+   SHAFT_PIN(  1.09, 0.98, 0.37, 0.42F, 15),
    SOUL(       0.20, 0.88, 0.00, 0.01F, 13),
    FLINT(      1.08, 0.97, 0.18, 0.23F, 15),
    SHAVING(    0.92, 0.97, 0.38, 0.39F, 16),
@@ -106,7 +114,8 @@ enum DebrisKind {
    }
 
    enum Family {
-      DEFAULT, BRICKWORK, FOLIAGE, BOARD, LOG, CLOTH, GLASS, ROCK, LAYERED, COBBLE, GEM, SCULK, METAL, HAY, POTTERY, BOOK, SNOW;
+      DEFAULT, BRICKWORK, FOLIAGE, BOARD, LOG, CLOTH, GLASS, ROCK, LAYERED, COBBLE, GEM, SCULK, METAL,
+      GOLD, RAW_GOLD, SAIL, ENVELOPE, ENVELOPE_SHAFT, HAY, POTTERY, BOOK, SNOW;
 
       boolean shedsRockDust(boolean stone, String path) {
          return switch (this) {
@@ -136,6 +145,15 @@ enum DebrisKind {
                case "emerald_block" -> index % 3 == 0 ? EMERALD : EMERALD_CHIP;
                default -> CRYSTAL;
             };
+            case GOLD -> index % 3 == 0 ? GOLD_CURL : GOLD_FLAKE;
+            case RAW_GOLD -> index % 3 == 0 ? GOLD_NUGGET : GOLD_GRIT;
+            case SAIL -> index % 3 == 0 ? SAIL_CORNER : CANVAS_STRIP;
+            case ENVELOPE -> index % 3 == 0 ? ENVELOPE_PATCH : CANVAS_STRIP;
+            case ENVELOPE_SHAFT -> switch (index % 4) {
+               case 0 -> ENVELOPE_PATCH;
+               case 3 -> SHAFT_PIN;
+               default -> CANVAS_STRIP;
+            };
             case SCULK -> index == 0 ? SOUL : null;
             case ROCK -> index % 3 == 0 ? FLINT : null;
             case METAL -> index % 4 == 1 ? SHAVING : null;
@@ -144,6 +162,35 @@ enum DebrisKind {
             case BOOK -> index % 4 == 3 ? SPLINTER : PAPER;
             case SNOW -> FLAKE;
             default -> null;
+         };
+      }
+
+      static Family identify(String namespace, String path) {
+         switch (namespace) {
+            case "minecraft" -> {
+               if (path.equals("gold_block")) return GOLD;
+               if (path.equals("raw_gold_block")) return RAW_GOLD;
+            }
+            case "create" -> {
+               if (dyed(path, "_sail")) return SAIL;
+            }
+            case "simulated" -> {
+               if (dyed(path, "_symmetric_sail")) return SAIL;
+            }
+            case "aeronautics" -> {
+               if (dyed(path, "_envelope")) return ENVELOPE;
+               if (dyed(path, "_envelope_encased_shaft")) return ENVELOPE_SHAFT;
+            }
+         }
+         return identify(path);
+      }
+
+      private static boolean dyed(String path, String suffix) {
+         if (!path.endsWith(suffix)) return false;
+         return switch (path.substring(0, path.length() - suffix.length())) {
+            case "white", "light_gray", "gray", "black", "brown", "red", "orange", "yellow",
+               "lime", "green", "cyan", "light_blue", "blue", "purple", "magenta", "pink" -> true;
+            default -> false;
          };
       }
 

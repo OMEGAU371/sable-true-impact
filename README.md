@@ -2,7 +2,7 @@
 
 **Physics-based structural damage for [Sable](https://github.com/ryanhcode/sable) — damage thresholds derived from real block data, mutual structure-vs-structure damage, and energy-driven terrain penetration.**
 
-NeoForge 1.21.1 · Java 21 · Mod ID: `true_impact` · Current: `0.5.29-delta`
+NeoForge 1.21.1 · Java 21 · Mod ID: `true_impact` · Current: `0.5.30-delta`
 
 💬 **QQ 交流群 / QQ Group:`775113798`** | **Discord:`https://discord.com/invite/QrRpR8XMHs`** — bugs, feedback, discussion welcome / 欢迎反馈问题、交流想法
 
@@ -76,6 +76,14 @@ break into green pieces with bevelled corners. Both mix larger facets with small
 Amethyst and quartz keep their slender crystal splinters. Breaking sculk can release up to
 two small glowing wisps per packet. Each type has its own drag, weight, spin and rebound.
 These particles appear only on the client and never become item drops.
+
+Gold blocks shed curled strips and fluttering flecks of foil. Raw gold blocks shed heavier
+nuggets and grit. Neither produces iron sparks. Gold ores retain their existing effects.
+
+Create sails and Simulated symmetric sails tear into cloth corners and strips. Aeronautics
+balloon envelopes shed stitched patches and strips. Their encased shafts also shed steel pins.
+All four sets support the 16 dye colours. The fabric on a shaft takes its colour from the
+matching envelope, leaving the pin grey. These effects use the installed block models.
 
 The ten vanilla leaf types use tiny masks on a 2 × 2 grid. The client samples the leaf texture
 and applies the block tint at the impact site. Cherry petals keep their pink. Flowering azalea
@@ -357,6 +365,10 @@ TI 会合并自己造成的破坏声，并替换这类破坏的原版碎屑事�
 ### 碎片与落叶
 
 砖块会掉出小砖和碎块，木板会飞出木屑，未去皮原木还会剥落树皮和细枝。羊毛散出纤维和线团，玻璃碎成两种薄片。染色玻璃和对应玻璃板从纹理取色。深板岩剥成薄片，圆石带出更重、回弹更明显的小块。钻石块飞出宽顶尖底的冰蓝色碎片，绿宝石块飞出削角的绿色长方片，两种宝石各有自己的小碎角。紫水晶和石英块保留细长的晶体棱片。幽匿方块碎裂时，每包至多出现两个先上浮再落下的青色光灵。各类碎片的重量、阻力、旋转和回弹各不相同。它们只在客户端显示，不生成掉落物。
+
+金块飞出卷曲的金片和轻薄的金箔，粗金块则掉出较重的金粒和细小的金砂。两种金块都不会冒出铁火星。金矿石和深层金矿石仍使用原有效果。
+
+机械动力的风帆和 Simulated 的对称风帆撕出帆角和布条。航空学的气球蒙皮散出带缝线的布片和碎布条，蒙皮传动杆箱还会弹出钢灰色轴销。四种方块都支持 16 种染色。传动杆箱的碎布从同色蒙皮模型取色，轴销保持原色。
 
 十种原版树叶各有一张 2×2 像素的小贴图。客户端从树叶纹理取色，再应用撞击位置的方块染色。樱花保留粉色，盛开的杜鹃叶分别绘制花瓣和叶面。正常飞行时，内置粒子与原版方块的每个像素都占 1/16 格。
 

@@ -165,12 +165,12 @@ public final class ImpactParticles {
       ResourceLocation id = BuiltInRegistries.BLOCK.getKey(state.getBlock());
       MaterialClass material = MaterialThresholdProfile.classify(id.toString());
       boolean metal = material == MaterialClass.METAL || state.is(Blocks.NETHERITE_BLOCK);
-      var family = DebrisKind.Family.identify(id.getPath());
+      var family = DebrisKind.Family.identify(id.getNamespace(), id.getPath());
       if (family == DebrisKind.Family.DEFAULT) {
          if (metal) family = DebrisKind.Family.METAL;
          else if (material == MaterialClass.WOOD) family = DebrisKind.Family.BOARD;
       }
-      // Some gems share the metal damage threshold. Their visual response is still crystalline.
+      // Gold and some gems share the metal damage threshold but do not emit hot sparks.
       boolean spark = family == DebrisKind.Family.METAL && (scrape || (b.flags() & ImpactBurst.SHEAR) != 0 || broken || power > 0.5);
       var source = FragmentMotion.inherit(moving, b.vx(), b.vy(), b.vz());
       var normal = new FragmentMotion(b.nx(), b.ny(), b.nz()).unitOrUp();
@@ -238,6 +238,13 @@ public final class ImpactParticles {
                   }
                   int dye = state.getBlock() instanceof BeaconBeamBlock beam ? beam.getColor().getMapColor().col : -1;
                   color = DebrisKind.glassColor(glassColor, dye);
+               } else if (family == DebrisKind.Family.ENVELOPE_SHAFT) {
+                  // Every encased shaft advertises white fabric. Sample the matching envelope from the active pack.
+                  String path = id.getPath();
+                  var coverId = id.withPath(path.substring(0, path.length() - "_encased_shaft".length()));
+                  var cover = BuiltInRegistries.BLOCK.getOptional(coverId).orElse(null);
+                  color = dustColor(cover == null ? chip.dustSprite()
+                     : mc.getBlockRenderer().getBlockModelShaper().getParticleIcon(cover.defaultBlockState()));
                } else color = dustColor(chip.dustSprite());
             }
             DebrisKind kind = family.piece(id.getPath(), i);
@@ -412,18 +419,24 @@ public final class ImpactParticles {
          quadSize = kind.halfWidth();
          roll = oRoll = kind == DebrisKind.SOUL ? 0 : random.nextFloat() * 6.2831855F;
          spin = (random.nextBoolean() ? 1 : -1) * kind.spin * (0.7F + random.nextFloat() * 0.6F);
-         if (kind == DebrisKind.DIAMOND || kind == DebrisKind.DIAMOND_CHIP
-            || kind == DebrisKind.EMERALD || kind == DebrisKind.EMERALD_CHIP) {
-            // The new facets carry their own colours. A light tint keeps the glints near white.
-            float tint = 0.16F / 255;
-            setColor(0.84F + (rgb >> 16 & 255) * tint, 0.84F + (rgb >> 8 & 255) * tint, 0.84F + (rgb & 255) * tint);
-            return;
-         }
-         if (kind == DebrisKind.LEAF_FLOWERING) {
-            // Preserve both petal pink and leaf green instead of averaging them into one brown tint.
-            setColor(Math.min(1, (rgb >> 16 & 255) / 99F), Math.min(1, (rgb >> 8 & 255) / 111F),
-               Math.min(1, (rgb & 255) / 60F));
-            return;
+         switch (kind) {
+            case DIAMOND, DIAMOND_CHIP, EMERALD, EMERALD_CHIP, GOLD_CURL, GOLD_FLAKE, GOLD_NUGGET, GOLD_GRIT -> {
+               // Lightly tint coloured sprites so their highlights stay close to white.
+               float tint = 0.16F / 255;
+               setColor(0.84F + (rgb >> 16 & 255) * tint, 0.84F + (rgb >> 8 & 255) * tint, 0.84F + (rgb & 255) * tint);
+               return;
+            }
+            case SHAFT_PIN -> {
+               // The pin has its own steel palette, independent of the fabric dye.
+               setColor(1, 1, 1);
+               return;
+            }
+            case LEAF_FLOWERING -> {
+               // Preserve both petal pink and leaf green instead of averaging them into one brown tint.
+               setColor(Math.min(1, (rgb >> 16 & 255) / 99F), Math.min(1, (rgb >> 8 & 255) / 111F),
+                  Math.min(1, (rgb & 255) / 60F));
+               return;
+            }
          }
          int tint = switch (kind) {
             case TWIG -> 0x9d7246;
@@ -437,7 +450,7 @@ public final class ImpactParticles {
             case SOUL -> 1.0F;
             case SHARD, SLIVER -> 1.03F;
             case CRYSTAL -> 1.20F;
-            case SHAVING -> 1.22F;
+            case SHAVING, SAIL_CORNER, CANVAS_STRIP, ENVELOPE_PATCH -> 1.22F;
             case LEAF_CHERRY -> 1.0F;
             case LEAF_MANGROVE, LEAF_DARK_OAK, LEAF_BIRCH -> 1.30F;
             // Compensate for the neutral midtones in the other masks.

@@ -6,6 +6,15 @@ Version scheme: `MAJOR.MINOR.PATCH-PHASE[-build]`
 
 ---
 
+## [0.5.30-delta] — 2026-12-30
+
+### Added
+- Draw eight new fragment textures for gold, raw gold, sailcloth, balloon fabric and shaft pins.
+- Give Create sails and Simulated symmetric sails torn corners and fabric strips. Aeronautics envelopes shed stitched patches, and encased shafts also shed metal pins. Sample the matching envelope for all 16 shaft colours because the default shaft particle icon is white.
+
+### Changed
+- Gold blocks shed curled strips and fluttering foil. Raw gold blocks throw heavier nuggets and grit. Both stop emitting hot iron sparks. The changes are client-side and use the existing particle budget.
+
 ## [0.5.29-delta] — 2026-12-30
 
 ### Changed

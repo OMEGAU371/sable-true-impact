@@ -63,6 +63,50 @@ class DebrisKindTest {
    }
 
    @Test
+   void refinedGoldShedsFlutteringFoilAndRawGoldShedsHeavierGrit() {
+      assertCycle("minecraft", "gold_block", GOLD_CURL, GOLD_FLAKE, GOLD_FLAKE);
+      assertCycle("minecraft", "raw_gold_block", GOLD_NUGGET, GOLD_GRIT, GOLD_GRIT);
+      assertTrue(GOLD_FLAKE.floats());
+      assertTrue(GOLD_CURL.bounce < SHAVING.bounce);
+      assertTrue(GOLD_NUGGET.weight > GOLD_FLAKE.weight && GOLD_GRIT.weight > GOLD_FLAKE.weight);
+   }
+
+   @Test
+   void allCanvasColoursKeepSailCornersAndOnlyEncasedShaftsShedPins() {
+      for (String dye : new String[]{"white", "light_gray", "gray", "black", "brown", "red", "orange", "yellow",
+         "lime", "green", "cyan", "light_blue", "blue", "purple", "magenta", "pink"}) {
+         assertCycle("create", dye + "_sail", SAIL_CORNER, CANVAS_STRIP, CANVAS_STRIP);
+         assertCycle("simulated", dye + "_symmetric_sail", SAIL_CORNER, CANVAS_STRIP, CANVAS_STRIP);
+         assertCycle("aeronautics", dye + "_envelope", ENVELOPE_PATCH, CANVAS_STRIP, CANVAS_STRIP);
+         assertCycle("aeronautics", dye + "_envelope_encased_shaft", ENVELOPE_PATCH, CANVAS_STRIP, CANVAS_STRIP, SHAFT_PIN);
+      }
+      assertTrue(SAIL_CORNER.floats() && CANVAS_STRIP.floats() && ENVELOPE_PATCH.floats());
+      assertFalse(SHAFT_PIN.floats());
+   }
+
+   private static void assertCycle(String namespace, String path, DebrisKind... cycle) {
+      Family family = Family.identify(namespace, path);
+      assertNotEquals(Family.METAL, family, path);
+      assertFalse(family.shedsRockDust(true, path), path);
+      for (int i = 0; i < 12; i++) {
+         assertSame(cycle[i % cycle.length], family.piece(path, i), path + " at " + i);
+      }
+   }
+
+   @Test
+   void goldAndCanvasRequireTheRightNamespaceAndExactBlockName() {
+      assertEquals(Family.DEFAULT, Family.identify("other", "gold_block"));
+      assertEquals(Family.DEFAULT, Family.identify("minecraft", "gold_ore"));
+      assertEquals(Family.LAYERED, Family.identify("minecraft", "deepslate_gold_ore"));
+      assertEquals(Family.DEFAULT, Family.identify("create", "sail_frame"));
+      assertEquals(Family.DEFAULT, Family.identify("create", "red_symmetric_sail"));
+      assertEquals(Family.DEFAULT, Family.identify("simulated", "red_sail"));
+      assertEquals(Family.DEFAULT, Family.identify("other", "red_envelope_encased_shaft"));
+      assertEquals(Family.DEFAULT, Family.identify("create", "dark_red_sail"));
+      assertEquals(Family.DEFAULT, Family.identify("aeronautics", "silver_envelope"));
+   }
+
+   @Test
    void hardGemBlocksUseCrystalShardsWithoutMetalSparks() {
       for (var path : new String[]{"diamond_block", "emerald_block", "amethyst_block"}) {
          assertEquals(Family.GEM, Family.identify(path));
