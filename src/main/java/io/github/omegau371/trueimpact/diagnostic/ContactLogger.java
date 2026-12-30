@@ -104,12 +104,12 @@ public final class ContactLogger {
          String phaseNote;
          if (activeVsActiveCount > 0) {
             double impulsePerContact = estimatedImpulseJ / (double)activeVsActiveCount;
-            if (impulsePerContact > 5.0) {
+            if (impulsePerContact > T3_IMPACT_IMPULSE_PER_CONTACT) {
                contactPhase = "IMPACT_CANDIDATE";
-               phaseNote = String.format(" [impulse/contact=%.2f > threshold %.1f]", impulsePerContact, 5.0);
+               phaseNote = String.format(" [impulse/contact=%.2f > threshold %.1f]", impulsePerContact, T3_IMPACT_IMPULSE_PER_CONTACT);
             } else {
                contactPhase = "SUSTAINED_CONTACT";
-               phaseNote = String.format(" [impulse/contact=%.4f <= threshold %.1f; resting/sliding]", impulsePerContact, 5.0);
+               phaseNote = String.format(" [impulse/contact=%.4f <= threshold %.1f; resting/sliding]", impulsePerContact, T3_IMPACT_IMPULSE_PER_CONTACT);
             }
          } else if (worldVsActiveCount > 0) {
             contactPhase = "WORLD_VS_ACTIVE";
@@ -153,8 +153,8 @@ public final class ContactLogger {
          int detailEmitted = 0;
 
          for (int i = 0; i < count; i++) {
-            if (detailEmitted >= 5) {
-               ExperimentLog.info("[T-3] tick={} {} more entries omitted (cap={})", serverTick, count - 5, 5);
+            if (detailEmitted >= T3_DETAIL_MAX) {
+               ExperimentLog.info("[T-3] tick={} {} more entries omitted (cap={})", serverTick, count - T3_DETAIL_MAX, T3_DETAIL_MAX);
                break;
             }
 
@@ -283,7 +283,7 @@ public final class ContactLogger {
                String.format("%.4f", pBzx),
                t3Data
             )) {
-               ExperimentLog.info("[T-3] tick={} rate limit hit (detail cap={} not fully reached)", serverTick, 5);
+               ExperimentLog.info("[T-3] tick={} rate limit hit (detail cap={} not fully reached)", serverTick, T3_DETAIL_MAX);
                break;
             }
 
@@ -318,7 +318,7 @@ public final class ContactLogger {
                      double sepY = sB.posY() - sA.posY();
                      double sepZ = sB.posZ() - sA.posZ();
                      double dist = Math.sqrt(sepX * sepX + sepY * sepY + sepZ * sepZ);
-                     if (!(dist > 4.0) && !(dist < 1.0E-6)) {
+                     if (!(dist > T3_MISS_PROXIMITY) && !(dist < 1.0E-6)) {
                         double nx = sepX / dist;
                         double ny = sepY / dist;
                         double nz = sepZ / dist;
@@ -330,7 +330,7 @@ public final class ContactLogger {
                         double dvBz = sB.linVelZ() - vbB[2];
                         double dvA_n = dvAx * nx + dvAy * ny + dvAz * nz;
                         double dvB_n = dvBx * nx + dvBy * ny + dvBz * nz;
-                        if (!(Math.abs(dvA_n) < 0.05) || !(Math.abs(dvB_n) < 0.05)) {
+                        if (!(Math.abs(dvA_n) < T3_MISS_AXIS_DV_MIN) || !(Math.abs(dvB_n) < T3_MISS_AXIS_DV_MIN)) {
                            double mA = sA.massKpg();
                            double mB = sB.massKpg();
                            double momA_n = mA * dvA_n;
@@ -338,7 +338,7 @@ public final class ContactLogger {
                            double maxMom = Math.max(Math.abs(momA_n), Math.abs(momB_n));
                            double residual = maxMom > 1.0E-9 ? Math.abs(momA_n + momB_n) / maxMom : Double.NaN;
                            boolean oppositeSigns = dvA_n * dvB_n < 0.0;
-                           boolean residualLow = !Double.isNaN(residual) && residual < 0.5;
+                           boolean residualLow = !Double.isNaN(residual) && residual < T3_MISS_RESIDUAL_MAX;
                            if (oppositeSigns
                               && residualLow
                               && !ExperimentLog.info(
@@ -361,7 +361,7 @@ public final class ContactLogger {
                                  fmt(momA_n),
                                  fmt(momB_n),
                                  Double.isNaN(residual) ? "NaN" : fmt(residual),
-                                 0.5
+                                 T3_MISS_RESIDUAL_MAX
                               )) {
                               break;
                            }

@@ -1,7 +1,6 @@
 package io.github.omegau371.trueimpact;
 
 import dev.ryanhcode.sable.api.physics.handle.RigidBodyHandle;
-import dev.ryanhcode.sable.api.sublevel.KinematicContraption;
 import dev.ryanhcode.sable.api.sublevel.ServerSubLevelContainer;
 import dev.ryanhcode.sable.api.sublevel.SubLevelContainer;
 import dev.ryanhcode.sable.sublevel.ServerSubLevel;
@@ -31,7 +30,6 @@ import io.github.omegau371.trueimpact.damage.ConfinementFactor;
 import io.github.omegau371.trueimpact.damage.CrackOverlayTracker;
 import io.github.omegau371.trueimpact.damage.DamageFeedbackTracker;
 import io.github.omegau371.trueimpact.damage.DamageState;
-import io.github.omegau371.trueimpact.damage.DeferredContraptionDamageEvent;
 import io.github.omegau371.trueimpact.damage.DeferredContraptionDamageQueue;
 import io.github.omegau371.trueimpact.damage.DeferredDamageEvent;
 import io.github.omegau371.trueimpact.damage.DeferredDamageQueue;
@@ -54,12 +52,9 @@ import io.github.omegau371.trueimpact.observation.DiagnosticConfig;
 import io.github.omegau371.trueimpact.observation.DiagnosticStateManager;
 import io.github.omegau371.trueimpact.platform.DistInfo;
 import io.github.omegau371.trueimpact.physics.Penetration;
-import io.github.omegau371.trueimpact.sable.ContraptionContact;
 import io.github.omegau371.trueimpact.sable.SableEventBridge;
 import io.github.omegau371.trueimpact.sable.SableImpactCapture;
 import io.github.omegau371.trueimpact.stress.SubLevelFractureHelper;
-import java.lang.reflect.Field;
-import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -70,8 +65,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
-import java.util.StringJoiner;
-import java.util.Map.Entry;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ThreadLocalRandom;
 import net.minecraft.core.BlockPos;
@@ -87,7 +80,6 @@ import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
-import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
@@ -96,9 +88,6 @@ import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.levelgen.Heightmap.Types;
-import net.minecraft.world.phys.AABB;
-import net.minecraft.world.phys.shapes.CollisionContext;
-import net.minecraft.world.phys.shapes.VoxelShape;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.ModContainer;
 import net.neoforged.fml.common.Mod;
@@ -125,8 +114,6 @@ public class TrueImpactMod {
    private static final int GHOST_REDIRECT_COOLDOWN_TICKS = 20;
    private static final Map<String, Long2DoubleOpenHashMap> STRIKER_FACE_BREAK_J = new HashMap<>();
    private static final double INDESTRUCTIBLE_BREAK_J = 1.0E9;
-   private static final Map<BlockDamageAccumulator.AccKey, Double> ANCHOR_DAMAGE = new HashMap<>();
-   private static final Map<Integer, double[][]> CONTRAPTION_BLOCK_CACHE = new HashMap<>();
 
    private static void recordStrikerFace(String levelKey, double visX, double visY, double visZ, double strikerBreakJ) {
       if (Double.isFinite(visX) && Double.isFinite(strikerBreakJ)) {
@@ -170,7 +157,7 @@ public class TrueImpactMod {
       String id = BuiltInRegistries.BLOCK.getKey(material.getBlock()).toString();
       double base = BlockHardnessProfile.breakThresholdJ(hardness, blast, id);
       double crack = BlockHardnessProfile.crackThresholdJ(hardness, blast, id);
-      double[] neighbours = sampleNeighborCrackThresholds(level, pos, ConfinementFactor.dynamicRadius(hit.kImpact()));
+      double[] neighbours = ImpactMaterials.neighborCracks(level, pos, ConfinementFactor.dynamicRadius(hit.kImpact()));
       return base * (1 + ConfinementFactor.compute(neighbours, crack, 0, -1, 0));
    }
 
@@ -192,12 +179,13 @@ public class TrueImpactMod {
       DiagnosticStateManager.registerFlushHook(MaterialResponsePlanner::clear);
       DiagnosticStateManager.registerFlushHook(CrackOverlayTracker::clear);
       if (DistInfo.isSableLoaded()) DiagnosticStateManager.registerFlushHook(StaticStressSystem::clear);
+      DiagnosticStateManager.registerFlushHook(GHOST_CONTACT_LAST_HANDLED::clear);
+      DiagnosticStateManager.registerFlushHook(STRIKER_FACE_BREAK_J::clear);
       DiagnosticStateManager.registerFlushHook(ShearContacts::clear);
       DiagnosticStateManager.registerFlushHook(DeferredContraptionDamageQueue::clear);
-      DiagnosticStateManager.registerFlushHook(ANCHOR_DAMAGE::clear);
       DiagnosticStateManager.registerFlushHook(ImpactPerformance::clear);
-      DiagnosticStateManager.registerFlushHook(CONTRAPTION_BLOCK_CACHE::clear);
       if (DistInfo.isSableLoaded()) {
+         DiagnosticStateManager.registerFlushHook(ContraptionDamage::clear);
          NeoForge.EVENT_BUS.addListener(SableEventBridge::onForgePrePhysics);
          NeoForge.EVENT_BUS.addListener(SableEventBridge::onForgePostPhysics);
          LOGGER.info("True Impact: Sable detected -- physics events + collision mixins active");
@@ -217,10 +205,10 @@ public class TrueImpactMod {
 
    private void onBlockBreak(BreakEvent event) {
       if (event.getLevel() instanceof ServerLevel level) {
-         BlockPos var8 = event.getPos();
+         BlockPos pos = event.getPos();
          String levelKey = level.dimension().location().toString();
          String blockId = BuiltInRegistries.BLOCK.getKey(event.getState().getBlock()).toString();
-         BlockDamageAccumulator.AccKey key = new BlockDamageAccumulator.AccKey(levelKey, var8.getX(), var8.getY(), var8.getZ(), blockId);
+         BlockDamageAccumulator.AccKey key = new BlockDamageAccumulator.AccKey(levelKey, pos.getX(), pos.getY(), pos.getZ(), blockId);
          CrackOverlayTracker.removeEntry(key);
          BlockDamageAccumulator.removeEntry(key);
       }
@@ -239,7 +227,7 @@ public class TrueImpactMod {
       }
 
       if (DiagnosticConfig.ENABLED) {
-         int var4 = ExperimentLog.logDroppedSummaryIfNeeded();
+         ExperimentLog.logDroppedSummaryIfNeeded();
       }
    }
 
@@ -269,7 +257,7 @@ public class TrueImpactMod {
          } finally {
             ShearContacts.clear();
          }
-         applyDeferredContraptionDamage(event.getServer());
+         ContraptionDamage.apply(event.getServer());
          applyDeferredWorldContacts(event.getServer());
       }
 
@@ -291,7 +279,7 @@ public class TrueImpactMod {
       if (!events.isEmpty()) {
          if (ImpactRuntimeConfig.APPLY_BLOCK_EFFECTS || ImpactRuntimeConfig.ENABLE_COMPACTION) {
             MinecraftServer server = event.getServer();
-            if (ImpactRuntimeConfig.LOG_ENERGY_SUMMARY && !events.isEmpty()) {
+            if (ImpactRuntimeConfig.LOG_ENERGY_SUMMARY) {
                double kMin = Double.MAX_VALUE;
                double kMax = 0.0;
                double kSum = 0.0;
@@ -313,11 +301,17 @@ public class TrueImpactMod {
                );
             }
 
+            String lastDimension = null;
+            ServerLevel lastLevel = null;
             for (DeferredDamageEvent raw : events) {
                DeferredDamageEvent e = raw;
                String materialId = raw.victimBlock();
                double victimBaseBreakJ = raw.threshold();
-               ServerLevel level = findLevel(server, raw.levelKey());
+               if (!raw.levelKey().equals(lastDimension)) {
+                  lastDimension = raw.levelKey();
+                  lastLevel = findLevel(server, lastDimension);
+               }
+               ServerLevel level = lastLevel;
                if (level != null) {
                   BlockPos checkPos = new BlockPos(raw.posX(), raw.posY(), raw.posZ());
                   if (level.hasChunkAt(checkPos)) {
@@ -342,7 +336,7 @@ public class TrueImpactMod {
                      double baseThreshold = BlockHardnessProfile.breakThresholdJ(hardness, blastResist, materialId);
                      double victimCrack = BlockHardnessProfile.crackThresholdJ(hardness, blastResist, materialId);
                      int confinementRadius = ConfinementFactor.dynamicRadius(raw.kImpact());
-                     double[] neighborCracks = sampleNeighborCrackThresholds(level, checkPos, confinementRadius);
+                     double[] neighborCracks = ImpactMaterials.neighborCracks(level, checkPos, confinementRadius);
                      double confinement = ConfinementFactor.compute(neighborCracks, victimCrack, raw.impactDirX(), raw.impactDirY(), raw.impactDirZ());
                      victimBaseBreakJ = baseThreshold;
                      e = raw.withMaterial(MaterialThresholdProfile.classify(materialId), baseThreshold * (1.0 + confinement));
@@ -506,543 +500,40 @@ public class TrueImpactMod {
       }
    }
 
-   private static void applyDeferredContraptionDamage(MinecraftServer server) {
-      List<DeferredContraptionDamageEvent> events = DeferredContraptionDamageQueue.drainAll();
-      ImpactPerformance.contraption(events.size());
-      if (!events.isEmpty()) {
-         if (ImpactRuntimeConfig.GAMEPLAY_MODE.allowsWorldDamage() && ImpactRuntimeConfig.ENABLE_CREATE_INTERACTION
-            && ImpactRuntimeConfig.APPLY_BLOCK_EFFECTS && ImpactRuntimeConfig.ENABLE_BLOCK_BREAKING) {
-            Map<String, DeferredContraptionDamageEvent> merged = new LinkedHashMap<>();
-
-            for (DeferredContraptionDamageEvent e : events) {
-               String key = e.levelKey() + ":" + e.sublevelRuntimeId();
-               // The same strike may be reported by both the physics step and the callback.
-               merged.merge(key, e, (a, b) -> a.requireContact() || b.requireContact()
-                  ? (a.kImpact() >= b.kImpact() ? a : b) : a.withEnergy(a.kImpact() + b.kImpact()));
-            }
-
-            if (ImpactRuntimeConfig.LOG_PHASE4A) {
-               LOGGER.info("[TI4A] applyDeferred: {} raw → {} merged, ENABLE_CREATE_INTERACTION=true", events.size(), merged.size());
-            }
-
-            try {
-               for (ServerLevel level : server.getAllLevels()) {
-                  String lk = level.dimension().location().toString();
-
-                  for (DeferredContraptionDamageEvent event : merged.values()) {
-                     if (lk.equals(event.levelKey())) {
-                        tryDamageContraption(level, event.withEnergy(event.kImpact() * ImpactRuntimeConfig.GAMEPLAY_MODE.damageScale()));
-                     }
-                  }
-               }
-            } catch (Throwable var8) {
-               LOGGER.warn("[TI4A] applyDeferredContraptionDamage failed: {}", var8.getMessage());
-            }
-         }
-      }
-   }
-
-   private static void tryDamageContraption(ServerLevel level, DeferredContraptionDamageEvent event) {
-      try {
-         double wx = event.worldX();
-         double wy = event.worldY();
-         double wz = event.worldZ();
-         if (!Double.isFinite(wx) || !Double.isFinite(wy) || !Double.isFinite(wz)) {
-            return;
-         }
-
-         AABB searchBox = event.requireContact()
-            ? new AABB(wx - 0.5, wy - 0.5, wz - 0.5, wx + 0.5, wy + 0.5, wz + 0.5)
-            : new AABB(wx - 3.0, wy - 10.0, wz - 3.0, wx + 3.0, wy + 2.0, wz + 3.0);
-         List<Entity> nearby = level.getEntities((Entity)null, searchBox, e -> {
-            if (e instanceof KinematicContraption kc && kc.sable$isValid()) {
-               return true;
-            }
-
-            return false;
-         });
-         if (ImpactRuntimeConfig.LOG_PHASE4A) {
-            LOGGER.info(
-               "[TI4A] AABB search at ({},{},{}) → {} KinematicContraption entities",
-               new Object[]{String.format("%.1f", wx), String.format("%.1f", wy), String.format("%.1f", wz), nearby.size()}
-            );
-         }
-
-         for (Entity entity : nearby) {
-            if (event.requireContact() && !ContraptionContact.intersects((KinematicContraption) entity, event)) continue;
-            if (isClassNamed(entity, "com.simibubi.create.content.trains.entity.CarriageContraptionEntity")) {
-               tryDerailTrain(level, entity, event.kImpact(), ImpactRuntimeConfig.TRAIN_DERAIL_THRESHOLD_J);
-               break;
-            }
-
-            if (isClassNamed(entity, "com.simibubi.create.content.contraptions.OrientedContraptionEntity")) {
-               tryKillMinecartVehicle(level, entity, event.kImpact(), ImpactRuntimeConfig.MINECART_KILL_THRESHOLD_J);
-               break;
-            }
-
-            BlockPos anchor = getContraptionAnchor(entity);
-            if (anchor != null) {
-               if (!level.hasChunkAt(anchor)) continue;
-               BlockState anchorState = level.getBlockState(anchor);
-               if (!anchorState.isAir()) {
-                  double[][] contraptionBlocks = getContraptionBlocks(level, entity);
-                  double localCX = event.worldX() - entity.getX();
-                  double localCY = event.worldY() - entity.getY();
-                  double localCZ = event.worldZ() - entity.getZ();
-                  double minDistSq = Double.MAX_VALUE;
-                  double structureStrength = 0.0;
-
-                  for (double[] b : contraptionBlocks) {
-                     double dx = b[0] - localCX;
-                     double dy = b[1] - localCY;
-                     double dz = b[2] - localCZ;
-                     double dSq = dx * dx + dy * dy + dz * dz;
-                     if (dSq < minDistSq) {
-                        minDistSq = dSq;
-                     }
-
-                     structureStrength += b[3];
-                  }
-
-                  if (event.requireContact() || contraptionBlocks.length == 0 || minDistSq <= 9.0) {
-                     float anchorHardness = anchorState.getDestroySpeed(level, anchor);
-                     float anchorBlastResist = anchorState.getBlock().getExplosionResistance();
-                     String anchorId = BuiltInRegistries.BLOCK.getKey(anchorState.getBlock()).toString();
-                     double anchorBreakJ = BlockHardnessProfile.breakThresholdJ(anchorHardness, anchorBlastResist, anchorId);
-                     double anchorThreshold = (structureStrength + anchorBreakJ) * ImpactRuntimeConfig.CONTRAPTION_ANCHOR_STRENGTH_MULTIPLIER;
-                     if (!Double.isFinite(anchorThreshold)) {
-                        if (ImpactRuntimeConfig.LOG_PHASE4A) {
-                           LOGGER.info("[TI4A] anchor at {} is indestructible (hardness={}), skipping", anchor, anchorHardness);
-                        }
-                     } else {
-                        if (ImpactRuntimeConfig.LOG_PHASE4A) {
-                           LOGGER.info(
-                              "[TI4A] localContact=({},{},{}) structStr={}J anchor={}J threshold={}J",
-                              new Object[]{
-                                 String.format("%.2f", localCX),
-                                 String.format("%.2f", localCY),
-                                 String.format("%.2f", localCZ),
-                                 String.format("%.1f", structureStrength),
-                                 String.format("%.1f", anchorBreakJ),
-                                 String.format("%.1f", anchorThreshold)
-                              }
-                           );
-                        }
-
-                        String blockId = BuiltInRegistries.BLOCK.getKey(anchorState.getBlock()).toString();
-                        BlockDamageAccumulator.AccKey anchorKey = new BlockDamageAccumulator.AccKey(
-                           event.levelKey(), anchor.getX(), anchor.getY(), anchor.getZ(), blockId
-                        );
-                        double accumulated = ImpactRuntimeConfig.ENABLE_DAMAGE_ACCUMULATION
-                           ? ANCHOR_DAMAGE.merge(anchorKey, event.kImpact(), Double::sum) : event.kImpact();
-                        double ratio = accumulated / anchorThreshold;
-                        DamageState state = DamageState.of(ratio);
-                        int progress = CrackOverlayTracker.tryUpdate(anchorKey, state, ratio, level.getGameTime());
-                        if (progress >= 0) {
-                           level.destroyBlockProgress(CrackOverlayTracker.fakeBreakerIdFor(anchorKey), anchor, progress);
-                        }
-
-                        if (ImpactRuntimeConfig.LOG_PHASE4A) {
-                           LOGGER.info(
-                              "[TI4A] anchor kImpact={} accumulated={}/{}J ratio={} state={} pos={}",
-                              new Object[]{
-                                 String.format("%.1f", event.kImpact()),
-                                 String.format("%.1f", accumulated),
-                                 String.format("%.1f", anchorThreshold),
-                                 String.format("%.2f", ratio),
-                                 state,
-                                 anchor
-                              }
-                           );
-                        }
-
-                        if (ratio >= 1.0) {
-                           level.destroyBlockProgress(CrackOverlayTracker.fakeBreakerIdFor(anchorKey), anchor, -1);
-                           level.destroyBlock(anchor, false);
-                           ANCHOR_DAMAGE.remove(anchorKey);
-                           if (ImpactRuntimeConfig.LOG_PHASE4A) {
-                              LOGGER.info(
-                                 "[TI4A] anchor destroyed (accumulated={}J / threshold={}J) at {}",
-                                 new Object[]{String.format("%.1f", accumulated), String.format("%.1f", anchorThreshold), anchor}
-                              );
-                           }
-                        }
-                     }
-                  } else if (ImpactRuntimeConfig.LOG_PHASE4A) {
-                     LOGGER.info("[TI4A] false contact: nearest block {:.2f} blocks away, skipping", Math.sqrt(minDistSq));
-                  }
-                  break;
-               }
-            }
-         }
-      } catch (Throwable var40) {
-         LOGGER.warn("[TI4A] tryDamageContraption failed: {} {}", var40.getClass().getSimpleName(), var40.getMessage());
-      }
-   }
+   private record WorldTarget(String dimension, BlockPos pos) {}
 
    private static void applyDeferredWorldContacts(MinecraftServer server) {
-      List<DeferredWorldContactEvent> contacts = DeferredWorldContactQueue.drainAll();
+      var contacts = DeferredWorldContactQueue.drainAll();
       ImpactPerformance.contacts(contacts.size());
-      if (ImpactRuntimeConfig.GAMEPLAY_MODE == GameplayMode.COMBAT) return;
-      if (!contacts.isEmpty()) {
-         Map<String, DeferredWorldContactEvent> merged = new LinkedHashMap<>();
+      if (contacts.isEmpty() || ImpactRuntimeConfig.GAMEPLAY_MODE == GameplayMode.COMBAT) return;
 
-         for (DeferredWorldContactEvent c : contacts) {
-            int bx = (int)Math.floor(c.worldCpX());
-            int by = (int)Math.floor(c.worldCpY() - 0.1);
-            int bz = (int)Math.floor(c.worldCpZ());
-            String key = c.levelKey() + ":" + BlockPos.asLong(bx, by, bz);
-            DeferredWorldContactEvent prev = merged.get(key);
-            if (prev == null) {
-               merged.put(key, c);
-            } else {
-               merged.put(key, new DeferredWorldContactEvent(prev.levelKey(), prev.worldCpX(), prev.worldCpY(), prev.worldCpZ(), prev.kImpact() + c.kImpact(), prev.sourceId()));
-            }
-         }
-
-         for (DeferredWorldContactEvent cx : merged.values()) {
-            int bx = (int)Math.floor(cx.worldCpX());
-            int by = (int)Math.floor(cx.worldCpY() - 0.1);
-            int bz = (int)Math.floor(cx.worldCpZ());
-
-            for (ServerLevel level : server.getAllLevels()) {
-               if (cx.levelKey().equals(level.dimension().location().toString())) {
-                  BlockPos pos = new BlockPos(bx, by, bz);
-                  if (level.hasChunkAt(pos)) {
-                     BlockState state = level.getBlockState(pos);
-                     if (!state.isAir()) {
-                        String blockId = BuiltInRegistries.BLOCK.getKey(state.getBlock()).toString();
-                        MaterialThresholdProfile.MaterialClass mc = MaterialThresholdProfile.classify(blockId);
-                        double threshold = MaterialThresholdProfile.threshold(mc) * MaterialThresholdProfile.breakMultiplier(mc);
-                        double worldMult = 1.0;
-
-                        try {
-                           worldMult = TrueImpactConfig.effectiveWorldBlockMultiplier();
-                        } catch (Throwable var19) {
-                        }
-
-                        DeferredDamageQueue.enqueue(
-                           new DeferredDamageEvent(
-                              (long)server.getTickCount(),
-                              cx.levelKey(),
-                              blockId,
-                              bx,
-                              by,
-                              bz,
-                              mc,
-                              cx.kImpact() * worldMult,
-                              threshold,
-                              VictimInfo.Source.CONTACT_POINT_SAMPLE,
-                              VictimInfo.Confidence.APPROX
-                           ), cx.sourceId()
-                        );
-                     }
-                  }
-                  break;
-               }
-            }
-         }
+      // Keep the original order and first striker when multiple samples land on one voxel.
+      Map<WorldTarget, DeferredWorldContactEvent> merged = new LinkedHashMap<>();
+      for (var hit : contacts) {
+         var pos = BlockPos.containing(hit.worldCpX(), hit.worldCpY() - .1, hit.worldCpZ());
+         merged.merge(new WorldTarget(hit.levelKey(), pos), hit, (a, b) -> new DeferredWorldContactEvent(
+            a.levelKey(), a.worldCpX(), a.worldCpY(), a.worldCpZ(), a.kImpact() + b.kImpact(), a.sourceId()));
       }
-   }
-
-   private static void tryDerailTrain(ServerLevel level, Entity entity, double kImpact, double threshold) {
+      double scale = 1;
       try {
-         if (ImpactRuntimeConfig.LOG_PHASE4A) {
-            LOGGER.info("[TI4A-TRAIN] CarriageContraptionEntity hit kImpact={} threshold={}", String.format("%.1f", kImpact), threshold);
-         }
-
-         BlockPos foot = entity.blockPosition();
-         boolean trackDestroyed = false;
-
-         for (int dy = 0; dy >= -2; dy--) {
-            BlockPos candidate = foot.offset(0, dy, 0);
-            BlockState trackState = level.getBlockState(candidate);
-            if (!trackState.isAir()) {
-               try {
-                  VoxelShape shape = trackState.getCollisionShape(level, candidate, CollisionContext.empty());
-                  boolean isThinOrEmpty = shape.isEmpty() || shape.bounds().maxY < 0.5;
-                  if (!isThinOrEmpty) {
-                     break;
-                  }
-
-                  String trackId = BuiltInRegistries.BLOCK.getKey(trackState.getBlock()).toString();
-                  String lk = level.dimension().location().toString();
-                  float hardness = trackState.getDestroySpeed(level, candidate);
-                  float blastRes = trackState.getBlock().getExplosionResistance();
-                  double crackJ = BlockHardnessProfile.crackThresholdJ(hardness, blastRes, trackId);
-                  double baseBreakJ = BlockHardnessProfile.breakThresholdJ(hardness, blastRes, trackId);
-                  if (!Double.isFinite(baseBreakJ)) {
-                     break;
-                  }
-
-                  double[] neighborCracks = sampleNeighborCrackThresholds(level, candidate);
-                  double confinement = ConfinementFactor.compute(neighborCracks, crackJ);
-                  double adjBreakJ = baseBreakJ * (1.0 + confinement);
-                  MaterialThresholdProfile.MaterialClass mc = MaterialThresholdProfile.classify(trackId);
-                  DeferredDamageEvent fakeEv = new DeferredDamageEvent(
-                     level.getGameTime(),
-                     lk,
-                     trackId,
-                     candidate.getX(),
-                     candidate.getY(),
-                     candidate.getZ(),
-                     mc,
-                     kImpact,
-                     adjBreakJ,
-                     VictimInfo.Source.CONTACT_POINT_SAMPLE,
-                     VictimInfo.Confidence.EXACT
-                  );
-                  BlockDamageAccumulator.accumulate(fakeEv);
-                  BlockDamageAccumulator.Snapshot trackSnap = BlockDamageAccumulator.getSnapshot(
-                     lk, candidate.getX(), candidate.getY(), candidate.getZ(), trackId
-                  );
-                  if (trackSnap == null) {
-                     break;
-                  }
-
-                  BlockDamageAccumulator.AccKey trackKey = new BlockDamageAccumulator.AccKey(lk, candidate.getX(), candidate.getY(), candidate.getZ(), trackId);
-                  CrackOverlayTracker.tryUpdate(trackKey, trackSnap.damageState(), trackSnap.ratio(), level.getGameTime());
-                  if (ImpactRuntimeConfig.LOG_PHASE4A) {
-                     LOGGER.info(
-                        "[TI4A-TRAIN] track={} pos={} kImpact={} accumulated={}J ratio={} state={}",
-                        new Object[]{
-                           trackId,
-                           candidate,
-                           String.format("%.1f", kImpact),
-                           String.format("%.1f", trackSnap.accumulatedEffectiveDamageJ()),
-                           String.format("%.3f", trackSnap.ratio()),
-                           trackSnap.damageState()
-                        }
-                     );
-                  }
-
-                  if (!(kImpact >= threshold) && trackSnap.damageState() != DamageState.CRITICAL) {
-                     break;
-                  }
-
-                  Block.dropResources(trackState, level, candidate, null, null, ItemStack.EMPTY);
-                  level.destroyBlock(candidate, false);
-                  BlockDamageAccumulator.removeEntry(trackKey);
-                  trackDestroyed = true;
-                  if (ImpactRuntimeConfig.LOG_PHASE4A) {
-                     LOGGER.info("[TI4A-TRAIN] track DESTROYED at {}", candidate);
-                  }
-                  break;
-               } catch (Throwable var31) {
-               }
-            }
-         }
-
-         if (kImpact < threshold) {
-            return;
-         }
-
-         Field carriageField = findField(entity.getClass(), "carriage");
-         if (carriageField == null) {
-            LOGGER.warn("[TI4A-TRAIN] no 'carriage' field on {}", entity.getClass().getSimpleName());
-            return;
-         }
-
-         carriageField.setAccessible(true);
-         Object carriage = carriageField.get(entity);
-         if (carriage == null) {
-            LOGGER.warn("[TI4A-TRAIN] 'carriage' field is null");
-            return;
-         }
-
-         Object derailTarget = carriage;
-         Field derailedField = findField(carriage.getClass(), "derailed");
-         if (derailedField == null || derailedField.getType() != boolean.class && derailedField.getType() != Boolean.class) {
-            Field trainField = findField(carriage.getClass(), "train");
-            if (trainField != null) {
-               trainField.setAccessible(true);
-               Object train = trainField.get(carriage);
-               if (train != null) {
-                  derailTarget = train;
-                  derailedField = findField(train.getClass(), "derailed");
-                  if (derailedField != null && derailedField.getType() != boolean.class && derailedField.getType() != Boolean.class) {
-                     derailedField = null;
-                  }
-               }
-            }
-         }
-
-         if (derailedField == null) {
-            StringJoiner fields = new StringJoiner(", ");
-
-            for (Class<?> c = derailTarget.getClass(); c != null && c != Object.class; c = c.getSuperclass()) {
-               for (Field f : c.getDeclaredFields()) {
-                  fields.add(f.getType().getSimpleName() + " " + f.getName());
-               }
-            }
-
-            LOGGER.warn("[TI4A-TRAIN] no boolean 'derailed' on {} — fields: {}", derailTarget.getClass().getSimpleName(), fields);
-            return;
-         }
-
-         derailedField.setAccessible(true);
-         derailedField.set(derailTarget, true);
-         if (ImpactRuntimeConfig.LOG_PHASE4A) {
-            LOGGER.info("[TI4A-TRAIN] train derailed (field on {}) at {}", derailTarget.getClass().getSimpleName(), entity.position());
-         }
-      } catch (Throwable var32) {
-         LOGGER.warn("[TI4A-TRAIN] tryDerailTrain failed: {} {}", var32.getClass().getSimpleName(), var32.getMessage());
+         scale = TrueImpactConfig.effectiveWorldBlockMultiplier();
+      } catch (IllegalStateException unavailable) {
+         // Config unavailable during early startup.
       }
-   }
-
-   private static void tryKillMinecartVehicle(ServerLevel level, Entity entity, double kImpact, double threshold) {
-      try {
-         if (ImpactRuntimeConfig.LOG_PHASE4A) {
-            LOGGER.info("[TI4A-CART] OrientedContraptionEntity hit kImpact={} threshold={}", String.format("%.1f", kImpact), threshold);
-         }
-
-         if (kImpact < threshold) {
-            return;
-         }
-
-         Entity vehicle = entity.getVehicle();
-         if (vehicle == null) {
-            LOGGER.warn("[TI4A-CART] no vehicle on OrientedContraptionEntity at {}", entity.position());
-            return;
-         }
-
-         vehicle.hurt(level.damageSources().generic(), Float.MAX_VALUE);
-         if (ImpactRuntimeConfig.LOG_PHASE4A) {
-            LOGGER.info("[TI4A-CART] vehicle {} destroyed at {}", vehicle.getClass().getSimpleName(), vehicle.position());
-         }
-      } catch (Throwable var7) {
-         LOGGER.warn("[TI4A-CART] tryKillMinecartVehicle failed: {} {}", var7.getClass().getSimpleName(), var7.getMessage());
+      for (var entry : merged.entrySet()) {
+         var hit = entry.getValue();
+         var pos = entry.getKey().pos();
+         var level = findLevel(server, hit.levelKey());
+         if (level == null || !level.hasChunkAt(pos)) continue;
+         var state = level.getBlockState(pos);
+         if (state.isAir()) continue;
+         String id = BuiltInRegistries.BLOCK.getKey(state.getBlock()).toString();
+         var material = MaterialThresholdProfile.classify(id);
+         double threshold = MaterialThresholdProfile.threshold(material) * MaterialThresholdProfile.breakMultiplier(material);
+         DeferredDamageQueue.enqueue(new DeferredDamageEvent(server.getTickCount(), hit.levelKey(), id,
+            pos.getX(), pos.getY(), pos.getZ(), material, hit.kImpact() * scale, threshold,
+            VictimInfo.Source.CONTACT_POINT_SAMPLE, VictimInfo.Confidence.APPROX), hit.sourceId());
       }
-   }
-
-   private static boolean isClassNamed(Object obj, String targetClassName) {
-      for (Class<?> c = obj.getClass(); c != null && c != Object.class; c = c.getSuperclass()) {
-         if (c.getName().equals(targetClassName)) {
-            return true;
-         }
-      }
-
-      return false;
-   }
-
-   private static BlockPos getContraptionAnchor(Entity entity) {
-      try {
-         for (String name : new String[]{"controllerPos", "anchor"}) {
-            Field f = findField(entity.getClass(), name);
-            if (f != null && f.getType() == BlockPos.class) {
-               f.setAccessible(true);
-               Object val = f.get(entity);
-               if (val instanceof BlockPos) {
-                  return (BlockPos)val;
-               }
-            }
-         }
-
-         LOGGER.warn("[TI4A] getContraptionAnchor: no anchor field found on {}", entity.getClass().getSimpleName());
-         return null;
-      } catch (Throwable var8) {
-         LOGGER.warn("[TI4A] getContraptionAnchor failed: {} {}", var8.getClass().getSimpleName(), var8.getMessage());
-         return null;
-      }
-   }
-
-   private static Field findField(Class<?> clazz, String name) {
-      while (clazz != null && clazz != Object.class) {
-         try {
-            return clazz.getDeclaredField(name);
-         } catch (NoSuchFieldException var3) {
-            clazz = clazz.getSuperclass();
-         }
-      }
-
-      return null;
-   }
-
-   private static Method findMethod(Class<?> clazz, String name) {
-      while (clazz != null && clazz != Object.class) {
-         try {
-            return clazz.getDeclaredMethod(name);
-         } catch (NoSuchMethodException var3) {
-            clazz = clazz.getSuperclass();
-         }
-      }
-
-      return null;
-   }
-
-   private static double[][] getContraptionBlocks(ServerLevel level, Entity entity) {
-      return CONTRAPTION_BLOCK_CACHE.computeIfAbsent(entity.getId(), id -> {
-         try {
-            Field contraptionField = findField(entity.getClass(), "contraption");
-            if (contraptionField == null) {
-               return new double[0][0];
-            } else {
-               contraptionField.setAccessible(true);
-               Object contraption = contraptionField.get(entity);
-               if (contraption == null) {
-                  return new double[0][0];
-               } else {
-                  Map<?, ?> blocks = null;
-                  Method getBlocks = findMethod(contraption.getClass(), "getBlocks");
-                  if (getBlocks != null) {
-                     getBlocks.setAccessible(true);
-                     if (getBlocks.invoke(contraption) instanceof Map<?, ?> m) {
-                        blocks = m;
-                     }
-                  }
-
-                  if (blocks == null) {
-                     Field bf = findField(contraption.getClass(), "blocks");
-                     if (bf != null) {
-                        bf.setAccessible(true);
-                        if (bf.get(contraption) instanceof Map<?, ?> m) {
-                           blocks = m;
-                        }
-                     }
-                  }
-
-                  if (blocks != null && !blocks.isEmpty()) {
-                     double[][] rows = new double[blocks.size()][4];
-                     int i = 0;
-
-                     for (Entry<?, ?> entry : blocks.entrySet()) {
-                        Object patt0$temp = entry.getKey();
-                        if (patt0$temp instanceof BlockPos) {
-                           BlockPos bp = (BlockPos)patt0$temp;
-                           Field stateField = findField(entry.getValue().getClass(), "state");
-                           if (stateField != null) {
-                              stateField.setAccessible(true);
-                              if (stateField.get(entry.getValue()) instanceof BlockState bs) {
-                                 float hardness = bs.getDestroySpeed(level, BlockPos.ZERO);
-                                 float blastResist = bs.getBlock().getExplosionResistance();
-                                 String bsId = BuiltInRegistries.BLOCK.getKey(bs.getBlock()).toString();
-                                 double breakJ = BlockHardnessProfile.breakThresholdJ(hardness, blastResist, bsId);
-                                 rows[i][0] = (double)bp.getX();
-                                 rows[i][1] = (double)bp.getY();
-                                 rows[i][2] = (double)bp.getZ();
-                                 rows[i][3] = Double.isFinite(breakJ) ? breakJ : 0.0;
-                                 i++;
-                              }
-                           }
-                        }
-                     }
-
-                     double[][] trimmed = Arrays.copyOf(rows, i);
-                     if (ImpactRuntimeConfig.LOG_PHASE4A) {
-                        LOGGER.info("[TI4A] block cache built: {} blocks for entity {}", i, id);
-                     }
-
-                     return trimmed;
-                  } else {
-                     return new double[0][0];
-                  }
-               }
-            }
-         } catch (Throwable var20) {
-            LOGGER.warn("[TI4A] getContraptionBlocks failed: {} {}", var20.getClass().getSimpleName(), var20.getMessage());
-            return new double[0][0];
-         }
-      });
    }
 
    private static int shearCellsLeft;
@@ -1137,7 +628,7 @@ public class TrueImpactMod {
          if (state.isAir()) {
             long ghostKey = (long)sl.getRuntimeId() << 36 ^ (long)(localX & 4095) << 24 ^ (long)(localY & 4095) << 12 ^ (long)(localZ & 4095);
             Long lastHandled = GHOST_CONTACT_LAST_HANDLED.get(ghostKey);
-            if (lastHandled != null && event.serverTick() - lastHandled < 20L) {
+            if (lastHandled != null && event.serverTick() - lastHandled < GHOST_REDIRECT_COOLDOWN_TICKS) {
                return;
             }
 
@@ -1546,7 +1037,7 @@ public class TrueImpactMod {
                            String ownId = BuiltInRegistries.BLOCK.getKey(ownMaterial.getBlock()).toString();
                            double ownBreakJ = BlockHardnessProfile.breakThresholdJ(oh, ob, ownId);
                            columnStrikerBreakJ = ownBreakJ;
-                           if (ownBreakJ < 1.0E9 && Penetration.affordable(budgetJ, ownCharged, worldCharged, ownBreakJ)) {
+                           if (ownBreakJ < INDESTRUCTIBLE_BREAK_J && Penetration.affordable(budgetJ, ownCharged, worldCharged, ownBreakJ)) {
                               BlockPos absPos = new BlockPos(plotCenter.getX() + gx, plotCenter.getY() + gy, plotCenter.getZ() + gz);
                               BlockEntity be = dropTool != null && os.hasBlockEntity() ? accessor.getBlockEntity(localPos) : null;
 
@@ -1594,7 +1085,7 @@ public class TrueImpactMod {
                                  }
 
                                  double victimCrackJ = BlockHardnessProfile.crackThresholdJ(wh, wb, wId);
-                                 double[] nCracks = sampleNeighborCrackThresholds(level, wp, 1);
+                                 double[] nCracks = ImpactMaterials.neighborCracks(level, wp, 1);
                                  double conf = ConfinementFactor.compute(nCracks, victimCrackJ, event.impactDirX(), event.impactDirY(), event.impactDirZ());
                                  double overburdenDepth = (double)(undisturbedSurfaceY - wp.getY());
                                  MaterialThresholdProfile.MaterialClass victimClass = MaterialThresholdProfile.classify(wId);
@@ -1693,7 +1184,7 @@ public class TrueImpactMod {
          return 0.0;
       } else {
          int confinementRadius = ConfinementFactor.dynamicRadius(cellK);
-         double[] neighborCracks = sampleNeighborCrackThresholds(level, target, confinementRadius);
+         double[] neighborCracks = ImpactMaterials.neighborCracks(level, target, confinementRadius);
          double confinement = shear
             ? ConfinementFactor.compute(neighborCracks, victimCrackJ, shearNormal[0], shearNormal[1], shearNormal[2])
             : ConfinementFactor.compute(neighborCracks, victimCrackJ, event.gridDirX(), event.gridDirY(), event.gridDirZ());
@@ -1805,43 +1296,18 @@ public class TrueImpactMod {
    }
 
    private static double resolveOtherFaceBreakJ(ServerLevel level, DeferredSublevelDamageEvent event) {
+      if (Double.isNaN(event.otherCpX())) return Double.NaN;
       try {
-         if (Double.isNaN(event.otherCpX())) {
-            return Double.NaN;
-         }
-
-         ServerSubLevelContainer container = SubLevelContainer.getContainer(level);
-         if (container == null) {
-            return Double.NaN;
-         }
-
-         for (ServerSubLevel osl : container.getAllSubLevels()) {
-            if (osl.getRuntimeId() == event.otherRuntimeId()) {
-               if (osl.isRemoved()) {
-                  return Double.NaN;
-               }
-
-               EmbeddedPlotLevelAccessor oAcc = osl.getPlot().getEmbeddedLevelAccessor();
-               int ox = Phase3ADamage.faceAwareRound(event.otherCpX());
-               int oy = Phase3ADamage.faceAwareRound(event.otherCpY());
-               int oz = Phase3ADamage.faceAwareRound(event.otherCpZ());
-               BlockState os = oAcc.getBlockState(new BlockPos(ox, oy, oz));
-               if (os != null && !os.isAir()) {
-                  BlockPos otherPos = osl.getPlot().getCenterBlock().offset(ox, oy, oz);
-                  os = DisguisedMaterialResolver.resolve(level, otherPos, os);
-                  float oh = os.getDestroySpeed(level, otherPos);
-                  float ob = os.getBlock().getExplosionResistance();
-                  String oId = BuiltInRegistries.BLOCK.getKey(os.getBlock()).toString();
-                  return BlockHardnessProfile.breakThresholdJ(oh, ob, oId);
-               }
-
-               return Double.NaN;
-            }
-         }
-      } catch (Throwable var13) {
+         var other = DamageBodies.get(level, event.otherRuntimeId());
+         if (other == null) return Double.NaN;
+         var pos = DamageBodies.plotPos(other, Phase3ADamage.faceAwareRound(event.otherCpX()),
+            Phase3ADamage.faceAwareRound(event.otherCpY()), Phase3ADamage.faceAwareRound(event.otherCpZ()));
+         var state = DamageBodies.state(other, pos);
+         if (state == null || state.isAir()) return Double.NaN;
+         return ImpactMaterials.breakEnergy(level, pos, DisguisedMaterialResolver.resolve(level, pos, state));
+      } catch (RuntimeException | LinkageError unavailable) {
+         return Double.NaN;
       }
-
-      return Double.NaN;
    }
 
    private static MaterialThresholdProfile.MaterialClass contactMaterial(ServerLevel level, BlockPos pos, BlockState state) {
@@ -1908,7 +1374,7 @@ public class TrueImpactMod {
          return false;
       }
 
-      double[] nCracks = sampleNeighborCrackThresholds(level, victim.pos(), 1);
+      double[] nCracks = ImpactMaterials.neighborCracks(level, victim.pos(), 1);
       double conf = ConfinementFactor.compute(
          nCracks, victim.crackJ(), event.impactDirX(), event.impactDirY(), event.impactDirZ()
       );
@@ -1990,36 +1456,27 @@ public class TrueImpactMod {
 
    public static ItemStack resolveDropTool(double kImpact) {
       try {
-         TrueImpactConfig.DropMode mode = (TrueImpactConfig.DropMode)TrueImpactConfig.DROP_MODE.get();
-
-         ItemStack tool = switch (mode) {
+         Item item = switch (TrueImpactConfig.DROP_MODE.get()) {
             case DISABLED -> null;
-            case ALL -> new ItemStack(Items.NETHERITE_PICKAXE);
-            case BY_FORCE -> kImpact <= TrueImpactConfig.NETHERITE_PICKAXE_MAX_J.get()
-            ? new ItemStack(Items.NETHERITE_PICKAXE)
-            : (
-               kImpact <= TrueImpactConfig.DIAMOND_PICKAXE_MAX_J.get()
-                  ? new ItemStack(Items.DIAMOND_PICKAXE)
-                  : (
-                     kImpact <= TrueImpactConfig.IRON_PICKAXE_MAX_J.get()
-                        ? new ItemStack(Items.IRON_PICKAXE)
-                        : (
-                           kImpact <= TrueImpactConfig.STONE_PICKAXE_MAX_J.get()
-                              ? new ItemStack(Items.STONE_PICKAXE)
-                              : (kImpact <= TrueImpactConfig.WOODEN_PICKAXE_MAX_J.get() ? new ItemStack(Items.WOODEN_PICKAXE) : null)
-                        )
-                  )
-            );
+            case ALL -> Items.NETHERITE_PICKAXE;
+            case BY_FORCE -> toolForEnergy(kImpact);
          };
-         if (tool == null) {
-            return null;
-         } else {
-            double dropChance = (Double)TrueImpactConfig.DROP_CHANCE.get();
-            return dropChance < 1.0 && ThreadLocalRandom.current().nextDouble() >= dropChance ? null : tool;
-         }
-      } catch (Throwable var6) {
+         if (item == null) return null;
+         double chance = TrueImpactConfig.DROP_CHANCE.get();
+         if (chance < 1 && ThreadLocalRandom.current().nextDouble() >= chance) return null;
+         return new ItemStack(item);
+      } catch (IllegalStateException unavailable) {
          return new ItemStack(Items.NETHERITE_PICKAXE);
       }
+   }
+
+   private static Item toolForEnergy(double energy) {
+      if (energy <= TrueImpactConfig.NETHERITE_PICKAXE_MAX_J.get()) return Items.NETHERITE_PICKAXE;
+      if (energy <= TrueImpactConfig.DIAMOND_PICKAXE_MAX_J.get()) return Items.DIAMOND_PICKAXE;
+      if (energy <= TrueImpactConfig.IRON_PICKAXE_MAX_J.get()) return Items.IRON_PICKAXE;
+      if (energy <= TrueImpactConfig.STONE_PICKAXE_MAX_J.get()) return Items.STONE_PICKAXE;
+      if (energy <= TrueImpactConfig.WOODEN_PICKAXE_MAX_J.get()) return Items.WOODEN_PICKAXE;
+      return null;
    }
 
    private static void dropDebris(ServerLevel level, int x, int y, int z) {
@@ -2060,41 +1517,6 @@ public class TrueImpactMod {
          ImpactFeedback.offer(level, surface, Vec3.atCenterOf(pos), null, -hit.impactDirX(),
             -hit.impactDirY(), -hit.impactDirZ(), hit.kImpact(), 0);
       }
-   }
-
-   private static double[] sampleNeighborCrackThresholds(ServerLevel level, BlockPos center, int radius) {
-      int[][] dirs = new int[][]{{0, 1, 0}, {0, -1, 0}, {0, 0, -1}, {0, 0, 1}, {1, 0, 0}, {-1, 0, 0}};
-      double[] cracks = new double[6];
-
-      for (int i = 0; i < 6; i++) {
-         double sum = 0.0;
-
-         for (int d = 1; d <= radius; d++) {
-            BlockPos n = center.offset(dirs[i][0] * d, dirs[i][1] * d, dirs[i][2] * d);
-            if (!level.hasChunkAt(n)) {
-               break;
-            }
-
-            BlockState state = level.getBlockState(n);
-            if (state.isAir()) {
-               break;
-            }
-
-            state = DisguisedMaterialResolver.resolve(level, n, state);
-            float h = state.getDestroySpeed(level, n);
-            float br = state.getBlock().getExplosionResistance();
-            String nId = BuiltInRegistries.BLOCK.getKey(state.getBlock()).toString();
-            sum += BlockHardnessProfile.crackThresholdJ(h, br, nId);
-         }
-
-         cracks[i] = sum;
-      }
-
-      return cracks;
-   }
-
-   private static double[] sampleNeighborCrackThresholds(ServerLevel level, BlockPos center) {
-      return sampleNeighborCrackThresholds(level, center, 1);
    }
 
    private static ServerLevel findLevel(MinecraftServer server, String levelKey) {

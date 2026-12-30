@@ -2,7 +2,11 @@ package io.github.omegau371.trueimpact.sable;
 
 import dev.ryanhcode.sable.api.sublevel.SubLevelContainer;
 import io.github.omegau371.trueimpact.observation.BodySnapshot;
+import io.github.omegau371.trueimpact.physics.LoadCell;
+import java.util.List;
 import net.minecraft.core.BlockPos;
+import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.block.Block;
@@ -23,7 +27,8 @@ public final class FloorSupports implements SableImpactCapture.FloorLookup {
         if (!level.getServer().isSameThread() || remaining < 4) return null;
         var sl = DamageBodies.get(level, body.runtimeId());
         if (sl == null) return null;
-        var box = sl.getPlot().getBoundingBox();
+        var plot = sl.getPlot();
+        var box = plot.getBoundingBox();
         int width = 1 + box.maxX() - box.minX(), depth = 1 + box.maxZ() - box.minZ();
         if (width < 2 || depth < 2 || width > 256 || depth > 256
                 || width * depth > Math.min(2048, remaining)) return null;
@@ -38,16 +43,25 @@ public final class FloorSupports implements SableImpactCapture.FloorLookup {
         double half = .5 * (Math.abs(cos) + Math.abs(sin));
         var container = SubLevelContainer.getContainer(level);
         var pos = new BlockPos.MutableBlockPos();
-        var patch = new FlatPatch();
+        var patch = new FlatPatch(width * depth, this::recordSelected);
+        LevelChunk plate = null, terrain = null;
         remaining -= width * depth;
         for (int px = box.minX(); px <= box.maxX(); px++) {
             for (int pz = box.minZ(); pz <= box.maxZ(); pz++) {
-                var block = DamageBodies.state(sl, pos.set(px, py, pz));
-                if (block == null) return null;
+                // Match DamageBodies.state's ownership checks once per chunk run.
+                // Neither plot nor terrain chunk references escape this sample.
+                if (sl.isRemoved()) return null;
+                if (plate == null || plate.getPos().x != (px >> 4) || plate.getPos().z != (pz >> 4)) {
+                    var key = new ChunkPos(px >> 4, pz >> 4);
+                    if (!plot.contains(key)) return null;
+                    plate = plot.getChunk(plot.toLocal(key));
+                    if (plate == null) return null;
+                }
+                var block = plate.getBlockState(pos.set(px, py, pz));
                 if (block.isAir() || !Block.isShapeFullBlock(block.getCollisionShape(level, pos))) continue;
                 if (py > box.minY()) {
-                    var below = DamageBodies.state(sl, pos.set(px, py - 1, pz));
-                    if (below == null || !below.isAir()) continue;
+                    var below = plate.getBlockState(pos.set(px, py - 1, pz));
+                    if (!below.isAir()) continue;
                 }
                 double dx = px + .5 - body.comX(), dz = pz + .5 - body.comZ();
                 double x = body.posX() + cos*dx - sin*dz;
@@ -55,21 +69,35 @@ public final class FloorSupports implements SableImpactCapture.FloorLookup {
                 for (int gx = (int)Math.floor(x-half+.001); gx < x+half-.001; gx++) {
                     for (int gz = (int)Math.floor(z-half+.001); gz < z+half-.001; gz++) {
                         int cx = gx >> 4, cz = gz >> 4;
-                        if (container.inBounds(cx, cz) && container.getPlot(cx, cz) != null) return null;
-                        var chunk = level.getChunkSource().getChunkNow(cx, cz);
-                        if (chunk == null) return null;
-                        var state = chunk.getBlockState(pos.set(gx, floorY, gz));
-                        if (state.isAir() || !Block.isShapeFullBlock(state.getCollisionShape(level, pos))) continue;
-                        if (!chunk.getBlockState(pos.set(gx, floorY + 1, gz)).getCollisionShape(level, pos).isEmpty()) continue;
-                        patch.add(px, py, pz, gx, floorY, gz, floorY+1);
-                        if (TrueImpactBlockCallbackRegistry.at(gx, floorY, gz) == null) {
-                            TrueImpactBlockCallbackRegistry.record(gx, floorY, gz,
-                                BuiltInRegistries.BLOCK.getKey(state.getBlock()).toString(), 0);
+                        if (terrain == null || terrain.getPos().x != cx || terrain.getPos().z != cz) {
+                            if (container.inBounds(cx, cz) && container.getPlot(cx, cz) != null) return null;
+                            terrain = level.getChunkSource().getChunkNow(cx, cz);
+                            if (terrain == null) return null;
                         }
+                        var state = terrain.getBlockState(pos.set(gx, floorY, gz));
+                        if (state.isAir() || !Block.isShapeFullBlock(state.getCollisionShape(level, pos))) continue;
+                        if (!terrain.getBlockState(pos.set(gx, floorY + 1, gz)).getCollisionShape(level, pos).isEmpty()) continue;
+                        patch.add(px, py, pz, gx, floorY, gz, floorY+1);
                     }
                 }
             }
         }
         return patch;
+    }
+
+    /** Preserve native identities. Only selected terrain cells need a synthetic material
+     * lookup, and an abandoned scan leaves no partial entries for a later striker. */
+    private void recordSelected(List<LoadCell> cells) {
+        var pos = new BlockPos.MutableBlockPos();
+        for (var c : cells) {
+            if (TrueImpactBlockCallbackRegistry.at(c.x(), c.y(), c.z()) != null) continue;
+            var chunk = level.getChunkSource().getChunkNow(c.x() >> 4, c.z() >> 4);
+            if (chunk == null) continue;
+            var state = chunk.getBlockState(pos.set(c.x(), c.y(), c.z()));
+            if (!state.isAir()) {
+                TrueImpactBlockCallbackRegistry.record(c.x(), c.y(), c.z(),
+                    BuiltInRegistries.BLOCK.getKey(state.getBlock()).toString(), 0);
+            }
+        }
     }
 }

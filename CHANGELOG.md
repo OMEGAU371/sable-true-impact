@@ -6,6 +6,17 @@ Version scheme: `MAJOR.MINOR.PATCH-PHASE[-build]`
 
 ---
 
+## [0.5.25-delta] — 2026-12-30
+
+### Fixed
+- Keep separate terrain contacts at large coordinates when driving protection is off. The previous coordinate key could merge adjacent blocks and change their energy shares.
+- Scope Create assembly lookups to the current damage pass. An entity that changes its structure or reuses an ID can no longer inherit stale block positions or strength.
+
+### Changed
+- Wrap Sable's resolved block callback and honor its collision veto. Defer diagnostic reflection, reuse static shape classifications and skip low-speed sampling when driving protection allows it.
+- Index aligned Sable plots and active bodies. Reuse bounded flat-impact work buffers, reuse loaded chunks during a scan and rank the affected cells without renormalizing the retained subset.
+- Separate Create damage and material sampling from the main event handler. Consolidate legacy contact collection and skip empty damage queues.
+
 ## [0.5.24-delta] — 2026-12-30
 
 ### Added

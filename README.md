@@ -2,7 +2,7 @@
 
 **Physics-based structural damage for [Sable](https://github.com/ryanhcode/sable) — damage thresholds derived from real block data, mutual structure-vs-structure damage, and energy-driven terrain penetration.**
 
-NeoForge 1.21.1 · Java 21 · Mod ID: `true_impact` · Current: `0.5.24-delta`
+NeoForge 1.21.1 · Java 21 · Mod ID: `true_impact` · Current: `0.5.25-delta`
 
 💬 **QQ 交流群 / QQ Group:`775113798`** | **Discord:`https://discord.com/invite/QrRpR8XMHs`** — bugs, feedback, discussion welcome / 欢迎反馈问题、交流想法
 
@@ -192,6 +192,10 @@ Driving protection is on by default. Sliding along a surface, slow landings and 
 air should leave the vehicle and the ground intact. The closing speed at the contact includes
 rotation. A fast single block can also be detected when it abruptly stops inside a collision
 shape and the physics engine omits its first contact.
+
+With protection on, resting contacts skip detailed collision checks when diagnostics are off.
+With protection off, the legacy detector now keeps adjacent ground hits separate even at
+large coordinates. Existing worlds and server configs need no changes.
 
 Operators (permission level 2) can run `/trueimpact mode` to inspect the mode and
 `/trueimpact mode <name>` to change it for everyone until config reload or server restart.
@@ -406,6 +410,9 @@ logStaticStress = false
 驾驶保护默认开启。服务器根据接触点垂直于碰撞面的相对接近速度判断撞击，计入旋转产生的速度。
 贴地滑行、轻落地和空中刹车不会单凭速度变化造成伤害。物理引擎漏报单方块首次接触时，
 还会核实它是否急停并与实际碰撞形状相交。
+
+开启驾驶保护并关闭诊断时，静止接触会跳过不必要的碰撞形状检查。关闭驾驶保护时，
+旧版检测也能区分远坐标处相邻的地面触点。现有存档和服务端配置无需调整。
 
 权限等级 2 及以上可用 `/trueimpact mode` 查看状态，用 `/trueimpact mode <名称>` 临时切换全服模式。
 `/trueimpact mode reset`、配置重载或重启服务器会恢复配置值。切换时丢弃未结算的碰撞，保留已有损伤。

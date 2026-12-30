@@ -16,6 +16,7 @@ public final class DeferredContraptionDamageQueue {
    }
 
    public static List<DeferredContraptionDamageEvent> drainAll() {
+      if (QUEUE.isEmpty()) return List.of();
       List<DeferredContraptionDamageEvent> result = new ArrayList<>();
 
       DeferredContraptionDamageEvent e;

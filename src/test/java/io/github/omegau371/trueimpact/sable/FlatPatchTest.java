@@ -193,6 +193,44 @@ class FlatPatchTest {
         }
     }
 
+    @Test void largeFleetUsesOnlyTheDominantPartnersAndNeverLeaksIntoTheNextHull() {
+        var selected = new ArrayList<LoadCell>();
+        var first = new FlatPatch(39 * 13, selected::addAll);
+        for (int x = -19; x <= 19; x++) for (int z = -6; z <= 6; z++) {
+            new Pair(x, z, x, z).addTo(first);
+        }
+        var hull = body(0, 0, 0, 0, 0);
+        var loads = first.resolve(hull, FALL, 256 / 45);
+        assertNotNull(loads);
+        assertEquals(List.of(0, -1, 0, 0, 1), loads.ground().stream().map(LoadCell::x).toList());
+        assertEquals(List.of(0, 0, -1, 1, 0), loads.ground().stream().map(LoadCell::z).toList());
+        assertEquals(5, selected.size());
+        assertEquals(selected, loads.ground());
+        assertEquals(5, loads.plate().size());
+        var second = patch(grid(3500, -40, 1)).resolve(body(3500, -40, 0, 0, 0), FALL, 64);
+        assertNotNull(second);
+        assertEquals(9, second.ground().size());
+        assertEquals(1, sum(second.ground()), EPS);
+        assertEquals(3500, second.ground().getFirst().x());
+        var full = first.resolve(hull, FALL, 507);
+        assertNotNull(full);
+        assertEquals(507, full.ground().size());
+        assertEquals(1, sum(full.ground()), EPS);
+        same(loads.ground(), full.ground().subList(0, 5), 0, 0);
+        same(loads.plate(), full.plate().subList(0, 5), 0, 0);
+    }
+
+    @Test void abandonedOrOverfullPatchesDoNotRegisterAnyFloorMaterials() {
+        var patch = new FlatPatch(39 * 13, hits -> fail("Unverified floor material"));
+        var hull = body(0, 0, 0, 0, 0);
+        for (int x = 0; x < 39; x++) new Pair(x, 0, x, 0).addTo(patch);
+        assertNull(patch.resolve(hull, FALL, 5));
+        for (int x = 0; x < 100; x++) for (int z = 0; z < 100; z++) {
+            new Pair(x, z, x, z).addTo(patch);
+        }
+        assertNull(patch.resolve(hull, FALL, 5));
+    }
+
     @Test void tippingGlancingAndMovingAwayKeepTheMeasuredPoint() {
         var patch = patch(grid(0, 0, 2));
         var flat = body(0, 0, 0, 0, 0);

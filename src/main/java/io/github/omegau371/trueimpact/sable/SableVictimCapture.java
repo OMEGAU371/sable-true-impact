@@ -3,14 +3,15 @@ package io.github.omegau371.trueimpact.sable;
 import io.github.omegau371.trueimpact.damage.VictimInfo;
 
 public final class SableVictimCapture {
-   private static volatile String lastBlockId;
-   private static volatile int lastPosX;
-   private static volatile int lastPosY;
-   private static volatile int lastPosZ;
-   private static volatile boolean lastPosLooksWorld;
-   private static volatile VictimInfo.Source lastSource;
+   private static String lastBlockId;
+   private static int lastPosX;
+   private static int lastPosY;
+   private static int lastPosZ;
+   private static boolean lastPosLooksWorld;
+   private static VictimInfo.Source lastSource;
+   // The physics step writes a single last-contact slot. Publish its fields together
+   // through the count, which every reader checks before touching the slot.
    private static volatile int captureCount;
-   private static volatile boolean hasCaptureThisTick;
 
    private SableVictimCapture() {
    }
@@ -31,7 +32,6 @@ public final class SableVictimCapture {
       lastPosLooksWorld = posLooksWorld;
       lastSource = source;
       captureCount++;
-      hasCaptureThisTick = true;
    }
 
    public static void clearForTick() {
@@ -42,11 +42,10 @@ public final class SableVictimCapture {
       lastPosLooksWorld = false;
       lastSource = null;
       captureCount = 0;
-      hasCaptureThisTick = false;
    }
 
    public static boolean hasCaptureThisTick() {
-      return hasCaptureThisTick;
+      return captureCount != 0;
    }
 
    public static int captureCount() {
@@ -54,18 +53,12 @@ public final class SableVictimCapture {
    }
 
    public static VictimInfo buildWorldVictimInfo() {
-      if (!hasCaptureThisTick) {
-         return VictimInfo.unknown();
-      } else {
-         String bid = lastBlockId;
-         if (bid == null) {
-            return VictimInfo.unknown();
-         } else {
-            VictimInfo.Source src = lastSource != null ? lastSource : VictimInfo.Source.NONE;
-            return lastPosLooksWorld
-               ? VictimInfo.worldBlock(bid, lastPosX, lastPosY, lastPosZ, VictimInfo.Confidence.APPROX, src)
-               : VictimInfo.worldBlockNoPos(bid, VictimInfo.Confidence.APPROX, src);
-         }
-      }
+      if (!hasCaptureThisTick()) return VictimInfo.unknown();
+      String blockId = lastBlockId;
+      if (blockId == null) return VictimInfo.unknown();
+      VictimInfo.Source source = lastSource != null ? lastSource : VictimInfo.Source.NONE;
+      return lastPosLooksWorld
+         ? VictimInfo.worldBlock(blockId, lastPosX, lastPosY, lastPosZ, VictimInfo.Confidence.APPROX, source)
+         : VictimInfo.worldBlockNoPos(blockId, VictimInfo.Confidence.APPROX, source);
    }
 }

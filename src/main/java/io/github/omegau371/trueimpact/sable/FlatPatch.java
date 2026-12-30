@@ -8,15 +8,27 @@ import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.PriorityQueue;
+import java.util.function.Consumer;
 
 /** A floor hit can span many manifolds. Capture real plot/terrain voxel pairs, including
  * those omitted from the 100-point native batch. Never fill holes in a support surface. */
 public final class FlatPatch {
     record Loads(List<LoadCell> plate, List<LoadCell> ground) {}
     private static final int MAX_PAIRS = 8192;
-    private final LongOpenHashSet pairs = new LongOpenHashSet();
+    private final LongOpenHashSet pairs;
+    private final Consumer<List<LoadCell>> onSelected;
     private int px0, pz0, py, x0, z0, y;
     private boolean overflow;
+
+    public FlatPatch() {
+        this(16, null);
+    }
+
+    FlatPatch(int expectedPairs, Consumer<List<LoadCell>> onSelected) {
+        pairs = new LongOpenHashSet(expectedPairs);
+        this.onSelected = onSelected;
+    }
 
     void add(int px, int py, int pz, int x, int y, int z, double wy) {
         if (overflow || !(Math.abs(wy - (y + 1.0)) <= .12)) return;
@@ -51,8 +63,8 @@ public final class FlatPatch {
 
         // Accumulate actual overlap before choosing any budget-limited samples. Rapier may
         // report the same pair on many substeps or four vertices of a single polygon.
-        var plate = new Long2ObjectOpenHashMap<Overlap>();
-        var ground = new Long2ObjectOpenHashMap<Overlap>();
+        var work = SCRATCH.get();
+        work.clear();
         double radius2 = 0;
         int left = Integer.MAX_VALUE, right = Integer.MIN_VALUE, back = left, front = right;
         var it = pairs.iterator();
@@ -66,55 +78,88 @@ public final class FlatPatch {
             double area = FacePressure.area(dx, dz, cos, sin);
             if (!(area > 1e-5)) continue;
             long local = key(px-body.plotCenterX(), pz-body.plotCenterZ());
-            plate.computeIfAbsent(local, ignored -> new Overlap()).offer(area, key(x, z));
-            ground.computeIfAbsent(key(x, z), ignored -> new Overlap()).offer(area, key(px, pz));
+            work.offer(work.plate, local, area, key(x, z));
+            work.offer(work.ground, key(x, z), area, key(px, pz));
             radius2 = Math.max(radius2, rx*rx+rz*rz);
             left = Math.min(left, px); right = Math.max(right, px);
             back = Math.min(back, pz); front = Math.max(front, pz);
         }
-        if (plate.size() < 4 || ground.size() < 4 || left == right || back == front) return null;
+        if (work.plate.size() < 4 || work.ground.size() < 4 || left == right || back == front) return null;
         double ox = body.comX()-body.plotCenterX(), oz = body.comZ()-body.plotCenterZ();
-        return new Loads(weights(plate, py-body.plotCenterY(), ox, oz, radius2, limit, y),
-                         weights(ground, y, body.posX(), body.posZ(), radius2, limit, py));
+        var top = weights(work.plate, py-body.plotCenterY(), ox, oz, radius2, limit, y);
+        var bottom = weights(work.ground, y, body.posX(), body.posZ(), radius2, limit, py);
+        if (onSelected != null) onSelected.accept(bottom);
+        return new Loads(top, bottom);
     }
 
-    private static final class Overlap {
-        double total, largest;
-        long partner;
+    // Numerical scratch only. No levels, blocks or emitted cells survive here. MAX_PAIRS
+    // bounds the two maps and the pool, including fragmented and rotated footprints.
+    private static final ThreadLocal<Scratch> SCRATCH = ThreadLocal.withInitial(Scratch::new);
 
-        void offer(double area, long other) {
-            total += area;
-            if (area > largest || (area == largest && other < partner)) {
-                largest = area;
-                partner = other;
+    private static final class Scratch {
+        final Long2ObjectOpenHashMap<Overlap> plate = new Long2ObjectOpenHashMap<>();
+        final Long2ObjectOpenHashMap<Overlap> ground = new Long2ObjectOpenHashMap<>();
+        final ArrayList<Overlap> pool = new ArrayList<>();
+
+        void clear() {
+            plate.clear();
+            ground.clear();
+        }
+
+        void offer(Long2ObjectOpenHashMap<Overlap> side, long key, double area, long other) {
+            Overlap cell = side.get(key);
+            if (cell == null) {
+                int next = plate.size() + ground.size();
+                if (next == pool.size()) pool.add(new Overlap());
+                cell = pool.get(next);
+                cell.x = (int)(key >> 32);
+                cell.z = (int)key;
+                cell.total = cell.largest = 0;
+                side.put(key, cell);
+            }
+            cell.total += area;
+            if (area > cell.largest || (area == cell.largest && other < cell.partner)) {
+                cell.largest = area;
+                cell.partner = other;
             }
         }
     }
 
+    private static final class Overlap {
+        int x, z;
+        double total, largest, weight;
+        long partner;
+    }
+
     private static long key(int x, int z) { return (long)x << 32 | (z & 0xffffffffL); }
+
+    private static final Comparator<Overlap> FIRST = Comparator.comparingDouble((Overlap c) -> c.weight)
+        .reversed().thenComparingInt(c -> c.x).thenComparingInt(c -> c.z);
 
     private static List<LoadCell> weights(Long2ObjectOpenHashMap<Overlap> areas, int y, double ox, double oz,
                                            double radius2, int limit, int otherY) {
+        int n = Math.min(areas.size(), limit);
+        if (n <= 0) return List.of();
+        // Keep only the n highest loads, but normalize against *all* supports.
+        // The weakest retained entry is at the head, including the exact x/z tiebreak.
+        var kept = new PriorityQueue<Overlap>(n, FIRST.reversed());
         double sum = 0;
-        var cells = new ArrayList<LoadCell>(areas.size());
-        var iterator = areas.long2ObjectEntrySet().fastIterator();
+        var iterator = areas.values().iterator();
         while (iterator.hasNext()) {
-            var e = iterator.next();
-            int x = (int)(e.getLongKey() >> 32), z = (int)e.getLongKey();
-            double w = Math.min(1, e.getValue().total) * FacePressure.weight(x+.5-ox, z+.5-oz, radius2);
-            sum += w;
-            long pair = e.getValue().partner;
-            cells.add(new LoadCell(x, y, z, w, (int)(pair >> 32), otherY, (int)pair));
+            Overlap c = iterator.next();
+            c.weight = Math.min(1, c.total) * FacePressure.weight(c.x+.5-ox, c.z+.5-oz, radius2);
+            sum += c.weight;
+            if (kept.size() == n) {
+                if (FIRST.compare(c, kept.element()) >= 0) continue;
+                kept.remove();
+            }
+            kept.add(c);
         }
-        cells.sort(Comparator.comparingDouble(LoadCell::fraction).reversed()
-            .thenComparingInt(LoadCell::x).thenComparingInt(LoadCell::z));
-        // Never concentrate work discarded by a budget onto the remaining cells.
-        int n = Math.min(cells.size(), limit);
-        var result = new ArrayList<LoadCell>(n);
-        for (int i=0; i<n; i++) {
-            var c = cells.get(i);
-            result.add(new LoadCell(c.x(), y, c.z(), c.fraction()/sum, c.otherX(), otherY, c.otherZ()));
+        var result = new LoadCell[n];
+        for (int i=n-1; i>=0; i--) {
+            Overlap c = kept.remove();
+            result[i] = new LoadCell(c.x, y, c.z, c.weight/sum, (int)(c.partner >> 32), otherY, (int)c.partner);
         }
-        return List.copyOf(result);
+        return List.of(result);
     }
 }

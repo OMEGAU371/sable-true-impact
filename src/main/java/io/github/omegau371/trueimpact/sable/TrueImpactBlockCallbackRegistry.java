@@ -1,9 +1,10 @@
 package io.github.omegau371.trueimpact.sable;
 
+import it.unimi.dsi.fastutil.ints.Int2ObjectLinkedOpenHashMap;
+import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
+import it.unimi.dsi.fastutil.longs.Long2ObjectLinkedOpenHashMap;
 import java.util.ArrayList;
-import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
 
 public final class TrueImpactBlockCallbackRegistry {
    /**
@@ -14,13 +15,16 @@ public final class TrueImpactBlockCallbackRegistry {
     */
    private static final int PLOT_HALF_SIZE = 1024;
 
-   private static final it.unimi.dsi.fastutil.longs.Long2ObjectLinkedOpenHashMap<BlockContact> contactsByPos =
-      new it.unimi.dsi.fastutil.longs.Long2ObjectLinkedOpenHashMap<>();
+   private static final Long2ObjectLinkedOpenHashMap<BlockContact> contactsByPos =
+      new Long2ObjectLinkedOpenHashMap<>();
 
    /** Plot centres (x, z) of every live sublevel this tick, refreshed by SableEventBridge.onPreStep. */
    private record Plot(int x, int z, int id) {}
    private static final List<Plot> plotCenters = new ArrayList<>();
-   private static final Map<Integer, TerrainRecovery> candidates = new LinkedHashMap<>();
+   private static final Long2ObjectOpenHashMap<Plot> plotsByCell = new Long2ObjectOpenHashMap<>();
+   private static final Int2ObjectLinkedOpenHashMap<TerrainRecovery> candidates = new Int2ObjectLinkedOpenHashMap<>();
+   private static boolean aligned = true;
+   private static int originX, originZ;
    private static long tick;
    private static String level;
    private static int minX, minZ, maxX, maxZ;
@@ -51,7 +55,11 @@ public final class TrueImpactBlockCallbackRegistry {
       if (!recover || plotCenters.size() < 2 || !(speed > minSpeed) || !Double.isFinite(speed)) return;
       Plot plot = findPlot(px, pz);
       if (plot == null || plot.id < 0 || SableImpactCapture.protectedByStaff(plot.id)) return;
-      TerrainRecovery body = candidates.computeIfAbsent(plot.id, TerrainRecovery::new);
+      TerrainRecovery body = candidates.get(plot.id);
+      if (body == null) {
+         body = new TerrainRecovery(plot.id);
+         candidates.put(plot.id, body);
+      }
       body.offer(px, py, pz, x, y, z, wx, wy, wz, speed, previous == null || !(previous.speed > minSpeed));
    }
 
@@ -82,11 +90,28 @@ public final class TrueImpactBlockCallbackRegistry {
       // The vast majority of terrain callbacks are far outside the plots. Skip even the
       // first plot comparison in that case, regardless of the number of active ships.
       if (x <= minX || x >= maxX || z <= minZ || z >= maxZ) return null;
+      if (plotCenters.size() == 1) return plotCenters.getFirst();
+      if (aligned) {
+         Plot plot = plotsByCell.get(cellKey(x, z));
+         // Exact boundaries belong to neither plot, even when both neighbours exist.
+         return plot != null && contains(plot, x, z) ? plot : null;
+      }
+      // Preserve first-registration semantics for nonstandard or overlapping plots.
       for (int i = 0; i < plotCenters.size(); i++) {
-         Plot c = plotCenters.get(i);
-         if (Math.abs(x - c.x) < PLOT_HALF_SIZE && Math.abs(z - c.z) < PLOT_HALF_SIZE) return c;
+         Plot plot = plotCenters.get(i);
+         if (contains(plot, x, z)) return plot;
       }
       return null;
+   }
+
+   private static boolean contains(Plot plot, int x, int z) {
+      return Math.abs(x - plot.x) < PLOT_HALF_SIZE && Math.abs(z - plot.z) < PLOT_HALF_SIZE;
+   }
+
+   private static long cellKey(int x, int z) {
+      int column = Math.floorDiv(x - originX + PLOT_HALF_SIZE, 2 * PLOT_HALF_SIZE);
+      int row = Math.floorDiv(z - originZ + PLOT_HALF_SIZE, 2 * PLOT_HALF_SIZE);
+      return ((long)column << 32) | (row & 0xffffffffL);
    }
 
    public static void addPlotCenter(int x, int z) {
@@ -99,7 +124,14 @@ public final class TrueImpactBlockCallbackRegistry {
       minZ = first ? z - PLOT_HALF_SIZE : Math.min(minZ, z - PLOT_HALF_SIZE);
       maxX = first ? x + PLOT_HALF_SIZE : Math.max(maxX, x + PLOT_HALF_SIZE);
       maxZ = first ? z + PLOT_HALF_SIZE : Math.max(maxZ, z + PLOT_HALF_SIZE);
-      plotCenters.add(new Plot(x, z, runtimeId));
+      Plot plot = new Plot(x, z, runtimeId);
+      plotCenters.add(plot);
+      if (first) {
+         originX = x;
+         originZ = z;
+      }
+      aligned &= (x - originX) % (2 * PLOT_HALF_SIZE) == 0 && (z - originZ) % (2 * PLOT_HALF_SIZE) == 0;
+      if (aligned) plotsByCell.putIfAbsent(cellKey(x, z), plot);
    }
 
    public static List<TrueImpactBlockCallbackRegistry.BlockContact> snapshotAndClear() {
@@ -130,6 +162,8 @@ public final class TrueImpactBlockCallbackRegistry {
    public static void clear() {
       clearContacts();
       plotCenters.clear();
+      plotsByCell.clear();
+      aligned = true;
       level = null;
    }
 

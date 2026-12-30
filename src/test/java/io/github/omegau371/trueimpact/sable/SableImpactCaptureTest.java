@@ -1,6 +1,9 @@
 package io.github.omegau371.trueimpact.sable;
 
 import io.github.omegau371.trueimpact.damage.DeferredDamageEvent;
+import io.github.omegau371.trueimpact.damage.DeferredWorldContactQueue;
+import io.github.omegau371.trueimpact.damage.DeferredContraptionDamageQueue;
+import io.github.omegau371.trueimpact.damage.ImpactRuntimeConfig;
 import io.github.omegau371.trueimpact.observation.BodySnapshot;
 import io.github.omegau371.trueimpact.observation.BodyType;
 import io.github.omegau371.trueimpact.observation.SnapshotPhase;
@@ -94,6 +97,45 @@ class SableImpactCaptureTest {
         }
         assertEquals(3, SableImpactCapture.process(data, 2L, 2, snaps, Map.of()).size());
     }
+    @Test
+    void unfilteredTerrainKeepsAdjacentCellsAtDistantZAndDeduplicatesRepeatedPoints() {
+        // The old key ORed x << 18 with z. At z = 2^18, x=0 and x=1 produced the same key.
+        var a = oneContact(10, 99, 300);
+        var b = oneContact(99, 10, 300);
+        a[12] = .25;
+        b[9] = 1.25;
+        a[14] = b[11] = (1 << 18) + .5;
+        var body = snapWithVel(10, 10, 0, 0, 0);
+        boolean protection = ImpactRuntimeConfig.DRIVING_PROTECTION_ENABLED;
+        boolean breaking = ImpactRuntimeConfig.ENABLE_BLOCK_BREAKING;
+        try {
+            ImpactRuntimeConfig.DRIVING_PROTECTION_ENABLED = false;
+            ImpactRuntimeConfig.ENABLE_BLOCK_BREAKING = true;
+            for (boolean mixed : new boolean[]{false, true}) {
+                DeferredWorldContactQueue.clear();
+                TrueImpactBlockCallbackRegistry.clear();
+                var batch = mixed ? concat(a, b, a, oneContact(10, 20, 100)) : concat(a, b, a);
+                var bodies = Map.of(10, body, 20, snapWithVel(20, 10, 0, 0, 0));
+                // Equal initial velocities give the pair zero relative energy. Individual
+                // terrain hits still dispatch even when the mixed registry gate stays shut.
+                var starts = Map.of(10, new double[]{10, 0, 0}, 20, new double[]{10, 0, 0});
+                var result = SableImpactCapture.process(batch, 402, 2, bodies, starts);
+                assertEquals(mixed ? 1 : 0, result.size());
+                var events = DeferredWorldContactQueue.drainAll();
+                assertEquals(2, events.size());
+                assertEquals(.25, events.getFirst().worldCpX());
+                assertEquals(1.25, events.getLast().worldCpX());
+                for (var event : events) assertEquals(250, event.kImpact(), 1e-9);
+            }
+        } finally {
+            ImpactRuntimeConfig.DRIVING_PROTECTION_ENABLED = protection;
+            ImpactRuntimeConfig.ENABLE_BLOCK_BREAKING = breaking;
+            DeferredWorldContactQueue.clear();
+            DeferredContraptionDamageQueue.clear();
+            TrueImpactBlockCallbackRegistry.clear();
+        }
+    }
+
     // -- discard rules ------------------------------------------------------------
 
     @Test

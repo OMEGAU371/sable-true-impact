@@ -16,6 +16,7 @@ public final class DeferredWorldContactQueue {
    }
 
    public static List<DeferredWorldContactEvent> drainAll() {
+      if (QUEUE.isEmpty()) return List.of();
       List<DeferredWorldContactEvent> result = new ArrayList<>();
 
       DeferredWorldContactEvent e;

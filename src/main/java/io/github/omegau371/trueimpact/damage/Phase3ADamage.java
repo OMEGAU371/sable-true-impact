@@ -14,7 +14,7 @@ public final class Phase3ADamage {
       int localX = faceAwareRound(event.cpX());
       int localY = faceAwareRound(event.cpY());
       int localZ = faceAwareRound(event.cpZ());
-      return event.kImpact() > breakThreshold ? destroyer.destroy(localX, localY, localZ) : false;
+      return event.kImpact() > breakThreshold && destroyer.destroy(localX, localY, localZ);
    }
 
    public static double stoneBreakThreshold() {
@@ -23,11 +23,11 @@ public final class Phase3ADamage {
    }
 
    public static int faceAwareRound(double cp) {
-      return (int)Math.round(cp - 0.01 * Math.signum(cp));
+      return (int)Math.round(cp - FACE_EPSILON * Math.signum(cp));
    }
 
    @FunctionalInterface
    public interface BlockDestroyer {
-      boolean destroy(int var1, int var2, int var3);
+      boolean destroy(int localX, int localY, int localZ);
    }
 }

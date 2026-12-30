@@ -3,7 +3,6 @@ package io.github.omegau371.trueimpact.mixin;
 import java.util.List;
 import java.util.Set;
 import net.neoforged.fml.loading.FMLLoader;
-import net.neoforged.fml.loading.moddiscovery.ModFileInfo;
 import org.objectweb.asm.tree.ClassNode;
 import org.spongepowered.asm.mixin.extensibility.IMixinConfigPlugin;
 import org.spongepowered.asm.mixin.extensibility.IMixinInfo;
@@ -20,18 +19,9 @@ public final class TrueImpactMixinPlugin implements IMixinConfigPlugin {
 
    public boolean shouldApplyMixin(String targetClassName, String mixinClassName) {
       if (SABLE_MIXINS.contains(mixinClassName)) {
-         return isSableLoadedAndCompatible();
+         return isModLoaded(MOD_ID_SABLE);
       } else {
-         return SIMULATED_MIXINS.contains(mixinClassName) ? isModLoaded("simulated") : true;
-      }
-   }
-
-   private static boolean isSableLoadedAndCompatible() {
-      try {
-         ModFileInfo sableFile = FMLLoader.getLoadingModList().getModFileById("sable");
-         return sableFile != null;
-      } catch (Throwable var1) {
-         return false;
+         return SIMULATED_MIXINS.contains(mixinClassName) ? isModLoaded(MOD_ID_SIMULATED) : true;
       }
    }
 

@@ -45,7 +45,7 @@ public final class CrackOverlayTracker {
    }
 
    public static int fakeBreakerIdFor(BlockDamageAccumulator.AccKey key) {
-      return -1073741824 + (key.hashCode() & 1073741823);
+      return FAKE_BREAKER_BASE + (key.hashCode() & 1073741823);
    }
 
    public static int tryUpdate(BlockDamageAccumulator.AccKey key, DamageState state, double ratio, long serverTick) {

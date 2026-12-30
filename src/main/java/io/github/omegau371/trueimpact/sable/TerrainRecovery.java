@@ -14,6 +14,7 @@ final class TerrainRecovery {
    private final Sample[] samples = new Sample[SAMPLE_LIMIT];
    private int size;
    private int footprint;
+   private int weakest;
 
    TerrainRecovery(int id) {
       this.id = id;
@@ -24,18 +25,25 @@ final class TerrainRecovery {
          double speed, boolean firstAtSpeed) {
       if (!withinCell(wx, x) || !withinCell(wy, y) || !withinCell(wz, z)) return;
       if (firstAtSpeed) footprint++;
-      int slot = 0;
+      // The solver repeats every contact vertex. Once full, equal or slower samples
+      // cannot replace even the weakest entry, but still count toward the footprint.
+      if (size == samples.length && speed <= samples[weakest].speed) return;
+      int slot = size;
       for (int i = 0; i < size; i++) {
          Sample old = samples[i];
          if (old.x == x && old.y == y && old.z == z && old.px == px && old.py == py && old.pz == pz) {
-            if (speed > old.speed) samples[i] = new Sample(px, py, pz, x, y, z, wx, wy, wz, speed);
-            return;
+            if (speed <= old.speed) return;
+            slot = i;
+            break;
          }
-         if (old.speed < samples[slot].speed) slot = i;
       }
-      if (size < samples.length) slot = size++;
-      else if (speed <= samples[slot].speed) return;
+      if (slot == size) {
+         if (size < samples.length) size++;
+         else slot = weakest;
+      }
       samples[slot] = new Sample(px, py, pz, x, y, z, wx, wy, wz, speed);
+      weakest = 0;
+      for (int i = 1; i < size; i++) if (samples[i].speed < samples[weakest].speed) weakest = i;
    }
 
    private static boolean withinCell(double point, int cell) {
