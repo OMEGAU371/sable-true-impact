@@ -2,7 +2,7 @@
 
 **Physics-based structural damage for [Sable](https://github.com/ryanhcode/sable) — damage thresholds derived from real block data, mutual structure-vs-structure damage, and energy-driven terrain penetration.**
 
-NeoForge 1.21.1 · Java 21 · Mod ID: `true_impact` · Current: `0.5.23-delta`
+NeoForge 1.21.1 · Java 21 · Mod ID: `true_impact` · Current: `0.5.24-delta`
 
 💬 **QQ 交流群 / QQ Group:`775113798`** | **Discord:`https://discord.com/invite/QrRpR8XMHs`** — bugs, feedback, discussion welcome / 欢迎反馈问题、交流想法
 
@@ -32,6 +32,29 @@ surrounds it: material embedded deep inside a larger structure is measurably har
 than the same material sitting exposed on the surface. Light, repeated contact below a
 configurable fatigue threshold causes no damage at all, and accumulated damage decays over time
 if a structure isn't hit again — so casual handling doesn't slowly wear a build down to nothing.
+
+### Flat landings, rotating beams and debris
+
+With driving protection enabled, a level slab landing on a floor can press on many blocks at
+once. The server checks the loaded, full-cube faces under the slab, including separate supports
+such as two rails. It weights the overlap by distance from the projected centre of mass and
+uses the material on the opposite face. A hole takes no load. A tilted edge, a single foot or
+a glancing strike keeps the measured contact. This is a gameplay approximation for horizontal
+terrain, with a scan limit of 2,048 cells per footprint and at most 64 samples per side.
+Work outside the damage budget is discarded. Flat compression does not drill a penetration
+column. A spinning beam uses its rotational inertia at the contact, and penetration can restore
+speed only along the incoming normal.
+
+Chips use the block texture. Debris from a moving structure inherits motion from both
+translation and rotation at the break. Static terrain has no inherited velocity. Fast metal
+scrapes can spark without causing impact damage. Minecraft's particle setting caps new
+True Impact effects per tick and per frame at 48 (All), 16 (Decreased) or 0 (Minimal).
+Slow frames and distant hits reduce the allowance. The server sends at most 12 nearby sources
+within 48 blocks per player per tick. Particle quality has no effect on damage.
+
+True Impact groups the sounds of its own breaks and replaces their vanilla debris event.
+Mods that customize that event may show different effects for these breaks. Normal mining
+keeps its own sounds and particles.
 
 ### Cover materials and impact shear
 
@@ -255,6 +278,16 @@ True Impact 给 Sable 模拟的物理结构和周围世界加入了基于物理�
 埋在大型结构内部的材料,明显比裸露在表面的同种材料更难打碎。低于可配置疲劳阈值的轻微反复
 接触完全不造成伤害,累积的伤害如果不再被命中还会随时间衰减——所以日常操作不会把一个建筑
 慢慢磨没。
+
+### 平面冲击、旋转和碎屑惯性
+
+开启默认的驾驶保护后，重板水平落地时，服务端会核对板底和地面的完整碰撞面。各格按重叠面积和到质心投影的距离分摊冲击，再按相对面的材料结算。双轨之间的空隙不承重。斜着落地、单点支撑和擦碰沿用实际触点。旋转长梁撞击会计入转动惯量，穿透后只沿入射法线恢复速度。
+
+这套近似适用于水平地形。单个底面最多扫描 2048 格，每侧最多选取 64 格。超出预算的能量不会转给剩余方块。大平面受压时不会沿某个角点向下钻孔。
+
+碎屑采用方块纹理，继承移动结构断裂处的平移和旋转速度。静止地面不会继承撞击物的速度。金属高速擦地可以迸出火花。原版粒子选项“全部、少量、最少”对应每刻和每帧最多新增 48、16、0 个 TI 粒子。远处和卡顿时会进一步减量。服务端每刻向每位玩家发送 48 格内最多 12 个来源，画质设置不影响伤害。
+
+TI 会合并自己造成的破坏声，并替换这类破坏的原版碎屑事件。依赖该事件的其他模组可能显示不同的特效。普通挖掘保留原来的声音和粒子。
 
 ### 覆面材料与撞击剪切
 

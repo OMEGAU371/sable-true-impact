@@ -142,6 +142,18 @@ public final class SableImpactCapture {
    public static List<ImpactRecord> process(
       double[] data, long serverTick, int substepCount, Map<Integer, BodySnapshot> lastPostSnaps, Map<Integer, double[]> tickStartVels, String levelKey
    ) {
+      return process(data, serverTick, substepCount, lastPostSnaps, tickStartVels, levelKey, null);
+   }
+
+   @FunctionalInterface
+   public interface FloorLookup {
+      FlatPatch sample(BodySnapshot body, int floorY);
+   }
+
+   public static List<ImpactRecord> process(
+      double[] data, long serverTick, int substepCount, Map<Integer, BodySnapshot> lastPostSnaps,
+      Map<Integer, double[]> tickStartVels, String levelKey, FloorLookup floors
+   ) {
       int count = data != null ? data.length / 15 : 0;
       if (count <= 0) {
          recordStats(serverTick, count, 0, 0, 0);
@@ -284,6 +296,9 @@ public final class SableImpactCapture {
 
                      DrivingProtection.Hit hit = DrivingProtection.evaluate(data, base, snapA, snapB, tickStartVels, minSpeed);
                      if (hit != null && snapA == null) hit = hit.reversed();
+                     if (hit == null && (snapA != null ? idB : idA) == -1) {
+                        ContactMotion.slide(levelKey, aSnap, start, data, base, snapA != null);
+                     }
                      double energy = hit == null ? 0 : 0.5 * aSnap.massKpg() * hit.energySpeedSq();
                      if (!Double.isFinite(energy)) {
                         if (worldDiagStatus != WorldKImpactStatus.OK) worldDiagStatus = WorldKImpactStatus.NON_FINITE;
@@ -429,9 +444,49 @@ public final class SableImpactCapture {
             }
          }
 
+         if (protect && count == TerrainRecovery.NATIVE_LIMIT && data.length == 15 * count
+               && TrueImpactBlockCallbackRegistry.hasCandidates(levelKey, serverTick)) {
+            // Rapier truncates one list shared by all bodies. A callback can only fill an
+            // entirely missing body. A reported, but rejected, contact stays rejected.
+            Set<Integer> present = new HashSet<>();
+            for (int base = 0; base < data.length; base += 15) {
+               present.add((int)data[base]);
+               present.add((int)data[base + 1]);
+            }
+            for (var evidence : TrueImpactBlockCallbackRegistry.candidates(levelKey, serverTick)) {
+               int id = evidence.id;
+               if (present.contains(id)) {
+                  // The first body may fill all 100 slots. Even its *own* native sample can
+                  // undercount the footprint. Do not concentrate broad-face work in those slots.
+                  TerrainHits nativeHits = hits.get(id);
+                  if (nativeHits != null) nativeHits.footprint = evidence.footprint();
+                  continue;
+               }
+               if (dragged.contains(id)) continue;
+               BodySnapshot body = lastPostSnaps.get(id);
+               if (body == null || body.serverTick() != serverTick || body.runtimeId() != id) continue;
+               TerrainHits recovered = new TerrainHits(body);
+               for (int i = 0; i < evidence.size(); i++) {
+                  var sample = evidence.sample(i);
+                  var contact = sample.confirm(body, tickStartVels.get(id), minSpeed);
+                  if (contact == null || !(contact.energy() > GLOBAL_DETECTION_THRESHOLD_J)) continue;
+                  recovered.add(new WorldBlock(sample.x(), sample.y(), sample.z()), new TerrainPoint(
+                     contact.cx(), contact.cy(), contact.cz(), sample.wx(), sample.wy(), sample.wz(), contact.hit(), contact.energy()));
+               }
+               if (recovered.strongest == null) continue;
+               recovered.footprint = evidence.footprint();
+               hits.put(id, recovered);
+               sawWorldContact = worldDiagHasPostVel = worldDiagHasStartVel = true;
+               worldDiagStatus = WorldKImpactStatus.OK;
+               worldDiagActiveId = id;
+               if (Double.isNaN(worldKImpact) || worldKImpact < recovered.strongest.energy) worldKImpact = recovered.strongest.energy;
+            }
+         }
+
          if (protect && sawWorldContact) {
-            for (TerrainHits terrain : hits.values()) terrain.dispatch(serverTick, levelKey, count);
-            if (TrueImpactBlockCallbackRegistry.hasContacts()) TrueImpactBlockCallbackRegistry.snapshotAndClear();
+            for (TerrainHits terrain : hits.values()) terrain.dispatch(serverTick, levelKey, count,
+               tickStartVels.get(terrain.body.runtimeId()), Math.clamp(256 / hits.size(), 4, 64), floors);
+            TrueImpactBlockCallbackRegistry.clearContacts();
          }
 
          if (pairMap.isEmpty()) {
@@ -483,7 +538,7 @@ public final class SableImpactCapture {
                               wsDir != null ? wsDir[2] : Double.NaN,
                               twcp[0],
                               twcp[1],
-                              twcp[2]
+                              twcp[2], tickStartVels.get(wsId), List.of()
                            );
                         }
 
@@ -579,7 +634,7 @@ public final class SableImpactCapture {
                      accx.snapBRef,
                      accx.cpBx,
                      accx.cpBy,
-                     accx.cpBz
+                     accx.cpBz, tickStartVels.get(accx.idA)
                   );
                   enqueueActiveVsActiveContact(
                      eDiss,
@@ -597,7 +652,7 @@ public final class SableImpactCapture {
                      accx.snapARef,
                      accx.cpAx,
                      accx.cpAy,
-                     accx.cpAz
+                     accx.cpAz, tickStartVels.get(accx.idB)
                   );
                }
             }
@@ -661,7 +716,7 @@ public final class SableImpactCapture {
                            wsDir != null ? wsDir[2] : Double.NaN,
                            twcp[0],
                            twcp[1],
-                           twcp[2]
+                           twcp[2], tickStartVels.get(wsId), List.of()
                         );
                      }
 
@@ -904,7 +959,7 @@ public final class SableImpactCapture {
       return new double[]{lx + qw * tx + qy * tz - qz * ty, ly + qw * ty + qz * tx - qx * tz, lz + qw * tz + qx * ty - qy * tx};
    }
 
-   private static double[] rotateVecInverse(BodySnapshot s, double wx, double wy, double wz) {
+   static double[] rotateVecInverse(BodySnapshot s, double wx, double wy, double wz) {
       double qx = -s.oriX();
       double qy = -s.oriY();
       double qz = -s.oriZ();
@@ -960,7 +1015,7 @@ public final class SableImpactCapture {
                   double tWcpY = snap.posY() + cpY;
                   double tWcpZ = snap.posZ() + cpZ;
                   if (!wasEmbeddedEnqueuedThisTick(serverTick, runtimeId)) {
-                     enqueueEmbeddedContact(k, serverTick, levelKey, cpX, cpY, cpZ, runtimeId, snap, dX, dY, dZ, tWcpX, tWcpY, tWcpZ);
+                     enqueueEmbeddedContact(k, serverTick, levelKey, cpX, cpY, cpZ, runtimeId, snap, dX, dY, dZ, tWcpX, tWcpY, tWcpZ, vBefore, List.of());
                   }
 
                   enqueueContraptionContact(k, levelKey, cpX, cpY, cpZ, runtimeId, snap);
@@ -1014,10 +1069,15 @@ public final class SableImpactCapture {
    }
 
    static void enqueueSingleBlockImpact(BodySnapshot body, String levelKey, DrivingProtection.Hit hit, double energy, double distance) {
+      enqueueSingleBlockImpact(body, levelKey, hit, energy, distance, null);
+   }
+
+   static void enqueueSingleBlockImpact(BodySnapshot body, String levelKey, DrivingProtection.Hit hit, double energy,
+         double distance, double[] before) {
       // The body consists of one occupied cell. Use the verified terrain overlap point.
       // The sublevel queue arbitrates with any concurrent native contact, never duplicating it.
       enqueueEmbeddedContact(energy, body.serverTick(), levelKey, 0, 0, 0, body.runtimeId(), body,
-         hit.dx(), hit.dy(), hit.dz(), body.posX() + distance * hit.dx(), body.posY() + distance * hit.dy(), body.posZ() + distance * hit.dz());
+         hit.dx(), hit.dy(), hit.dz(), body.posX() + distance * hit.dx(), body.posY() + distance * hit.dy(), body.posZ() + distance * hit.dz(), before, List.of());
    }
 
    static double capKImpact(double kImpact, BodySnapshot snap) {
@@ -1044,7 +1104,9 @@ public final class SableImpactCapture {
       double impactDirZ,
       double terrainWcpX,
       double terrainWcpY,
-      double terrainWcpZ
+      double terrainWcpZ,
+      double[] before,
+      List<io.github.omegau371.trueimpact.physics.LoadCell> surface
    ) {
       if (Double.isFinite(kImpact) && !(kImpact <= GLOBAL_DETECTION_THRESHOLD_J)) {
          if (!Double.isNaN(cpX) && snap != null && runtimeId >= 0) {
@@ -1128,7 +1190,8 @@ public final class SableImpactCapture {
                      -1,
                      Double.NaN,
                      Double.NaN,
-                     Double.NaN
+                     Double.NaN,
+                     ContactMotion.capture(snap, before), surface
                   )
                );
             }
@@ -1152,7 +1215,8 @@ public final class SableImpactCapture {
       BodySnapshot otherSnap,
       double otherCpX,
       double otherCpY,
-      double otherCpZ
+      double otherCpZ,
+      double[] before
    ) {
       if (Double.isFinite(kImpact) && !(kImpact <= GLOBAL_DETECTION_THRESHOLD_J)) {
          if (!Double.isNaN(cpX) && snap != null && runtimeId >= 0) {
@@ -1232,7 +1296,8 @@ public final class SableImpactCapture {
                      otherRuntimeId,
                      otherPlotCpX,
                      otherPlotCpY,
-                     otherPlotCpZ
+                     otherPlotCpZ,
+                     ContactMotion.capture(snap, before), List.of()
                   )
                );
             }
@@ -1442,6 +1507,7 @@ public final class SableImpactCapture {
       final BodySnapshot body;
       final Map<WorldBlock, TerrainPoint> blocks = new LinkedHashMap<>();
       TerrainPoint strongest;
+      int footprint;
 
       TerrainHits(BodySnapshot body) {
          this.body = body;
@@ -1452,18 +1518,35 @@ public final class SableImpactCapture {
          // Sample just inside the struck face. A fixed downward offset misses walls and ceilings.
          WorldBlock block = new WorldBlock((int)Math.floor(x + 0.1 * hit.dx()),
             (int)Math.floor(y + 0.1 * hit.dy()), (int)Math.floor(z + 0.1 * hit.dz()));
-         TerrainPoint old = blocks.get(block);
-         if (old != null && old.energy >= energy) return;
-         TerrainPoint point = new TerrainPoint(data[cp], data[cp + 1], data[cp + 2], x, y, z, hit, energy);
-         blocks.put(block, point);
-         if (strongest == null || strongest.energy < energy) strongest = point;
+         add(block, new TerrainPoint(data[cp], data[cp + 1], data[cp + 2], x, y, z, hit, energy));
       }
 
-      void dispatch(long tick, String level, int rawCount) {
+      void add(WorldBlock block, TerrainPoint point) {
+         TerrainPoint old = blocks.get(block);
+         if (old != null && old.energy >= point.energy) return;
+         blocks.put(block, point);
+         if (strongest == null || strongest.energy < point.energy) strongest = point;
+      }
+
+      void dispatch(long tick, String level, int rawCount, double[] before, int limit, FloorLookup floors) {
          TerrainPoint p = strongest;
          if (p.energy <= GLOBAL_DETECTION_THRESHOLD_J) return;
+         FlatPatch.Loads loads = null;
+         if (floors != null && p.hit.dy() < -.9999 && FlatPatch.eligible(body, before)) {
+            var patch = floors.sample(body, (int)Math.floor(p.wy - .1));
+            if (patch != null) loads = patch.resolve(body, before, limit);
+         }
+         if (loads != null) {
+            // Pick a measured cell for feedback and material queries. The whole patch shares
+            // one impact, including for disconnected supports with no contact under the COM.
+            var floor = loads.ground().getFirst();
+            double cx = floor.otherX() + .5 - body.comX();
+            double cy = floor.otherY() + .001 - body.comY();
+            double cz = floor.otherZ() + .5 - body.comZ();
+            p = new TerrainPoint(cx, cy, cz, floor.x()+.5, floor.y()+1, floor.z()+.5, p.hit, p.energy);
+         }
          enqueueEmbeddedContact(p.energy, tick, level, p.cx, p.cy, p.cz, body.runtimeId(), body,
-            p.hit.dx(), p.hit.dy(), p.hit.dz(), p.wx, p.wy, p.wz);
+            p.hit.dx(), p.hit.dy(), p.hit.dz(), p.wx, p.wy, p.wz, before, loads == null ? List.of() : loads.plate());
          ContraptionContact.enqueueContact(level, body, p.wx, p.wy, p.wz, p.hit.dx(), p.hit.dy(), p.hit.dz(), p.energy);
 
          VictimInfo sample = SableVictimCapture.buildWorldVictimInfo();
@@ -1473,36 +1556,48 @@ public final class SableImpactCapture {
          } catch (IllegalStateException | LinkageError ignored) {
             // Config unavailable during early startup.
          }
-         for (Entry<WorldBlock, TerrainPoint> entry : blocks.entrySet()) {
-            WorldBlock b = entry.getKey();
-            TerrainPoint point = entry.getValue();
-            double energy = point.energy / blocks.size();
-            // Registry speeds include tangential movement and have no body ID. Only use the
-            // callback for block identity, and never apply another body's energy at that position.
-            var callback = TrueImpactBlockCallbackRegistry.at(b.x, b.y, b.z);
-            VictimInfo victim;
-            if (callback != null) {
-               victim = VictimInfo.worldBlock(callback.blockId(), b.x, b.y, b.z,
-                  VictimInfo.Confidence.APPROX, VictimInfo.Source.CALLBACK_BLOCK_POS);
-            } else if (sample.kind() == VictimInfo.Kind.WORLD_BLOCK
-                  && ((sample.posX() == b.x && sample.posY() == b.y && sample.posZ() == b.z)
-                     || (rawCount == 1 && sample.source() == VictimInfo.Source.CONTACT_POINT_SAMPLE))) {
-               victim = sample;
-            } else {
-               // Server-side lookup uses floor(y - 0.1). A block centre preserves this face's
-               // selection without carrying a global callback or reading world state here.
-               DeferredWorldContactQueue.enqueue(new DeferredWorldContactEvent(level,
-                  b.x + 0.5, b.y + 0.5, b.z + 0.5, energy));
-               continue;
+         if (loads != null) {
+            for (var cell : loads.ground()) {
+               applyTerrain(tick, level, rawCount, sample, worldMult, new WorldBlock(cell.x(), cell.y(), cell.z()),
+                  p, p.energy * cell.fraction(), new DeferredDamageEvent.PlotFace(cell.otherX(), cell.otherY(), cell.otherZ()));
             }
-
-            var h = point.hit;
-            var mc = victim.materialClass();
-            DeferredDamageQueue.enqueue(new DeferredDamageEvent(tick, level, victim.blockId(),
-               victim.posX(), victim.posY(), victim.posZ(), mc, energy * worldMult,
-               MaterialThresholdProfile.threshold(mc) * MaterialThresholdProfile.breakMultiplier(mc),
-               victim.source(), victim.confidence(), h.dx(), h.dy(), h.dz(), -h.dx(), -h.dy(), -h.dz(), h.tangentialSpeed()));
+         } else {
+            for (var entry : blocks.entrySet()) {
+               var point = entry.getValue();
+               applyTerrain(tick, level, rawCount, sample, worldMult, entry.getKey(), point,
+                  point.energy / Math.max(blocks.size(), footprint), null);
+            }
          }
+      }
+
+      private void applyTerrain(long tick, String level, int rawCount, VictimInfo sample,
+                                double worldMult, WorldBlock b, TerrainPoint point, double energy,
+                                DeferredDamageEvent.PlotFace face) {
+         // Registry speeds include tangential movement and have no body ID. Only use the
+         // callback for block identity, and never apply another body's energy at that position.
+         var callback = TrueImpactBlockCallbackRegistry.at(b.x, b.y, b.z);
+         VictimInfo victim;
+         if (callback != null) {
+            victim = VictimInfo.worldBlock(callback.blockId(), b.x, b.y, b.z,
+               VictimInfo.Confidence.APPROX, VictimInfo.Source.CALLBACK_BLOCK_POS);
+         } else if (sample.kind() == VictimInfo.Kind.WORLD_BLOCK
+               && ((sample.posX() == b.x && sample.posY() == b.y && sample.posZ() == b.z)
+                  || (rawCount == 1 && sample.source() == VictimInfo.Source.CONTACT_POINT_SAMPLE))) {
+            victim = sample;
+         } else {
+            // Server-side lookup uses floor(y - 0.1). A block centre preserves this face's
+            // selection without carrying a global callback or reading world state here.
+            DeferredWorldContactQueue.enqueue(new DeferredWorldContactEvent(level,
+               b.x + 0.5, b.y + 0.5, b.z + 0.5, energy, body.runtimeId()));
+            return;
+         }
+
+         var h = point.hit;
+         var mc = victim.materialClass();
+         DeferredDamageQueue.enqueue(new DeferredDamageEvent(tick, level, victim.blockId(),
+            victim.posX(), victim.posY(), victim.posZ(), mc, energy * worldMult,
+            MaterialThresholdProfile.threshold(mc) * MaterialThresholdProfile.breakMultiplier(mc),
+            victim.source(), victim.confidence(), h.dx(), h.dy(), h.dz(), -h.dx(), -h.dy(), -h.dz(), h.tangentialSpeed(), face), body.runtimeId());
       }
    }
 

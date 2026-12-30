@@ -1,74 +1,86 @@
 package io.github.omegau371.trueimpact.damage;
 
-import java.util.ArrayDeque;
+import java.util.HashMap;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 
 public final class DeferredDamageQueue {
    static final int MAX_PENDING = 64;
-   private static final ArrayDeque<DeferredDamageEvent> pending = new ArrayDeque<>();
+   private record Source(String level, int body) {}
+   private record Entry(DeferredDamageEvent hit, Source source) {}
+   private static final ArrayList<Entry> pending = new ArrayList<>(MAX_PENDING);
+   private static final HashMap<Source, Integer> counts = new HashMap<>();
    private static long totalEnqueued;
    private static long totalFlushed;
    private static DeferredDamageEvent lastFlushed;
    private static long totalApplied;
    private static long totalSkipped;
    private static DeferredDamageQueue.ApplyRecord lastApplyRecord;
-   private record ContactKey(String level, int x, int y, int z, String block) {}
+   private record ContactKey(long tick, String level, int x, int y, int z, String block) {}
    private static final HashSet<ContactKey> seenThisTick = new HashSet<>();
-   private static long lastEnqueueTick = -1L;
-
-   private DeferredDamageQueue() {
-   }
+   private DeferredDamageQueue() {}
 
    public static boolean enqueue(DeferredDamageEvent event) {
-      if (!Double.isFinite(event.kImpact()) || pending.size() >= MAX_PENDING) {
-         return false;
-      } else {
-         if (event.serverTick() != lastEnqueueTick) {
-            seenThisTick.clear();
-            lastEnqueueTick = event.serverTick();
-         }
+      return enqueue(event, -1);
+   }
 
-         ContactKey key = new ContactKey(event.levelKey(), event.posX(), event.posY(), event.posZ(), event.victimBlock());
-         if (!seenThisTick.add(key)) {
-            return false;
-         } else {
-            pending.add(event);
-            totalEnqueued++;
-            return true;
+   /** Preserve at least one real terrain hit per striker under a flood of manifold points.
+    * Replace only a surplus, never synthesize energy for a dropped point. */
+   public static boolean enqueue(DeferredDamageEvent event, int bodyId) {
+      if (!Double.isFinite(event.kImpact())) return false;
+      ContactKey key = key(event);
+      if (seenThisTick.contains(key)) return false;
+      Source source = new Source(event.levelKey(), bodyId);
+      int used = counts.getOrDefault(source, 0);
+      if (pending.size() >= MAX_PENDING) {
+         if (bodyId < 0) return false;
+         int most = used + 1;
+         Source donor = null;
+         for (var item : counts.entrySet()) {
+            if (item.getValue() > most) {
+               most = item.getValue();
+               donor = item.getKey();
+            }
+         }
+         if (donor == null) return false;
+         for (int i = pending.size() - 1; i >= 0; --i) {
+            if (pending.get(i).source.equals(donor)) {
+               seenThisTick.remove(key(pending.remove(i).hit));
+               counts.put(donor, most - 1);
+               break;
+            }
          }
       }
+      seenThisTick.add(key);
+      counts.put(source, used + 1);
+      pending.add(new Entry(event, source));
+      totalEnqueued++;
+      return true;
+   }
+
+   private static ContactKey key(DeferredDamageEvent e) {
+      return new ContactKey(e.serverTick(), e.levelKey(), e.posX(), e.posY(), e.posZ(), e.victimBlock());
    }
 
    public static int flush() {
       int count = pending.size();
-      if (count == 0) {
-         return 0;
-      } else {
-         while (!pending.isEmpty()) {
-            lastFlushed = pending.poll();
-            totalFlushed++;
-         }
-
-         return count;
+      if (count > 0) {
+         lastFlushed = pending.getLast().hit;
+         totalFlushed += count;
+         pending.clear();
+         counts.clear();
+         seenThisTick.clear();
       }
+      return count;
    }
 
    public static List<DeferredDamageEvent> drainAll() {
-      if (pending.isEmpty()) {
-         return List.of();
-      } else {
-         List<DeferredDamageEvent> result = new ArrayList<>(pending);
-
-         for (DeferredDamageEvent e : result) {
-            lastFlushed = e;
-            totalFlushed++;
-         }
-
-         pending.clear();
-         return result;
-      }
+      if (pending.isEmpty()) return List.of();
+      List<DeferredDamageEvent> result = new ArrayList<>(pending.size());
+      for (Entry entry : pending) result.add(entry.hit);
+      flush();
+      return result;
    }
 
    public static void recordApplyResult(DeferredDamageEvent event, ApplyOutcome outcome) {
@@ -87,7 +99,7 @@ public final class DeferredDamageQueue {
    public static void clear() {
       pending.clear();
       seenThisTick.clear();
-      lastEnqueueTick = -1L;
+      counts.clear();
       totalEnqueued = 0L;
       totalFlushed = 0L;
       lastFlushed = null;

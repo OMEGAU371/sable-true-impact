@@ -5,6 +5,7 @@ import io.github.omegau371.trueimpact.TrueImpactMod;
 import io.github.omegau371.trueimpact.diagnostic.ContactLogger;
 import io.github.omegau371.trueimpact.observation.BodySnapshot;
 import io.github.omegau371.trueimpact.observation.DiagnosticConfig;
+import io.github.omegau371.trueimpact.sable.FloorSupports;
 import io.github.omegau371.trueimpact.sable.SableEventBridge;
 import io.github.omegau371.trueimpact.sable.SableImpactCapture;
 import io.github.omegau371.trueimpact.sable.SableVictimCapture;
@@ -69,7 +70,7 @@ public abstract class DiagnosticContactCaptureMixin {
             this.tryContactPointBlockDetection(data, snaps);
          }
 
-         SableImpactCapture.process(data, tick, substepCount, snaps, tickStartVels, levelKey);
+         SableImpactCapture.process(data, tick, substepCount, snaps, tickStartVels, levelKey, new FloorSupports(this.level));
          if (DiagnosticConfig.is(DiagnosticConfig.LOG_RAW_CONTACTS)) {
             ContactLogger.onClearCollisions(data, tick, substepCount, snaps, tickStartVels);
          }

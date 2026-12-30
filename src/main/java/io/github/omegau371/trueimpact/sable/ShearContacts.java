@@ -35,7 +35,7 @@ public final class ShearContacts {
          double[] data, int base, boolean bodyA, double dv) {
       if (!body.comValid()) return;
       Key key = new Key(level, body.runtimeId(), tick);
-      if (pending.size() >= 32 && !pending.containsKey(key)) return;
+      if (pending.size() >= io.github.omegau371.trueimpact.damage.DeferredSublevelDamageQueue.MAX_PENDING && !pending.containsKey(key)) return;
       ShearContacts hit = pending.computeIfAbsent(key, k -> new ShearContacts());
       int point = base + (bodyA ? 9 : 12);
       hit.extend(0, data[point] + (body.comX() - body.plotCenterX()));

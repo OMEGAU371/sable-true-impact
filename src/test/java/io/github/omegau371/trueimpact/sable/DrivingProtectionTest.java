@@ -45,6 +45,7 @@ class DrivingProtectionTest {
         DeferredWorldContactQueue.clear();
         DeferredContraptionDamageQueue.clear();
         DeferredSublevelDamageQueue.clear();
+        ContactMotion.clear();
         ShearContacts.clear();
     }
 
@@ -71,6 +72,44 @@ class DrivingProtectionTest {
 
     private static void process(double[] data, BodySnapshot body, double... before) {
         SableImpactCapture.process(data, 42, 4, Map.of(body.runtimeId(), body), Map.of(body.runtimeId(), before));
+    }
+
+    @Test void slidingProducesOneCosmeticPointAndNoDamage() {
+        boolean old = ImpactRuntimeConfig.ENABLE_DAMAGE_FEEDBACK;
+        try {
+            ImpactRuntimeConfig.ENABLE_DAMAGE_FEEDBACK = true;
+            process(join(floor(1,0), floor(1,1)), body(1,100,12,0), 12,0,0,0,0,0);
+            assertNoDamage();
+            assertEquals(1, ContactMotion.scrapes.size());
+            var point = ContactMotion.scrapes.values().iterator().next();
+            assertEquals(20481032, point.bx());
+            assertEquals(128, point.by());
+            assertEquals(25000000.5, point.x());
+            assertEquals(12, point.motion().vx());
+            clear();
+            ImpactRuntimeConfig.ENABLE_DAMAGE_FEEDBACK = false;
+            process(floor(1,0), body(1,100,12,0), 12,0,0,0,0,0);
+            assertTrue(ContactMotion.scrapes.isEmpty());
+            assertNoDamage();
+        } finally {
+            ImpactRuntimeConfig.ENABLE_DAMAGE_FEEDBACK = old;
+        }
+    }
+
+    @Test void stoppedContactRetainsPreSolverVelocityAfterInputArrayIsReused() {
+        double[] before = {20, 0, 0, 0, 2, 0};
+        process(wall(1), body(1,100,0,0), before);
+        java.util.Arrays.fill(before, 0);
+        var source = DeferredSublevelDamageQueue.drainAll().getFirst().motion();
+        assertEquals(20, source.vx());
+        assertEquals(-1, source.at(25000001,35.5,10.5).z());
+    }
+
+    @Test void contactsAtDifferentBuildHeightsAreDistinct() {
+        TrueImpactBlockCallbackRegistry.record(0, -1024, 0, "a", 10);
+        TrueImpactBlockCallbackRegistry.record(0, 1024, 0, "b", 8);
+        assertEquals("a", TrueImpactBlockCallbackRegistry.at(0,-1024,0).blockId());
+        assertEquals("b", TrueImpactBlockCallbackRegistry.at(0,1024,0).blockId());
     }
 
     private static void assertNoDamage() {
@@ -154,10 +193,14 @@ class DrivingProtectionTest {
     }
 
     @Test void rotationAloneProducesATipImpactButTheRetreatingTipIsSafe() {
-        process(join(floor(1,-4), floor(1,4)), body(1,10,0,0), 0,0,0, 0,0,-3);
+        // A 9 x 1 x 1 uniform beam. Applying all 10 kg at the tip used to give 720 J,
+        // even though this beam has only 307.5 J of rotational energy.
+        double inertia = 10.0 * (81 + 1) / 12;
+        process(join(floor(1,-4), floor(1,4)), body(1,10,0,0), 0,0,0, 0,0,-3, 0.6,1/inertia,1/inertia,0,0,0);
         var world = DeferredWorldContactQueue.drainAll();
         assertEquals(1, world.size());
-        assertEquals(720, world.getFirst().kImpact(), 1e-6);
+        assertEquals(0.5 * 144 / (0.1 + 16 / inertia), world.getFirst().kImpact(), 1e-6);
+        assertTrue(world.getFirst().kImpact() < 0.5 * inertia * 9);
         var event = DeferredSublevelDamageQueue.drainAll().getFirst();
         assertEquals(4, event.cpX());
         assertEquals(-1, event.impactDirY());

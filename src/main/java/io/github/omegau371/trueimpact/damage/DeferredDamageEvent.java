@@ -18,8 +18,20 @@ public record DeferredDamageEvent(
    double contactNormalX,
    double contactNormalY,
    double contactNormalZ,
-   double tangentialSpeedMs
+   double tangentialSpeedMs,
+   PlotFace face
 ) {
+   /** Absolute plot cell overlapping this terrain cell most, captured before any breaks. */
+   public record PlotFace(int x, int y, int z) {}
+
+   public DeferredDamageEvent(long serverTick, String levelKey, String victimBlock, int posX, int posY, int posZ,
+         MaterialThresholdProfile.MaterialClass materialClass, double kImpact, double threshold,
+         VictimInfo.Source source, VictimInfo.Confidence confidence, double impactDirX, double impactDirY,
+         double impactDirZ, double contactNormalX, double contactNormalY, double contactNormalZ, double tangentialSpeedMs) {
+      this(serverTick, levelKey, victimBlock, posX, posY, posZ, materialClass, kImpact, threshold, source, confidence,
+         impactDirX, impactDirY, impactDirZ, contactNormalX, contactNormalY, contactNormalZ, tangentialSpeedMs, null);
+   }
+
    public DeferredDamageEvent(
       long serverTick,
       String levelKey,
@@ -129,7 +141,7 @@ public record DeferredDamageEvent(
          this.contactNormalX,
          this.contactNormalY,
          this.contactNormalZ,
-         this.tangentialSpeedMs
+         this.tangentialSpeedMs, this.face
       );
    }
 
@@ -152,7 +164,7 @@ public record DeferredDamageEvent(
          this.contactNormalX,
          this.contactNormalY,
          this.contactNormalZ,
-         this.tangentialSpeedMs
+         this.tangentialSpeedMs, this.face
       );
    }
 
@@ -175,7 +187,7 @@ public record DeferredDamageEvent(
          this.contactNormalX,
          this.contactNormalY,
          this.contactNormalZ,
-         this.tangentialSpeedMs
+         this.tangentialSpeedMs, this.face
       );
    }
 }

@@ -45,6 +45,7 @@ public final class SableEventBridge {
       lastPostSnaps.clear();
       tickStartVelById.clear();
       SableImpactCapture.setDragged(java.util.Set.of());
+      TrueImpactBlockCallbackRegistry.clear();
       SableImpactCapture.resetCounters();
       capturedServerThread = null;
       lastT4DiagLogTick = -1L;
@@ -76,7 +77,7 @@ public final class SableEventBridge {
       if (substep == 0) {
          SableImpactCapture.setDragged(java.util.Set.of());
          SableVictimCapture.clearForTick();
-         TrueImpactBlockCallbackRegistry.clear();
+         TrueImpactBlockCallbackRegistry.beginStep(system.getLevel().dimension().location().toString(), system.getLevel().getGameTime());
       }
 
       boolean needSnapshots = DiagnosticConfig.ENABLED && DiagnosticConfig.LOG_BODY_SNAPSHOTS;
@@ -98,7 +99,7 @@ public final class SableEventBridge {
                   }
                   if (!slc.isRemoved()) {
                      BlockPos center = slc.getPlot().getCenterBlock();
-                     TrueImpactBlockCallbackRegistry.addPlotCenter(center.getX(), center.getZ());
+                     TrueImpactBlockCallbackRegistry.addPlotCenter(center.getX(), center.getZ(), slc.getRuntimeId());
                   }
                }
 
@@ -114,7 +115,10 @@ public final class SableEventBridge {
                            if (ImpactRuntimeConfig.DRIVING_PROTECTION_ENABLED) {
                               try {
                                  Vector3d av = handle.getAngularVelocity(new Vector3d());
-                                 velocity = new double[]{lv.x, lv.y, lv.z, av.x, av.y, av.z};
+                                 var inverse = sl.getMassTracker().getInverseInertiaTensor();
+                                 velocity = inverse == null ? new double[]{lv.x, lv.y, lv.z, av.x, av.y, av.z}
+                                    : ContactMass.capture(lv.x, lv.y, lv.z, av.x, av.y, av.z,
+                                       inverse.m00(), inverse.m11(), inverse.m22(), inverse.m01(), inverse.m02(), inverse.m12());
                               } catch (Exception ignored) {
                                  // A missing spin sample must not discard the linear measurement.
                               }
@@ -269,7 +273,7 @@ public final class SableEventBridge {
                pos.getX() + box.minX - x, pos.getY() + box.minY - y, pos.getZ() + box.minZ - z,
                pos.getX() + box.maxX - x, pos.getY() + box.maxY - y, pos.getZ() + box.maxZ - z);
             if (Double.isFinite(distance)) {
-               SableImpactCapture.enqueueSingleBlockImpact(snap, levelKey, hit, energy, distance);
+               SableImpactCapture.enqueueSingleBlockImpact(snap, levelKey, hit, energy, distance, before);
                return;
             }
          }

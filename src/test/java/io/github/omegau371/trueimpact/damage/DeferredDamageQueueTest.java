@@ -18,6 +18,39 @@ class DeferredDamageQueueTest {
         DeferredDamageQueue.clear();
     }
 
+    @Test
+    void aWideHullCannotCrowdOutLaterStrikers() {
+        for (int id=0; id<45; id++) {
+            for (int j=0; j<100; j++) {
+                DeferredDamageQueue.enqueue(stoneEvent(1, id, 60, j, 4), id);
+            }
+        }
+        var hits = DeferredDamageQueue.drainAll();
+        assertEquals(64, hits.size());
+        assertEquals(45, hits.stream().map(DeferredDamageEvent::posX).distinct().count());
+        assertEquals(64 * 4, hits.stream().mapToDouble(DeferredDamageEvent::kImpact).sum());
+        assertEquals(64, hits.stream().map(e -> e.posX() + "/" + e.posZ()).distinct().count());
+        assertEquals(0, DeferredDamageQueue.stats().pending());
+    }
+
+    @Test
+    void cannotStealAnotherStrikersOnlySample() {
+        for (int i=0; i<64; i++) {
+            assertTrue(DeferredDamageQueue.enqueue(stoneEvent(1, i, 60, 1, 4), i));
+        }
+        assertFalse(DeferredDamageQueue.enqueue(stoneEvent(1, 90, 60, 1, 4), 90));
+        assertEquals(64, DeferredDamageQueue.flush());
+        assertTrue(DeferredDamageQueue.enqueue(stoneEvent(2, 90, 60, 1, 4), 90));
+    }
+
+    @Test
+    void interleavedGameTimesDoNotResetDeduplication() {
+        var first = stoneEvent(1, 8, 60, 8, 42);
+        assertTrue(DeferredDamageQueue.enqueue(first, 0));
+        assertTrue(DeferredDamageQueue.enqueue(stoneEvent(2, 8, 60, 8, 42), 1));
+        assertFalse(DeferredDamageQueue.enqueue(first, 0));
+    }
+
     // -- basic enqueue and stats ---------------------------------------------------
 
     @Test

@@ -8,7 +8,7 @@ import java.util.Map;
 import java.util.Objects;
 
 public final class DeferredSublevelDamageQueue {
-   static final int MAX_PENDING = 32;
+   public static final int MAX_PENDING = 64;
    private record BodyKey(String levelKey, int runtimeId) {}
 
    private static final LinkedHashMap<BodyKey, DeferredSublevelDamageEvent> pending = new LinkedHashMap<>();

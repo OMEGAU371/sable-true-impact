@@ -14,10 +14,16 @@ public final class TrueImpactBlockCallbackRegistry {
     */
    private static final int PLOT_HALF_SIZE = 1024;
 
-   private static final Map<Long, TrueImpactBlockCallbackRegistry.BlockContact> contactsByPos = new LinkedHashMap<>();
+   private static final it.unimi.dsi.fastutil.longs.Long2ObjectLinkedOpenHashMap<BlockContact> contactsByPos =
+      new it.unimi.dsi.fastutil.longs.Long2ObjectLinkedOpenHashMap<>();
 
    /** Plot centres (x, z) of every live sublevel this tick, refreshed by SableEventBridge.onPreStep. */
-   private static final List<int[]> plotCenters = new ArrayList<>();
+   private record Plot(int x, int z, int id) {}
+   private static final List<Plot> plotCenters = new ArrayList<>();
+   private static final Map<Integer, TerrainRecovery> candidates = new LinkedHashMap<>();
+   private static long tick;
+   private static String level;
+   private static int minX, minZ, maxX, maxZ;
 
    private TrueImpactBlockCallbackRegistry() {
    }
@@ -26,12 +32,35 @@ public final class TrueImpactBlockCallbackRegistry {
       if (isPlotSide(x, z)) {
          return;
       }
+      recordWorld(x, y, z, blockId, speed);
+   }
 
+   private static BlockContact recordWorld(int x, int y, int z, String blockId, double speed) {
       long key = posKey(x, y, z);
       TrueImpactBlockCallbackRegistry.BlockContact existing = contactsByPos.get(key);
       if (existing == null || speed > existing.speed()) {
          contactsByPos.put(key, new TrueImpactBlockCallbackRegistry.BlockContact(x, y, z, blockId, speed));
       }
+      return existing;
+   }
+
+   /** Called once for the world side of a non-thin block. The other position identifies its plot. */
+   public static void recordWorldContact(int x, int y, int z, String blockId, double speed, boolean recover,
+         int px, int py, int pz, double wx, double wy, double wz, double minSpeed) {
+      BlockContact previous = recordWorld(x, y, z, blockId, speed);
+      if (!recover || plotCenters.size() < 2 || !(speed > minSpeed) || !Double.isFinite(speed)) return;
+      Plot plot = findPlot(px, pz);
+      if (plot == null || plot.id < 0 || SableImpactCapture.protectedByStaff(plot.id)) return;
+      TerrainRecovery body = candidates.computeIfAbsent(plot.id, TerrainRecovery::new);
+      body.offer(px, py, pz, x, y, z, wx, wy, wz, speed, previous == null || !(previous.speed > minSpeed));
+   }
+
+   static Iterable<TerrainRecovery> candidates(String levelKey, long gameTime) {
+      return hasCandidates(levelKey, gameTime) ? candidates.values() : List.of();
+   }
+
+   static boolean hasCandidates(String levelKey, long gameTime) {
+      return !candidates.isEmpty() && level != null && level.equals(levelKey) && tick == gameTime;
    }
 
    /**
@@ -46,22 +75,36 @@ public final class TrueImpactBlockCallbackRegistry {
     * world border, and GameTest arenas drift across that same range. Plot membership can.
     */
    public static boolean isPlotSide(int x, int z) {
-      for (int[] c : plotCenters) {
-         if (Math.abs(x - c[0]) < PLOT_HALF_SIZE && Math.abs(z - c[1]) < PLOT_HALF_SIZE) {
-            return true;
-         }
-      }
+      return findPlot(x, z) != null;
+   }
 
-      return false;
+   private static Plot findPlot(int x, int z) {
+      // The vast majority of terrain callbacks are far outside the plots. Skip even the
+      // first plot comparison in that case, regardless of the number of active ships.
+      if (x <= minX || x >= maxX || z <= minZ || z >= maxZ) return null;
+      for (int i = 0; i < plotCenters.size(); i++) {
+         Plot c = plotCenters.get(i);
+         if (Math.abs(x - c.x) < PLOT_HALF_SIZE && Math.abs(z - c.z) < PLOT_HALF_SIZE) return c;
+      }
+      return null;
    }
 
    public static void addPlotCenter(int x, int z) {
-      plotCenters.add(new int[]{x, z});
+      addPlotCenter(x, z, -1);
+   }
+
+   static void addPlotCenter(int x, int z, int runtimeId) {
+      boolean first = plotCenters.isEmpty();
+      minX = first ? x - PLOT_HALF_SIZE : Math.min(minX, x - PLOT_HALF_SIZE);
+      minZ = first ? z - PLOT_HALF_SIZE : Math.min(minZ, z - PLOT_HALF_SIZE);
+      maxX = first ? x + PLOT_HALF_SIZE : Math.max(maxX, x + PLOT_HALF_SIZE);
+      maxZ = first ? z + PLOT_HALF_SIZE : Math.max(maxZ, z + PLOT_HALF_SIZE);
+      plotCenters.add(new Plot(x, z, runtimeId));
    }
 
    public static List<TrueImpactBlockCallbackRegistry.BlockContact> snapshotAndClear() {
       List<TrueImpactBlockCallbackRegistry.BlockContact> copy = new ArrayList<>(contactsByPos.values());
-      contactsByPos.clear();
+      clearContacts();
       return copy;
    }
 
@@ -73,9 +116,21 @@ public final class TrueImpactBlockCallbackRegistry {
       return !contactsByPos.isEmpty();
    }
 
-   public static void clear() {
+   static void beginStep(String levelKey, long gameTime) {
+      clear();
+      level = levelKey;
+      tick = gameTime;
+   }
+
+   static void clearContacts() {
       contactsByPos.clear();
+      candidates.clear();
+   }
+
+   public static void clear() {
+      clearContacts();
       plotCenters.clear();
+      level = null;
    }
 
    /**
@@ -84,7 +139,7 @@ public final class TrueImpactBlockCallbackRegistry {
     * apart than that collided.
     */
    private static long posKey(int x, int y, int z) {
-      return (long)(x & 67108863) << 37 | (long)(y & 2047) << 26 | (long)(z & 67108863);
+      return (long)(x & 67108863) << 38 | (long)(y & 4095) << 26 | (long)(z & 67108863);
    }
 
    public static record BlockContact(int posX, int posY, int posZ, String blockId, double speed) {

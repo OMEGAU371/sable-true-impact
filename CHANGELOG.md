@@ -6,6 +6,18 @@ Version scheme: `MAJOR.MINOR.PATCH-PHASE[-build]`
 
 ---
 
+## [0.5.24-delta] — 2026-12-30
+
+### Added
+- Block-textured impact debris inherits the moving contact's linear and angular velocity. Metal scrapes can spark, while stationary terrain contributes no inherited motion.
+- Batch nearby effects per viewer and cap new particles by frame, tick, distance and the player's particle setting. Group impact sounds and suppress duplicate vanilla debris on TI breaks.
+
+### Fixed
+- Distribute level floor impacts over verified supporting faces, including separate rails and offset supports. Pair material strength in both directions and propagate fractures from each loaded cell.
+- Recover missing hulls from verified voxel callbacks when the shared native contact list fills. Bound sampling and reserve terrain queue slots across strikers.
+- Limit rotating impacts using contact inertia. Account for structural damage in penetration work, require an open path and preserve tangential velocity.
+- Reduce allocations when collecting terrain contacts and looking up striker strength.
+
 ## [0.5.23-delta] — 2026-12-30
 
 ### Added

@@ -1,0 +1,58 @@
+package io.github.omegau371.trueimpact.physics;
+
+import java.util.random.RandomGenerator;
+
+/** World-space fragment motion. The sampler converts metres/second to blocks/tick once. */
+public record FragmentMotion(double x, double y, double z) {
+   public static final FragmentMotion STILL = new FragmentMotion(0, 0, 0);
+   public static final FragmentMotion UP = new FragmentMotion(0, 1, 0);
+   private static final double MAX_SPEED = 40.0; // m/s, bound the swept particle AABB
+   private static final double REST_SPEED = 0.015; // blocks/tick
+
+   public FragmentMotion scaled(double factor) {
+      return new FragmentMotion(x * factor, y * factor, z * factor);
+   }
+
+   public double lengthSquared() {
+      return x * x + y * y + z * z;
+   }
+
+   public FragmentMotion unitOrUp() {
+      double square = lengthSquared();
+      return square > 1.0e-12 && Double.isFinite(square) ? scaled(1.0 / Math.sqrt(square)) : UP;
+   }
+
+   /** Only a moving source contributes bulk motion. Terrain receives the local spray alone. */
+   public static FragmentMotion inherit(boolean moving, double vx, double vy, double vz) {
+      if (!moving) return STILL;
+      var v = new FragmentMotion(vx, vy, vz);
+      double square = v.lengthSquared();
+      if (!Double.isFinite(square)) return STILL;
+      double scale = square > MAX_SPEED * MAX_SPEED ? MAX_SPEED / Math.sqrt(square) : 1;
+      return v.scaled(scale / 20.0);
+   }
+
+   /** Sample a disk tangent to the contact. A symmetric disk adds no mean lateral impulse. */
+   public FragmentMotion spray(FragmentMotion normal, double strength, RandomGenerator random) {
+      // Pick a well-conditioned tangent even at poles.
+      var u = (Math.abs(normal.x) < 0.8
+         ? new FragmentMotion(0, normal.z, -normal.y)
+         : new FragmentMotion(-normal.z, 0, normal.x)).unitOrUp();
+      var v = new FragmentMotion(normal.y * u.z - normal.z * u.y,
+         normal.z * u.x - normal.x * u.z, normal.x * u.y - normal.y * u.x);
+      double angle = random.nextDouble() * 2 * Math.PI;
+      double radius = strength * Math.sqrt(random.nextDouble());
+      double a = Math.cos(angle) * radius;
+      double b = Math.sin(angle) * radius;
+      double out = strength * (0.35 + random.nextDouble() * 0.65);
+      return new FragmentMotion(x + normal.x * out + u.x * a + v.x * b,
+         y + normal.y * out + u.y * a + v.y * b, z + normal.z * out + u.z * a + v.z * b);
+   }
+
+   /** Return the next velocity component after the world clipped a requested displacement. */
+   public static double rebound(double requested, double actual, double restitution) {
+      if (requested == actual) return requested * 0.98;
+      double result = -requested * restitution;
+      return Math.abs(result) < REST_SPEED ? 0 : result;
+   }
+}

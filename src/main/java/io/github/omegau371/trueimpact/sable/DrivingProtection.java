@@ -41,8 +41,22 @@ final class DrivingProtection {
 
       // Rapier reports each body's contact point relative to its centre of mass.
       // A world point is never used as a lever arm, even at the world border.
-      Motion ma = motion(a, va, data, base + 9);
-      Motion mb = motion(b, vb, data, base + 12);
+      Motion ma = motion(a, va, data[base+9], data[base+10], data[base+11]);
+      Motion mb = motion(b, vb, data[base+12], data[base+13], data[base+14]);
+      return ContactMass.limit(evaluate(ma, mb, nx, ny, nz, minSpeed),
+         a, va, data[base+9], data[base+10], data[base+11],
+         b, vb, data[base+12], data[base+13], data[base+14]);
+   }
+
+   /** Same approach and compression test for a corroborated full-cube terrain contact. */
+   static Hit terrain(BodySnapshot body, double[] start, double cx, double cy, double cz,
+         double nx, double ny, double nz, double minSpeed) {
+      if (body == null || !valid(body, start)) return null;
+      return ContactMass.limit(evaluate(motion(body, start, cx, cy, cz), Motion.STATIONARY, nx, ny, nz, minSpeed),
+         body, start, cx, cy, cz, null, null, 0, 0, 0);
+   }
+
+   private static Hit evaluate(Motion ma, Motion mb, double nx, double ny, double nz, double minSpeed) {
       double vx = ma.vx - mb.vx, vy = ma.vy - mb.vy, vz = ma.vz - mb.vz;
       double closing = vx * nx + vy * ny + vz * nz;
       if (!(closing > minSpeed)) return null;
@@ -100,9 +114,9 @@ final class DrivingProtection {
       static final Motion STATIONARY = new Motion(0, 0, 0, 0, 0, 0);
    }
 
-   private static Motion motion(BodySnapshot body, double[] start, double[] data, int point) {
+   private static Motion motion(BodySnapshot body, double[] start, double cx, double cy, double cz) {
       if (body == null) return Motion.STATIONARY;
-      double[] r = SableImpactCapture.rotateVec(body, data[point], data[point + 1], data[point + 2]);
+      double[] r = SableImpactCapture.rotateVec(body, cx, cy, cz);
       // Legacy snapshots only supplied linear velocity. Never invent a change of spin.
       double wx = start.length >= 6 ? start[3] : body.angVelX();
       double wy = start.length >= 6 ? start[4] : body.angVelY();

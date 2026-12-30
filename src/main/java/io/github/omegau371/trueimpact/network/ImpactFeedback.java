@@ -1,0 +1,88 @@
+package io.github.omegau371.trueimpact.network;
+
+import io.github.omegau371.trueimpact.damage.ImpactRuntimeConfig;
+import io.github.omegau371.trueimpact.physics.FragmentMotion;
+import io.github.omegau371.trueimpact.physics.RigidMotion;
+import java.util.ArrayList;
+import java.util.IdentityHashMap;
+import java.util.Map;
+import net.minecraft.core.particles.BlockParticleOption;
+import net.minecraft.core.particles.ParticleTypes;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.Vec3;
+import net.neoforged.neoforge.network.PacketDistributor;
+import net.neoforged.neoforge.network.registration.NetworkRegistry;
+
+/** Cosmetic only. Keep the damage queues independent of distance, settings and network support. */
+public final class ImpactFeedback {
+    private ImpactFeedback() {}
+    private record Batch(ServerLevel level, ArrayList<ImpactBurst> items) {}
+    private static final Map<ServerPlayer, Batch> pending = new IdentityHashMap<>();
+
+    public static void offer(ServerLevel level, BlockState state, Vec3 point, RigidMotion motion,
+                             double nx, double ny, double nz, double energy, int flags) {
+        if (!ImpactRuntimeConfig.ENABLE_DAMAGE_FEEDBACK || state.isAir() || level.players().isEmpty()) return;
+        var v = motion == null ? FragmentMotion.STILL : motion.at(point.x, point.y, point.z);
+        if (motion != null) flags |= ImpactBurst.MOVING;
+        double n = Math.sqrt(nx*nx + ny*ny + nz*nz);
+        if (!(n > 0) || !Double.isFinite(n)) { nx = nz = 0; ny = n = 1; }
+        var b = new ImpactBurst(state, point.x, point.y, point.z, (float)v.x(), (float)v.y(), (float)v.z(),
+            (float)(nx/n), (float)(ny/n), (float)(nz/n), (float)energy, flags);
+        if (!b.valid()) return;
+        int limit = Math.min(BurstPacket.MAX, ImpactRuntimeConfig.FEEDBACK_BUDGET_PER_TICK);
+        if (limit <= 0) return;
+        for (ServerPlayer viewer : level.players()) {
+            if (viewer.distanceToSqr(point) > 48 * 48) continue;
+            var batch = pending.get(viewer);
+            if (batch == null || batch.level() != level) {
+                batch = new Batch(level, new ArrayList<>(limit));
+                pending.put(viewer, batch);
+            }
+            var list = batch.items();
+            double score = priority(viewer, b);
+            int index = 0;
+            while (index < list.size() && priority(viewer, list.get(index)) >= score) index++;
+            if (index >= limit) continue;
+            list.add(index, b);
+            if (list.size() > limit) list.removeLast();
+        }
+    }
+
+    private static double priority(ServerPlayer player, ImpactBurst b) {
+        double base = (b.flags() & ImpactBurst.BREAK) != 0 ? 4 : (b.flags() & ImpactBurst.SCRAPE) == 0 ? 1 : 0.1;
+        return base * (1 + Math.min(1, b.energy()/2000)) / (1 + player.distanceToSqr(b.x(), b.y(), b.z()) / 144);
+    }
+
+    public static void flush() {
+        try {
+            for (var entry : pending.entrySet()) {
+                var player = entry.getKey();
+                if (player.isRemoved() || player.hasDisconnected() || player.level() != entry.getValue().level()) continue;
+                if (NetworkRegistry.hasChannel(player.connection, BurstPacket.TYPE.id())) {
+                    PacketDistributor.sendToPlayer(player,
+                        new BurstPacket(player.level().dimension().location(), entry.getValue().items()));
+                } else {
+                    // Older clients have no local budget. Use one small vanilla burst at most.
+                    var b = entry.getValue().items().getFirst();
+                    player.serverLevel().sendParticles(player, new BlockParticleOption(ParticleTypes.BLOCK, b.state()),
+                        false, b.x(), b.y(), b.z(), 3, .1, .1, .1, .02);
+                }
+            }
+        } finally {
+            clear();
+        }
+    }
+
+    // Group adjacent breaks in the same 4-block cell. Never retain a level over a tick boundary.
+    private static final Map<ServerLevel, java.util.Set<Long>> sounds = new IdentityHashMap<>();
+
+    static boolean allowSound(ServerLevel level, Vec3 point) {
+        if (level.players().isEmpty()) return false;
+        var cells = sounds.computeIfAbsent(level, ignored -> new java.util.HashSet<>());
+        return cells.size() < 8 && cells.add(net.minecraft.core.BlockPos.containing(point.scale(.25)).asLong());
+    }
+
+    public static void clear() { pending.clear(); sounds.clear(); }
+}

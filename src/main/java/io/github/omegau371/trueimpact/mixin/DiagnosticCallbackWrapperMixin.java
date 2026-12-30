@@ -13,6 +13,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.level.EmptyBlockGetter;
+import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.shapes.CollisionContext;
 import net.minecraft.world.phys.shapes.VoxelShape;
@@ -134,31 +135,51 @@ public abstract class DiagnosticCallbackWrapperMixin {
       private final BlockSubLevelCollisionCallback delegate;
       private final BlockState state;
       private final String levelClass;
+      private final String blockId;
 
       TrueImpactWrapper(BlockSubLevelCollisionCallback delegate, BlockState state, String levelClass) {
          this.delegate = delegate;
          this.state = state;
          this.levelClass = levelClass;
+         ResourceLocation loc = BuiltInRegistries.BLOCK.getKey(state.getBlock());
+         this.blockId = loc != null ? loc.toString() : "unknown";
       }
 
       public CollisionResult sable$onCollision(BlockPos pos, BlockPos otherPos, Vector3d velocity, double speed) {
-         ResourceLocation loc = BuiltInRegistries.BLOCK.getKey(this.state.getBlock());
-         String blockId = loc != null ? loc.toString() : "unknown";
+         CollisionResult result = this.delegate != null ? this.delegate.sable$onCollision(pos, otherPos, velocity, speed) : CollisionResult.NONE;
+         if (result.removeCollision()) return result;
+         boolean posLooksWorld = !TrueImpactBlockCallbackRegistry.isPlotSide(pos.getX(), pos.getZ());
+         double minSpeed = ImpactRuntimeConfig.DRIVING_MIN_NORMAL_SPEED_MS;
+         // A resting manifold can invoke this hook thousands of times. Keep the victim
+         // identity for native contacts, but skip shape queries and map entries when
+         // this callback cannot provide evidence of a damaging approach.
+         if (ImpactRuntimeConfig.DRIVING_PROTECTION_ENABLED && speed <= minSpeed
+               && !ImpactRuntimeConfig.LOG_BLOCK_CALLBACK && !DiagnosticConfig.ENABLED) {
+            SableVictimCapture.captureCallbackBlock(blockId, pos.getX(), pos.getY(), pos.getZ(), posLooksWorld);
+            return result;
+         }
+         boolean recover = false;
          boolean isThinBlock = false;
          double shapeMaxY = Double.NaN;
          boolean shapeEmpty = false;
 
-         try {
+         if (posLooksWorld || ImpactRuntimeConfig.LOG_BLOCK_CALLBACK) try {
             VoxelShape shape = this.state.getCollisionShape(EmptyBlockGetter.INSTANCE, pos, CollisionContext.empty());
             shapeEmpty = shape.isEmpty();
             shapeMaxY = shapeEmpty ? Double.NaN : shape.bounds().maxY;
             boolean isTrackBlock = blockId.startsWith("create:track");
             isThinBlock = !shapeEmpty && shapeMaxY < 0.5 && !isTrackBlock;
+            recover = ImpactRuntimeConfig.DRIVING_PROTECTION_ENABLED && otherPos != null
+               && speed > minSpeed && Block.isShapeFullBlock(shape);
          } catch (Throwable var16) {
          }
 
-         if (!isThinBlock) {
-            TrueImpactBlockCallbackRegistry.record(pos.getX(), pos.getY(), pos.getZ(), blockId, speed);
+         if (posLooksWorld && !isThinBlock) {
+            // Sable passes the impact position in this block's coordinate system. On the
+            // terrain side it is a world point, despite the old parameter name.
+            TrueImpactBlockCallbackRegistry.recordWorldContact(pos.getX(), pos.getY(), pos.getZ(), blockId, speed,
+               recover, recover ? otherPos.getX() : 0, recover ? otherPos.getY() : 0, recover ? otherPos.getZ() : 0,
+               velocity.x, velocity.y, velocity.z, minSpeed);
          }
 
          if (ImpactRuntimeConfig.LOG_BLOCK_CALLBACK) {
@@ -198,7 +219,6 @@ public abstract class DiagnosticCallbackWrapperMixin {
                );
          }
 
-         boolean posLooksWorld = !TrueImpactBlockCallbackRegistry.isPlotSide(pos.getX(), pos.getZ());
          SableVictimCapture.captureCallbackBlock(blockId, pos.getX(), pos.getY(), pos.getZ(), posLooksWorld);
          if (DiagnosticConfig.is(DiagnosticConfig.LOG_T1_CALLBACK_THREAD)) {
             Thread cb = Thread.currentThread();
@@ -216,7 +236,7 @@ public abstract class DiagnosticCallbackWrapperMixin {
          }
 
          if (DiagnosticConfig.is(DiagnosticConfig.LOG_T2_CALLBACK_COORD)) {
-            boolean mayBeEmbedded = TrueImpactBlockCallbackRegistry.isPlotSide(pos.getX(), pos.getZ());
+            boolean mayBeEmbedded = !posLooksWorld;
             ExperimentLog.info(
                "[T-2] pos_raw=({},{},{}) velocity=({},{},{}) speed={} mayBeEmbedded={} blockState={}",
                pos.getX(),
@@ -231,7 +251,7 @@ public abstract class DiagnosticCallbackWrapperMixin {
             );
          }
 
-         return this.delegate != null ? this.delegate.sable$onCollision(pos, otherPos, velocity, speed) : CollisionResult.NONE;
+         return result;
       }
    }
 }

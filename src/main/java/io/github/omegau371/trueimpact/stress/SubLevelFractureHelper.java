@@ -3,6 +3,8 @@ package io.github.omegau371.trueimpact.stress;
 import dev.ryanhcode.sable.sublevel.ServerSubLevel;
 import dev.ryanhcode.sable.sublevel.plot.EmbeddedPlotLevelAccessor;
 import io.github.omegau371.trueimpact.TrueImpactMod;
+import io.github.omegau371.trueimpact.damage.DeferredSublevelDamageEvent;
+import io.github.omegau371.trueimpact.sable.SableFeedback;
 import io.github.omegau371.trueimpact.damage.DisguisedMaterialResolver;
 import io.github.omegau371.trueimpact.damage.ImpactRuntimeConfig;
 import io.github.omegau371.trueimpact.damage.MaterialThresholdProfile;
@@ -33,6 +35,12 @@ public final class SubLevelFractureHelper {
       double cpY,
       double cpZ
    ) {
+      execute(parent, accessor, hostLevel, plotCenter, localX, localY, localZ, kImpact, cpX, cpY, cpZ, null);
+   }
+
+   public static void execute(ServerSubLevel parent, EmbeddedPlotLevelAccessor accessor, ServerLevel hostLevel,
+      BlockPos plotCenter, int localX, int localY, int localZ, double kImpact, double cpX, double cpY,
+      double cpZ, DeferredSublevelDamageEvent hit) {
       if (!ImpactRuntimeConfig.ENABLE_BLOCK_BREAKING || !ImpactRuntimeConfig.ENABLE_STRESS_FRACTURE
             || !Double.isFinite(kImpact) || kImpact <= 0.0 || parent.isRemoved()) return;
 
@@ -71,7 +79,7 @@ public final class SubLevelFractureHelper {
             var tool = TrueImpactMod.resolveDropTool(kImpact);
             BlockState state = original.state();
             var entity = state.hasBlockEntity() ? hostLevel.getBlockEntity(abs) : null;
-            if (!accessor.destroyBlock(local, false, null, 512)) continue;
+            if (!SableFeedback.destroy(hostLevel, parent, abs, original.cover(), hit, kImpact, 0)) continue;
             clearDamage(parent.getRuntimeId(), local, abs, hostLevel);
 
             if (tool != null) Block.dropResources(state, hostLevel, abs, entity, null, tool);
