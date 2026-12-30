@@ -47,6 +47,13 @@ class FireSourceTest {
          < vanilla("candle", "lit", "true", "candles", "4").limit());
    }
 
+   @Test void aCandleCakeHasOnlyOneFlameRegardlessOfCakeVolume() {
+      var candle = vanilla("white_candle_cake", "lit", "true");
+      assertEquals(1, candle.airborne(15));
+      assertEquals(FireSource.Part.FLAME, candle.part(0));
+      assertNull(vanilla("candle_cake", "lit", "false"));
+   }
+
    @Test void preserveFuelAndHousingInASharedAllowance() {
       for (String path : List.of("campfire", "soul_campfire", "torch", "wall_torch", "soul_torch",
          "soul_wall_torch", "lantern", "soul_lantern", "jack_o_lantern", "furnace", "candle")) {

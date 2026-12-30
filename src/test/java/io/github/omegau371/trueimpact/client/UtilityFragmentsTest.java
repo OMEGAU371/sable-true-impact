@@ -36,6 +36,36 @@ class UtilityFragmentsTest {
    }
 
    @Test
+   void slattedCompostersHaveNoMetalAndOnlyRipeCompostYieldsMeal() {
+      var random = new java.util.Random(808);
+      int previous = 0;
+      for (int level = 0; level <= 8; level++) {
+         var state = property("level", String.valueOf(level));
+         int contents = 0;
+         boolean vanilla = false;
+         for (int i = 0; i < 12; i++) {
+            var part = piece("composter", state, i);
+            if (part == UTIL_COMPOST || part == UTIL_MEAL) {
+               assertTrue(level > 0);
+               var v = ModelGrid.compostSample(level, random);
+               assertTrue(Math.abs(v.x()) < .375 && Math.abs(v.z()) < .375);
+               assertTrue(v.y() > -.375 && v.y() * 16 + 8 < 2 * Math.min(level, 7) + 1);
+               contents++;
+            } else {
+               assertTrue(part == null || part == SPLINTER || GenericFragments.isGeneric(part));
+               vanilla |= part == null;
+            }
+         }
+         assertTrue(vanilla && contents >= previous && contents <= 6);
+         assertEquals(level == 8, pieces("composter", state).contains(UTIL_MEAL));
+         previous = contents;
+         var grid = new ModelGrid();
+         grid.fillComposter(level);
+         assertEquals(144 * Math.max(0, 2 * Math.min(level, 7) - 1), grid.cells().length);
+      }
+   }
+
+   @Test
    void onlyRegisteredIdsSelectUtilityParts() {
       for (String path : new String[]{"chest", "trapped_chest", "lectern", "soul_wall_torch",
             "potted_wither_rose", "bamboo_wall_hanging_sign", "blast_furnace", "vault", "conduit"}) {
@@ -84,10 +114,11 @@ class UtilityFragmentsTest {
    void heatAndLightFollowTheCurrentBlockState() {
       var lit = property("lit", "true");
       for (String path : new String[]{"furnace", "blast_furnace", "smoker", "campfire", "candle",
-            "blue_candle", "black_candle_cake"}) {
+            "blue_candle"}) {
          assertFalse(pieces(path, EMPTY).contains(UTIL_CINDER), path);
          assertSame(UTIL_CINDER, piece(path, lit, 0), path);
       }
+      assertFalse(pieces("black_candle_cake", lit).contains(UTIL_CINDER));
       assertSame(UTIL_SOUL_CINDER, piece("soul_campfire", lit, 0));
       assertFalse(pieces("soul_campfire", flags("lit", "waterlogged")).contains(UTIL_SOUL_CINDER));
       assertFalse(pieces("red_candle", flags("lit", "waterlogged")).contains(UTIL_CINDER));

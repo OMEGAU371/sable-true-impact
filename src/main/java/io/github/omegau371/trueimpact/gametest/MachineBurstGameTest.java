@@ -64,6 +64,14 @@ public final class MachineBurstGameTest {
             helper.assertTrue(!buffer.isReadable() && legacy.bursts().size() == items.size()
                 && legacy.bursts().stream().allMatch(b -> b.machine() == MachineEffect.NONE),
                 "Legacy packet must end before optional motion and contents");
+            buffer.clear();
+            devices.set(0, devices.get(0).withPose(new FragmentPose(Blocks.OAK_FENCE.defaultBlockState(),
+                new Vec3(0, 1, 0), new Vec3(-1, 0, 0))));
+            devices.set(11, devices.get(11).withPose(new FragmentPose(null, new Vec3(0, 0, -1), new Vec3(0, 1, 0))));
+            var geometry = new GeometryBurstPacket(new BurstPacket(batch.dimension(), devices));
+            GeometryBurstPacket.CODEC.encode(buffer, geometry);
+            helper.assertTrue(GeometryBurstPacket.CODEC.decode(buffer).equals(geometry) && !buffer.isReadable(),
+                "Shape and local axes must survive alongside rotation, signal and liquid data");
         } finally {
             buffer.release();
         }

@@ -24,6 +24,8 @@ public record BurstPacket(ResourceLocation dimension, List<ImpactBurst> bursts) 
     public static void register(RegisterPayloadHandlersEvent event) {
         var registrar = event.registrar("1").optional();
         registrar.playToClient(TYPE, CODEC, (packet, context) -> packet.emit(context.player().level().dimension().location()));
+        registrar.playToClient(GeometryBurstPacket.TYPE, GeometryBurstPacket.CODEC, (packet, context) ->
+            packet.batch().emit(context.player().level().dimension().location()));
         registrar.playToClient(DeviceBurstPacket.TYPE, DeviceBurstPacket.CODEC, (packet, context) ->
             packet.batch().emit(context.player().level().dimension().location()));
         registrar.playToClient(MachineBurstPacket.TYPE, MachineBurstPacket.CODEC, (packet, context) ->

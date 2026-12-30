@@ -96,6 +96,30 @@ class DrivingProtectionTest {
         }
     }
 
+    @Test void fastEffectsUseApproachRatherThanMassOrTangentialMotion() {
+        process(wall(1), body(1,10000,0,28), 4,28,0);
+        assertFalse(DeferredSublevelDamageQueue.drainAll().getFirst().fastImpact());
+        assertFalse(DeferredWorldContactQueue.drainAll().getFirst().fastImpact());
+        clear();
+        process(wall(1), body(1,10,0,0), 10,0,0);
+        assertTrue(DeferredSublevelDamageQueue.drainAll().getFirst().fastImpact());
+        assertTrue(DeferredWorldContactQueue.drainAll().getFirst().fastImpact());
+    }
+
+    @Test void twoFastBodiesNeedRelativeSpeedAtTheContact() {
+        double[] data = {1, 2, 40000, 1,0,0, -1,0,0, .5,0,0, -.5,0,0};
+        var a = body(1,100,20,0);
+        var b = body(2,100,20,0);
+        for (double closing : new double[]{5, 15}) {
+            var hit = DrivingProtection.evaluate(data, 0, a, b,
+                Map.of(1,new double[]{20 + closing,0,0}, 2,new double[]{20,0,0}), 2);
+            assertNotNull(hit);
+            assertEquals(closing, hit.closingSpeed());
+            assertEquals(closing >= 10, hit.fastImpact());
+            assertEquals(hit.fastImpact(), hit.reversed().fastImpact());
+        }
+    }
+
     @Test void stoppedContactRetainsPreSolverVelocityAfterInputArrayIsReused() {
         double[] before = {20, 0, 0, 0, 2, 0};
         process(wall(1), body(1,100,0,0), before);
@@ -202,6 +226,8 @@ class DrivingProtectionTest {
         assertEquals(0.5 * 144 / (0.1 + 16 / inertia), world.getFirst().kImpact(), 1e-6);
         assertTrue(world.getFirst().kImpact() < 0.5 * inertia * 9);
         var event = DeferredSublevelDamageQueue.drainAll().getFirst();
+        assertTrue(event.fastImpact());
+        assertTrue(world.getFirst().fastImpact());
         assertEquals(4, event.cpX());
         assertEquals(-1, event.impactDirY());
         assertNotNull(ShearContacts.take(event));
@@ -215,6 +241,7 @@ class DrivingProtectionTest {
             Map.of(1,new double[]{30,-1,0}, 2,new double[]{10,0,0}));
         var impacts = DeferredDamageQueue.drainAll();
         assertEquals(1, impacts.size());
+        assertTrue(impacts.getFirst().withThreshold(200).withKImpact(80).withDirection(0,1,0).fastImpact());
         assertEquals("minecraft:stone", impacts.getFirst().victimBlock());
         assertEquals(500, impacts.getFirst().kImpact(), 1e-6);
         assertEquals(2, DeferredSublevelDamageQueue.drainAll().getFirst().sublevelRuntimeId());

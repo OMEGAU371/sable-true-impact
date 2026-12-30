@@ -6,6 +6,24 @@ Version scheme: `MAJOR.MINOR.PATCH-PHASE[-build]`
 
 ---
 
+## [0.5.36-delta] — 2026-12-31
+
+### Added
+
+- Add a client configuration with six density presets, lifetime, spread, launch force, debris physics, local mining particles and per-block and per-mod style rules. Mining effects default to on and follow tool progress at the struck face.
+- Infer unknown materials from synced crafting and stonecutting recipes, tags and sound types. Eight new neutral sprites take the block colour when there is no reliable match.
+- Give cake five new sprites. Crumbs, sponge, cream and cherry pieces start on the remaining slices. Cream sticks briefly to walls, runs down and spreads on the floor. A lit candle cake emits one wisp. Retire the old icing and crumb sprites.
+- Resolve the 510 entries left in the previous material audit. The tested registry covers 1,844 IDs, including technical blocks with explicit exclusions. Add 84 sprites for natural materials, masonry, machinery and levitite blend.
+- Estimate occupied volume from baked block models at 16 cells per axis. Sample solid debris from the same geometry, including multipart fences, stairs, perforated panels, grates and open containers. Open faces use visible texels. Special renderers may use shape estimates.
+- Send the physical state and orientation when a cover or rotation needs them. Older clients can receive the existing feedback packets.
+
+### Changed
+
+- Require a verified scrape or at least 10 blocks/s of normal approach on a confirmed impact for ferrous sparks. Carry that decision separately from damage energy and inherited velocity. Mixed iron fittings throw fewer sparks.
+- Remove metal hoops from composters. Separate the slatted wood from the filled cavity and reserve bone meal for mature compost.
+- Tint iron doors, trapdoors, bars and heavy pressure plate fragments from their own material and mix in vanilla chips. Keep the tangential speed cap on rotating pieces near the outer edge of a model.
+- Redraw all 60 sand frames in five sizes with taller, overlapping clusters. Mix smaller native sizes into large clouds within the existing allowance. Retain the charge pattern of redstone dust. These visual changes leave damage and gravity unchanged.
+
 ## [0.5.35-delta] — 2026-12-31
 
 ### Added

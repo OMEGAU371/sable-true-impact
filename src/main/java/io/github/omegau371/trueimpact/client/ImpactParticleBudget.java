@@ -1,5 +1,7 @@
 package io.github.omegau371.trueimpact.client;
 
+import io.github.omegau371.trueimpact.ParticleSettings.Density;
+
 /** Share one allowance across chips, sparks and dust. Also cap ticks processed in a single frame. */
 final class ImpactParticleBudget {
    static final int FULL = 48;
@@ -36,7 +38,13 @@ final class ImpactParticleBudget {
 
    int takeImpact(long gameTick, long now, int limit, int fps, double distanceSquared, double power,
                   boolean broken, boolean scrape, boolean strong, int sources, int sourceLimit, FragmentVolume volume) {
-      if (sources <= 0 || !Double.isFinite(power) || !(distanceSquared >= 0)) return 0;
+      return takeImpact(gameTick, now, limit, fps, distanceSquared, power, broken, scrape, strong, sources, sourceLimit, volume, Density.DEFAULT);
+   }
+
+   int takeImpact(long gameTick, long now, int limit, int fps, double distanceSquared, double power,
+                  boolean broken, boolean scrape, boolean strong, int sources, int sourceLimit,
+                  FragmentVolume volume, Density density) {
+      if (density == Density.OFF || sources <= 0 || !Double.isFinite(power) || !(distanceSquared >= 0)) return 0;
       power = Math.clamp(power, 0, 1);
       boolean slow = stressed(now, fps);
       int cap = Math.min(FULL, limit);
@@ -54,7 +62,7 @@ final class ImpactParticleBudget {
          }
       }
       // Limit thin materials before charging the shared allowance, leaving room for other sources.
-      return grant(gameTick, cap, distanceSquared, Math.min(volume.amount(requested), sourceLimit), strong || broken, scrape, slow, sources);
+      return grant(gameTick, cap, distanceSquared, Math.min(density.amount(volume.amount(requested)), sourceLimit), strong || broken, scrape, slow, sources);
    }
 
    private boolean stressed(long now, int fps) {

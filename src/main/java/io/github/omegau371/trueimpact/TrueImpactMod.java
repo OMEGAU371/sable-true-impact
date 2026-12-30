@@ -163,6 +163,7 @@ public class TrueImpactMod {
 
    public TrueImpactMod(IEventBus modBus, ModContainer container) {
       container.registerConfig(Type.SERVER, TrueImpactConfig.SPEC);
+      container.registerConfig(Type.CLIENT, ParticleConfig.SPEC);
       LOGGER.info("True Impact {} initializing", TrueImpactVersion.VERSION);
       modBus.addListener(TrueImpactMod::onConfigLoad);
       modBus.addListener(TrueImpactMod::onConfigReload);
@@ -426,7 +427,8 @@ public class TrueImpactMod {
                            ItemStack dropTool = resolveDropTool(e.kImpact());
                            BlockEntity be = dropTool != null && bs.hasBlockEntity() ? level.getBlockEntity(breakPos) : null;
                            blockBroken = ImpactBreak.destroy(level, breakPos, DisguisedMaterialResolver.resolve(level, breakPos, bs),
-                              Vec3.atCenterOf(breakPos), null, -e.impactDirX(), -e.impactDirY(), -e.impactDirZ(), e.kImpact(), 0);
+                              Vec3.atCenterOf(breakPos), null, -e.impactDirX(), -e.impactDirY(), -e.impactDirZ(), e.kImpact(),
+                              e.fastImpact() ? ImpactBurst.FAST_IMPACT : 0);
                            if (blockBroken) {
                               if (dropTool != null) Block.dropResources(bs, level, breakPos, be, null, dropTool);
                               CrackOverlayTracker.removeEntry(snap.key());
@@ -512,7 +514,7 @@ public class TrueImpactMod {
       for (var hit : contacts) {
          var pos = BlockPos.containing(hit.worldCpX(), hit.worldCpY() - .1, hit.worldCpZ());
          merged.merge(new WorldTarget(hit.levelKey(), pos), hit, (a, b) -> new DeferredWorldContactEvent(
-            a.levelKey(), a.worldCpX(), a.worldCpY(), a.worldCpZ(), a.kImpact() + b.kImpact(), a.sourceId()));
+            a.levelKey(), a.worldCpX(), a.worldCpY(), a.worldCpZ(), a.kImpact() + b.kImpact(), a.sourceId(), a.fastImpact() || b.fastImpact()));
       }
       double scale = 1;
       try {
@@ -530,9 +532,10 @@ public class TrueImpactMod {
          String id = BuiltInRegistries.BLOCK.getKey(state.getBlock()).toString();
          var material = MaterialThresholdProfile.classify(id);
          double threshold = MaterialThresholdProfile.threshold(material) * MaterialThresholdProfile.breakMultiplier(material);
-         DeferredDamageQueue.enqueue(new DeferredDamageEvent(server.getTickCount(), hit.levelKey(), id,
+         var terrainHit = new DeferredDamageEvent(server.getTickCount(), hit.levelKey(), id,
             pos.getX(), pos.getY(), pos.getZ(), material, hit.kImpact() * scale, threshold,
-            VictimInfo.Source.CONTACT_POINT_SAMPLE, VictimInfo.Confidence.APPROX), hit.sourceId());
+            VictimInfo.Source.CONTACT_POINT_SAMPLE, VictimInfo.Confidence.APPROX);
+         DeferredDamageQueue.enqueue(hit.fastImpact() ? terrainHit.withFastImpact() : terrainHit, hit.sourceId());
       }
    }
 
@@ -1101,7 +1104,8 @@ public class TrueImpactMod {
 
                                  BlockEntity be = dropTool != null && ws.hasBlockEntity() ? level.getBlockEntity(wp) : null;
                                  if (!ImpactBreak.destroy(level, wp, worldMaterial, Vec3.atCenterOf(wp), null,
-                                       -event.impactDirX(), -event.impactDirY(), -event.impactDirZ(), effectiveBreakJ, 0)) break;
+                                       -event.impactDirX(), -event.impactDirY(), -event.impactDirZ(), effectiveBreakJ,
+                                       event.fastImpact() ? ImpactBurst.FAST_IMPACT : 0)) break;
                                  if (dropTool != null) Block.dropResources(ws, level, wp, be, null, dropTool);
 
                                  worldCharged += effectiveBreakJ;
@@ -1533,7 +1537,7 @@ public class TrueImpactMod {
       if (level.hasChunkAt(pos)) {
          BlockState surface = DisguisedMaterialResolver.resolve(level, pos, level.getBlockState(pos));
          ImpactFeedback.offer(level, surface, Vec3.atCenterOf(pos), null, -hit.impactDirX(),
-            -hit.impactDirY(), -hit.impactDirZ(), hit.kImpact(), 0);
+            -hit.impactDirY(), -hit.impactDirZ(), hit.kImpact(), hit.fastImpact() ? ImpactBurst.FAST_IMPACT : 0);
       }
    }
 

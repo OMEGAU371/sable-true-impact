@@ -4,15 +4,6 @@ package io.github.omegau371.trueimpact.client;
 record FragmentVolume(double fraction, int pixels) {
    static final FragmentVolume FULL = new FragmentVolume(1, 6);
 
-   static FragmentVolume candles(int count) {
-      return voxels(switch (count) {
-         case 2 -> 44;
-         case 3 -> 56;
-         case 4 -> 76;
-         default -> 24;
-      });
-   }
-
    static FragmentVolume voxels(int pixels) {
       return ofFraction(pixels / 4096.0);
    }

@@ -39,7 +39,7 @@ final class ContactMass {
       if (!(energy > 0) || !Double.isFinite(energy)) return null;
       double scale = energy / hit.energySpeedSq();
       return new DrivingProtection.Hit(hit.dx(), hit.dy(), hit.dz(), hit.tangentialSpeed(),
-         hit.deltaSpeed() * scale, energy);
+         hit.deltaSpeed() * scale, energy, hit.closingSpeed());
    }
 
    private static double compliance(BodySnapshot body, double[] start,

@@ -16,8 +16,9 @@ record FragmentPhysics(double density, double elasticity, double friction) {
          case GEM, ROSE: return new FragmentPhysics(3200, 0.27, 0.43);
          case SLIME: return new FragmentPhysics(1050, 0.83, 0.72);
          case WATER, LAVA, HONEY, CHOCOLATE: return LIQUID;
-         case ORE, MILL, CRUSHER, ROLLER: material = MaterialClass.STONE; break;
-         case WOOD_WINDOW, WHEEL, CHASSIS, COG, WOOD_ROTOR, BOARD, LOG: material = MaterialClass.WOOD; break;
+         case MASONRY, ORE, MILL, CRUSHER, ROLLER: material = MaterialClass.STONE; break;
+         case SEDIMENT: material = MaterialClass.SOFT_SOIL; break;
+         case BAMBOO, WOOD_WINDOW, WHEEL, CHASSIS, COG, WOOD_ROTOR, BOARD, LOG: material = MaterialClass.WOOD; break;
          case GLASS, POTTERY: material = MaterialClass.BRITTLE; break;
          case COPPER, BRASS, ALLOY, METAL, AXLE, CHAIN, COIL, DRUM, WINCH, ALLOY_ROTOR, SMART_ROTOR,
             DRILL, SAW, FAN, MIXER, PRESS, ARM, CUTTER, FLYWHEEL, BEARING, DRIVE, MOTOR, RACK, BOGEY, RAIL,

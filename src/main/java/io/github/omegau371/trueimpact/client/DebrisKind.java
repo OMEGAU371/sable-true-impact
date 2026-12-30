@@ -243,8 +243,11 @@ enum DebrisKind {
    UTIL_TIE(CORD_END),
    UTIL_CLAY(CERAMIC),
    UTIL_FLUFF(FIBRE),
-   UTIL_CRUMB(STRAW),
-   UTIL_ICING(HONEY_BEAD),
+   CAKE_CRUMB( 0.65, 0.87, 0.11, 0.26F, 16),
+   CAKE_CHUNK( 0.96, 0.94, 0.12, 0.19F, 24),
+   CAKE_CHERRY(0.93, 0.95, 0.21, 0.18F, 21),
+   CAKE_CREAM( 0.82, 0.91, 0.00, 0.07F, 41),
+   CAKE_BEAD(  0.73, 0.89, 0.00, 0.10F, 34),
    UTIL_CLIP(STEEL_CHIP),
    UTIL_DRAWER(BUSHING),
    UTIL_MAIL_SLOT(BUSHING),
@@ -288,6 +291,100 @@ enum DebrisKind {
    SIM_WHEEL(WOOD_SLIVER),
    SIM_SWIVEL(BEARING_RACE),
    SIM_THROTTLE(HINGE_PIN),
+   // Vegetation, coral, porous blocks, heads and shells.
+   NAT_BLADE(0.15, 0.86, 0.01, 0.18F, 22),
+   NAT_FROND(0.21, 0.87, 0.03, 0.15F, 24),
+   NAT_LEAFLET(0.16, 0.87, 0.02, 0.12F, 23),
+   NAT_CURL(0.22, 0.89, 0.03, 0.17F, 25),
+   NAT_PETAL(0.09, 0.85, 0.00, 0.09F, 25),
+   NAT_BELL(0.12, 0.85, 0.00, 0.11F, 25),
+   NAT_TWIG(0.64, 0.93, 0.17, 0.24F, 19),
+   NAT_ROOT(0.53, 0.91, 0.08, 0.19F, 17),
+   NAT_RUSH(0.42, 0.92, 0.10, 0.18F, 20),
+   NAT_PRICKLE(0.54, 0.93, 0.16, 0.26F, 16),
+   NAT_MOSS(0.23, 0.88, 0.01, 0.19F, 22),
+   NAT_CAP(0.47, 0.92, 0.07, 0.23F, 18),
+   NAT_GILL(0.28, 0.88, 0.03, 0.25F, 21),
+   NAT_SPORE(0.08, 0.84, 0.02, 0.09F, 18),
+   NAT_BERRY(0.91, 0.96, 0.34, 0.32F, 21),
+   NAT_GRAIN(0.59, 0.93, 0.27, 0.33F, 19),
+   NAT_STRAW(0.25, 0.90, 0.02, 0.25F, 22),
+   NAT_BEAN(0.84, 0.96, 0.27, 0.26F, 16),
+   NAT_CARROT(0.79, 0.93, 0.14, 0.23F, 20),
+   NAT_BEET(0.86, 0.94, 0.11, 0.25F, 18),
+   NAT_TUBER(0.90, 0.93, 0.16, 0.19F, 18),
+   NAT_RIND(0.54, 0.91, 0.07, 0.24F, 17),
+   NAT_SEED(0.58, 0.95, 0.25, 0.32F, 20),
+   NAT_PULP(0.78, 0.92, 0.06, 0.17F, 16),
+   NAT_REEF(1.01, 0.96, 0.24, 0.23F, 15),
+   NAT_FAN(0.44, 0.91, 0.12, 0.25F, 21),
+   NAT_POLYP(0.58, 0.93, 0.11, 0.28F, 18),
+   NAT_CORAL(1.02, 0.96, 0.21, 0.26F, 17),
+   NAT_BONE(0.90, 0.95, 0.27, 0.26F, 20),
+   NAT_SILK(0.07, 0.83, 0.00, 0.13F, 29),
+   NAT_PORE(0.26, 0.89, 0.23, 0.19F, 22),
+   NAT_DAMP(0.77, 0.93, 0.06, 0.17F, 20),
+   NAT_SHELL(0.61, 0.93, 0.17, 0.30F, 18),
+   NAT_CRACK(0.45, 0.91, 0.13, 0.28F, 16),
+   NAT_SPAWN(0.62, 0.92, 0.09, 0.20F, 15),
+   NAT_SCALE(0.67, 0.94, 0.16, 0.29F, 18),
+   NAT_PLATE(0.97, 0.96, 0.18, 0.23F, 17),
+   NAT_HORN(0.86, 0.95, 0.22, 0.28F, 19),
+   MAS_BROKEN(RUBBLE),
+   MAS_PRESSED(RUBBLE),
+   MAS_FACET(FLINT),
+   MAS_TILE(SLATE),
+   MAS_RIB(SLATE),
+   MAS_PLATE(SLATE),
+   MAS_PUMICE(0.67, 0.96, 0.15, 0.31F, 15),
+   MAS_FISSURE(FLINT),
+   MAS_CLEAVAGE(CRYSTAL),
+   MAS_PRISM(CRYSTAL),
+   MAS_GLINT(CRYSTAL),
+   MAS_SPIRE(FLINT),
+   MAS_MOLTEN(FLINT),
+   MAS_TEAR(CRYSTAL),
+   MAS_SAND(0.37, 0.91, 0.05, 0.24F, 9),
+   MAS_FINES(0.24, 0.86, 0.03, 0.22F, 10),
+   MAS_CLOD(0.85, 0.94, 0.05, 0.27F, 11),
+   MAS_CLAY(0.99, 0.96, 0.04, 0.21F, 13),
+   MAS_MUD(1.07, 0.95, 0.01, 0.25F, 12),
+   MAS_ROOT(0.51, 0.90, 0.04, 0.31F, 16),
+   MAS_TURF(0.39, 0.89, 0.04, 0.21F, 16),
+   MAS_REED(SPLINTER),
+   MAS_NODE(BARK),
+   // Structural frames, airship fixtures and vehicle parts.
+   HW_PIN(0.97, 0.96, 0.29, 0.39F, 16),
+   HW_ANGLE(1.07, 0.97, 0.24, 0.27F, 17),
+   HW_BAR(1.03, 0.97, 0.19, 0.26F, 15),
+   HW_WEB(0.79, 0.94, 0.16, 0.26F, 18),
+   HW_RIVET(0.94, 0.96, 0.32, 0.41F, 16),
+   HW_TIMBER(0.47, 0.92, 0.15, 0.27F, 18),
+   HW_PEG(0.68, 0.93, 0.20, 0.32F, 16),
+   HW_INLAY(0.48, 0.91, 0.09, 0.23F, 18),
+   HW_RUST(0.35, 0.92, 0.08, 0.28F, 15),
+   HW_STRIP(0.61, 0.93, 0.16, 0.28F, 17),
+   HW_TAB(0.57, 0.91, 0.14, 0.18F, 20),
+   HW_GRATE(0.90, 0.96, 0.20, 0.35F, 16),
+   HW_JET(1.13, 0.96, 0.24, 0.26F, 15),
+   HW_INDICATOR(0.46, 0.92, 0.07, 0.33F, 17),
+   HW_BARREL(1.04, 0.96, 0.22, 0.23F, 19),
+   HW_BELLOWS(0.58, 0.91, 0.23, 0.30F, 14),
+   HW_VENT(0.81, 0.94, 0.26, 0.31F, 18),
+   HW_RACE(1.08, 0.97, 0.22, 0.35F, 18),
+   HW_TOOTH(1.18, 0.98, 0.27, 0.38F, 18),
+   HW_TREAD(0.89, 0.96, 0.21, 0.32F, 17),
+   HW_COIL(0.80, 0.95, 0.47, 0.36F, 19),
+   HW_YOKE(1.04, 0.96, 0.24, 0.29F, 15),
+   GENERIC_1(0.53, 0.92, 0.15, 0.28F, 15),
+   GENERIC_2(0.91, 0.96, 0.19, 0.24F, 19),
+   GENERIC_3(0.86, 0.95, 0.21, 0.26F, 17),
+   GENERIC_4(0.42, 0.91, 0.14, 0.32F, 16),
+   GENERIC_5(0.77, 0.94, 0.22, 0.29F, 18),
+   GENERIC_6(0.68, 0.94, 0.20, 0.25F, 17),
+   GENERIC_7(0.49, 0.92, 0.16, 0.35F, 18),
+   GENERIC_8(0.62, 0.93, 0.18, 0.29F, 16),
+   BLEND_MOTE(0.00, 0.88, 0.05, 0.11F, 15),
    SIM_TORSION(SPRING_COIL);
 
    final double weight, drag, bounce;
@@ -399,6 +496,7 @@ enum DebrisKind {
       SLIME(GEL_CUBE, GEL_BIT, GEL_BIT),
       HONEY(HONEY_DROP, HONEY_BEAD, HONEY_BEAD),
       REDSTONE_DEVICE, WORKSTATION, SIMULATED,
+      MASONRY, SEDIMENT, BAMBOO, NATURAL, HARDWARE, BLEND(BLEND_MOTE), FLAME, NO_DEBRIS,
       ORE,
       BRASS_CASE(BRASS_BEZEL, WOOD_SLIVER, BRASS_SWARF),
       COPPER_CASE(COPPER_SEAM, ANDESITE_RIVET, STEEL_CHIP),
@@ -472,7 +570,7 @@ enum DebrisKind {
 
       boolean shedsRockDust(boolean stone, String path) {
          return switch (this) {
-            case ROCK, LAYERED, COBBLE, BRICKWORK, POTTERY, ORE, MILL, CRUSHER -> true;
+            case ROCK, LAYERED, COBBLE, BRICKWORK, POTTERY, ORE, MILL, CRUSHER, MASONRY -> true;
             case DEFAULT -> stone;
             default -> false;
          };
@@ -481,10 +579,14 @@ enum DebrisKind {
       DebrisKind piece(String path, int index) {
          if (cycle.length != 0) return cycle[index % cycle.length];
          return switch (this) {
+            case DEFAULT -> GenericFragments.piece(index);
             case REDSTONE_DEVICE -> RedstoneFragments.piece(path, DeviceState.EMPTY, index);
             case WORKSTATION -> UtilityFragments.piece(path, DeviceState.EMPTY, index);
             case SIMULATED -> SimulatedFragments.piece(path, DeviceState.EMPTY, index);
             case ORE -> OreFragments.piece(path, index);
+            case HARDWARE -> HardwareFragments.piece(path, DeviceState.EMPTY, index);
+            case NATURAL -> NaturalFragments.piece(path, DeviceState.EMPTY, index);
+            case MASONRY, SEDIMENT, BAMBOO -> MasonryFragments.piece(path, DeviceState.EMPTY, index);
             // A null slot retains the original TerrainParticle, including the active pack and its tint.
             case BRICKWORK -> index % 5 == 4 ? null : index % 3 == 0 ? BRICK : RUBBLE;
             case FOLIAGE -> index % 5 == 3 ? TWIG : leaf(path);
@@ -543,6 +645,22 @@ enum DebrisKind {
          if (SimulatedFragments.matches(namespace, path)) return SIMULATED;
          if (RedstoneFragments.matches(namespace, path)) return REDSTONE_DEVICE;
          if (UtilityFragments.matches(namespace, path)) return WORKSTATION;
+         var hardware = HardwareFragments.identify(namespace, path);
+         if (hardware != null) return hardware;
+         var natural = NaturalFragments.identify(namespace, path);
+         if (natural != null) return natural;
+         var masonry = MasonryFragments.identify(namespace, path);
+         if (masonry != null) return masonry;
+         if (namespace.equals("minecraft")) {
+            switch (path) {
+               case "fire", "soul_fire": return FLAME;
+               case "air", "cave_air", "void_air", "structure_void", "light", "barrier", "bubble_column",
+                  "nether_portal", "end_gateway", "end_portal", "bedrock", "command_block", "chain_command_block",
+                  "repeating_command_block", "structure_block", "jigsaw": return NO_DEBRIS;
+            }
+         }
+         if (namespace.equals("create") && (path.equals("crushing_wheel_controller") || path.equals("fake_track"))) return NO_DEBRIS;
+         if (namespace.equals("aeronautics") && path.equals("levitite_blend")) return BLEND;
          return identify(path);
       }
 

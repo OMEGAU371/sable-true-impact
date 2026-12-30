@@ -23,18 +23,18 @@ public final class ImpactFeedback {
 
     public static void offer(ServerLevel level, BlockState state, Vec3 point, RigidMotion motion,
                              double nx, double ny, double nz, double energy, int flags) {
-        offer(level, state, point, motion, nx, ny, nz, energy, flags, MachineEffect.NONE);
+        offer(level, state, point, motion, nx, ny, nz, energy, flags, MachineEffect.NONE, FragmentPose.IDENTITY);
     }
 
     static void offer(ServerLevel level, BlockState state, Vec3 point, RigidMotion motion,
-                      double nx, double ny, double nz, double energy, int flags, MachineEffect machine) {
+                      double nx, double ny, double nz, double energy, int flags, MachineEffect machine, FragmentPose pose) {
         if (!ImpactRuntimeConfig.ENABLE_DAMAGE_FEEDBACK || state.isAir() || level.players().isEmpty()) return;
         var v = motion == null ? FragmentMotion.STILL : motion.at(point.x, point.y, point.z);
         if (motion != null) flags |= ImpactBurst.MOVING;
         double n = Math.sqrt(nx*nx + ny*ny + nz*nz);
         if (!(n > 0) || !Double.isFinite(n)) { nx = nz = 0; ny = n = 1; }
         var b = new ImpactBurst(state, point.x, point.y, point.z, (float)v.x(), (float)v.y(), (float)v.z(),
-            (float)(nx/n), (float)(ny/n), (float)(nz/n), (float)energy, flags, machine);
+            (float)(nx/n), (float)(ny/n), (float)(nz/n), (float)energy, flags, machine, pose);
         if (!b.valid()) return;
         int limit = Math.min(BurstPacket.MAX, ImpactRuntimeConfig.FEEDBACK_BUDGET_PER_TICK);
         if (limit <= 0) return;
@@ -65,12 +65,15 @@ public final class ImpactFeedback {
                 if (player.isRemoved() || player.hasDisconnected() || player.level() != entry.getValue().level()) continue;
                 if (NetworkRegistry.hasChannel(player.connection, BurstPacket.TYPE.id())) {
                     var batch = new BurstPacket(player.level().dimension().location(), entry.getValue().items());
-                    boolean machine = false, device = false;
+                    boolean machine = false, device = false, geometry = false;
                     for (var burst : batch.bursts()) {
                         machine |= burst.machine() != MachineEffect.NONE;
+                        geometry |= burst.pose() != FragmentPose.IDENTITY;
                         device |= burst.machine().hasDevice();
                     }
-                    if (device && NetworkRegistry.hasChannel(player.connection, DeviceBurstPacket.TYPE.id())) {
+                    if (geometry && NetworkRegistry.hasChannel(player.connection, GeometryBurstPacket.TYPE.id())) {
+                        PacketDistributor.sendToPlayer(player, new GeometryBurstPacket(batch));
+                    } else if (device && NetworkRegistry.hasChannel(player.connection, DeviceBurstPacket.TYPE.id())) {
                         PacketDistributor.sendToPlayer(player, new DeviceBurstPacket(batch));
                     } else if (machine && NetworkRegistry.hasChannel(player.connection, MachineBurstPacket.TYPE.id())) {
                         PacketDistributor.sendToPlayer(player, new MachineBurstPacket(batch));

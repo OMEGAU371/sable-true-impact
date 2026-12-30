@@ -19,7 +19,8 @@ public record DeferredDamageEvent(
    double contactNormalY,
    double contactNormalZ,
    double tangentialSpeedMs,
-   PlotFace face
+   PlotFace face,
+   boolean fastImpact
 ) {
    /** Absolute plot cell overlapping this terrain cell most, captured before any breaks. */
    public record PlotFace(int x, int y, int z) {}
@@ -29,7 +30,7 @@ public record DeferredDamageEvent(
          VictimInfo.Source source, VictimInfo.Confidence confidence, double impactDirX, double impactDirY,
          double impactDirZ, double contactNormalX, double contactNormalY, double contactNormalZ, double tangentialSpeedMs) {
       this(serverTick, levelKey, victimBlock, posX, posY, posZ, materialClass, kImpact, threshold, source, confidence,
-         impactDirX, impactDirY, impactDirZ, contactNormalX, contactNormalY, contactNormalZ, tangentialSpeedMs, null);
+         impactDirX, impactDirY, impactDirZ, contactNormalX, contactNormalY, contactNormalZ, tangentialSpeedMs, null, false);
    }
 
    public DeferredDamageEvent(
@@ -105,6 +106,12 @@ public record DeferredDamageEvent(
       );
    }
 
+   public DeferredDamageEvent withFastImpact() {
+      return new DeferredDamageEvent(serverTick, levelKey, victimBlock, posX, posY, posZ, materialClass, kImpact,
+         threshold, source, confidence, impactDirX, impactDirY, impactDirZ, contactNormalX, contactNormalY,
+         contactNormalZ, tangentialSpeedMs, face, true);
+   }
+
    public boolean hasDirection() {
       return Double.isFinite(this.impactDirX);
    }
@@ -141,7 +148,7 @@ public record DeferredDamageEvent(
          this.contactNormalX,
          this.contactNormalY,
          this.contactNormalZ,
-         this.tangentialSpeedMs, this.face
+         this.tangentialSpeedMs, this.face, this.fastImpact
       );
    }
 
@@ -164,7 +171,7 @@ public record DeferredDamageEvent(
          this.contactNormalX,
          this.contactNormalY,
          this.contactNormalZ,
-         this.tangentialSpeedMs, this.face
+         this.tangentialSpeedMs, this.face, this.fastImpact
       );
    }
 
@@ -187,7 +194,7 @@ public record DeferredDamageEvent(
          this.contactNormalX,
          this.contactNormalY,
          this.contactNormalZ,
-         this.tangentialSpeedMs, this.face
+         this.tangentialSpeedMs, this.face, this.fastImpact
       );
    }
 }

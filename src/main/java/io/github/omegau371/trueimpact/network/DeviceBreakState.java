@@ -19,6 +19,12 @@ final class DeviceBreakState {
         try {
             if (!level.getBlockState(pos).is(state.getBlock())) return DeviceData.EMPTY;
             if (namespace.equals("simulated")) return SimulatedState.capture(level, pos, state);
+            if (namespace.equals("offroad") && (path.equals("borehead_bearing") || path.equals("wheel_mount"))
+                    || namespace.equals("aeronautics") && path.equals("mounted_potato_cannon")) {
+                var entity = level.getBlockEntity(pos);
+                if (entity == null || entity.isRemoved() || !entity.getBlockState().is(state.getBlock())) return DeviceData.EMPTY;
+                return new DeviceData(false, false, false, 0, CreateBreakState.rotation(level, entity, state, path));
+            }
             if (namespace.equals("create")) return CreateSignals.read(level, pos, path);
             if (namespace.equals("aeronautics") && path.equals("adjustable_burner")) {
                 var burner = level.getBlockEntity(pos);

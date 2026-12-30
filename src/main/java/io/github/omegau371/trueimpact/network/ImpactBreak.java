@@ -67,13 +67,14 @@ public final class ImpactBreak {
     }
 
     private record SupportedFlame(BlockPos pos, BlockState state, Vec3 offset, SupportedFlame next) {
-        void emitIfGone(ServerLevel level, Vec3 center, RigidMotion motion, double energy) {
+        void emitIfGone(ServerLevel level, Vec3 center, RigidMotion motion, double energy, FragmentPose pose) {
             // Ordinary fire can keep burning on a flammable neighbour.
             if (!level.isLoaded(pos) || !level.getBlockState(pos).isAir()) return;
             // The support already carries the impact. Cap the extra visual at an instant-break block's work.
             double intensity = Math.min(energy, BlockHardnessProfile.breakThresholdJ(0, 0));
             ImpactFeedback.offer(level, state, center.add(offset), motion, offset.x, offset.y, offset.z,
-                intensity, ImpactBurst.BREAK);
+                intensity, ImpactBurst.BREAK, MachineEffect.NONE, pose == FragmentPose.IDENTITY
+                    ? pose : new FragmentPose(null, pose.right(), pose.up()));
         }
     }
 
@@ -114,8 +115,10 @@ public final class ImpactBreak {
                                   UnaryOperator<Vec3> toWorld) {
         var old = active.get();
         var machine = MachineEffect.NONE;
+        var pose = FragmentPose.IDENTITY;
         boolean feedback = ImpactRuntimeConfig.ENABLE_DAMAGE_FEEDBACK && !level.players().isEmpty();
         if (feedback) {
+            pose = FragmentPose.capture(level.getBlockState(absolute), material, toWorld);
             var id = BuiltInRegistries.BLOCK.getKey(material.getBlock());
             var data = DeviceBreakState.capture(level, absolute, material, id.getNamespace(), id.getPath());
             if (id.getNamespace().equals("create")) {
@@ -147,8 +150,8 @@ public final class ImpactBreak {
             level.playSound(null, visible.x, visible.y, visible.z, sound.getBreakSound(),
                 SoundSource.BLOCKS, (sound.getVolume()+1)/2, sound.getPitch()*.8f);
         }
-        ImpactFeedback.offer(level, material, visible, motion, nx, ny, nz, energy, flags | ImpactBurst.BREAK, machine);
-        for (var f = target.flames; f != null; f = f.next) f.emitIfGone(level, visible, motion, energy);
+        ImpactFeedback.offer(level, material, visible, motion, nx, ny, nz, energy, flags | ImpactBurst.BREAK, machine, pose);
+        for (var f = target.flames; f != null; f = f.next) f.emitIfGone(level, visible, motion, energy, pose);
         return true;
     }
 }

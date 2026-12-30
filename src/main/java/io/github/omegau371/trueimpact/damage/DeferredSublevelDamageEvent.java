@@ -27,7 +27,8 @@ public record DeferredSublevelDamageEvent(
    double otherCpY,
    double otherCpZ,
    RigidMotion motion,
-   List<LoadCell> surface
+   List<LoadCell> surface,
+   boolean fastImpact
 ) {
    public DeferredSublevelDamageEvent {
       surface = List.copyOf(surface);
@@ -38,6 +39,6 @@ public record DeferredSublevelDamageEvent(
          double visX, double visY, double visZ, double gridDirX, double gridDirY, double gridDirZ, double massKpg,
          int otherRuntimeId, double otherCpX, double otherCpY, double otherCpZ) {
       this(serverTick, levelKey, sublevelRuntimeId, cpX, cpY, cpZ, kImpact, impactDirX, impactDirY, impactDirZ,
-         visX, visY, visZ, gridDirX, gridDirY, gridDirZ, massKpg, otherRuntimeId, otherCpX, otherCpY, otherCpZ, null, List.of());
+         visX, visY, visZ, gridDirX, gridDirY, gridDirZ, massKpg, otherRuntimeId, otherCpX, otherCpY, otherCpZ, null, List.of(), false);
    }
 }

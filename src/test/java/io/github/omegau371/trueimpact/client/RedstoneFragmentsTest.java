@@ -96,7 +96,49 @@ class RedstoneFragmentsTest {
          }
       }
       assertEquals(Family.BRICKWORK, Family.identify("minecraft", "nether_brick_fence"));
-      assertTrue(parts("iron_trapdoor", DeviceState.EMPTY).contains(STEEL_CHIP));
+   }
+
+   @Test
+   void ironPanelsStayIronEvenWhenOpenAndPowered() {
+      for (String path : new String[]{"iron_door", "iron_trapdoor"}) {
+         assertEquals(Family.REDSTONE_DEVICE, Family.identify("minecraft", path));
+         for (boolean open : new boolean[]{false, true}) {
+            for (boolean powered : new boolean[]{false, true}) {
+               var s = state(Map.of("open", Boolean.toString(open), "powered", Boolean.toString(powered)));
+               assertEquals(EnumSet.of(open ? HW_RIVET : HW_ANGLE, HW_WEB, HW_STRIP), parts(path, s), path);
+               assertNull(piece(path, s, 1), path);
+            }
+         }
+      }
+      for (int power = 0; power <= 15; power++) {
+         var s = state("power", Integer.toString(power));
+         String plate = "heavy_weighted_pressure_plate";
+         assertEquals(EnumSet.of(power == 0 ? HW_WEB : HW_ANGLE, HW_STRIP), parts(plate, s));
+         assertNull(piece(plate, s, 1));
+      }
+   }
+
+   @Test
+   void ironHardwareHasOnlyNeutralMasksAndOriginalBlockCrops() throws Exception {
+      assertEquals(Family.WORKSTATION, Family.identify("minecraft", "iron_bars"));
+      assertNull(UtilityFragments.piece("iron_bars", DeviceState.EMPTY, 1));
+      for (int i = 0; i < 4; i++) {
+         var part = UtilityFragments.piece("iron_bars", DeviceState.EMPTY, i);
+         assertTrue(part == null || part == HW_BAR || part == HW_WEB);
+      }
+      for (var part : EnumSet.of(HW_RIVET, HW_ANGLE, HW_WEB, HW_STRIP, HW_BAR)) {
+         assertFalse(part.devicePart, part.name());
+         assertEquals(0, part.emittedLight(0), part.name());
+         String path = "/assets/true_impact/textures/particle/" + part.texture + ".png";
+         try (var input = getClass().getResourceAsStream(path)) {
+            assertNotNull(input, path);
+            var image = javax.imageio.ImageIO.read(input);
+            for (int pixel : image.getRGB(0, 0, 6, 6, null, 0, 6)) {
+               if ((pixel >>> 24) == 0) continue;
+               assertEquals((pixel & 255) * 0x010101, pixel & 0xffffff, path);
+            }
+         }
+      }
    }
 
    @Test

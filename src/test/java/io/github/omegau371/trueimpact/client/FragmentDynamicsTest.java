@@ -23,6 +23,7 @@ class FragmentDynamicsTest {
       for (var kind : DebrisKind.values()) {
          WallFilm expected = switch (kind) {
             case WATER_DROP -> WallFilm.WATER;
+            case CAKE_CREAM, CAKE_BEAD -> WallFilm.CREAM;
             case CHOCOLATE_DROP -> WallFilm.CHOCOLATE;
             case GEL_CUBE, GEL_BIT, SIM_GLUE -> WallFilm.GEL;
             case HONEY_DROP, HONEY_BEAD -> WallFilm.HONEY;
@@ -38,6 +39,7 @@ class FragmentDynamicsTest {
       assertRunoff(WallFilm.WATER, 1, 14, 0.065);
       assertRunoff(WallFilm.GEL, 5, 22, 0.032);
       assertRunoff(WallFilm.HONEY, 7, 36, 0.019);
+      assertRunoff(WallFilm.CREAM, 10, 35, 0.012);
       assertRunoff(WallFilm.CHOCOLATE, 5, 29, 0.024);
       assertRunoff(WallFilm.LAVA, 9, 43, 0.014);
    }
@@ -84,7 +86,7 @@ class FragmentDynamicsTest {
       assertEquals(MAX_AGE, airborneLife(null));
       for (var kind : DebrisKind.values()) {
          int life = airborneLife(kind);
-         if (kind != LEVITITE_TIP && kind != PEARL_TIP && kind != LIFT_CHIP) {
+         if (kind != LEVITITE_TIP && kind != PEARL_TIP && kind != LIFT_CHIP && kind != BLEND_MOTE) {
             assertEquals(MAX_AGE, life);
             continue;
          }

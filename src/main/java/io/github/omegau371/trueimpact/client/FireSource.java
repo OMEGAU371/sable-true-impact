@@ -46,7 +46,7 @@ record FireSource(Kind kind, boolean soul, int limit) {
                yield state.on("lit") ? new FireSource(Kind.CANDLE, false, 1 + Math.clamp(state.number("candles"), 1, 4)) : null;
             }
             if (path.equals("candle_cake") || path.endsWith("_candle_cake")) {
-               yield state.on("lit") ? new FireSource(Kind.CAKE, false, 7) : null;
+               yield state.on("lit") ? new FireSource(Kind.CAKE, false, 16) : null;
             }
             yield null;
          }
@@ -65,6 +65,7 @@ record FireSource(Kind kind, boolean soul, int limit) {
    int airborne(int count) {
       if (bare() || count <= 1) return count;
       return switch (kind) {
+         case CAKE -> 1;
          case CAMP, TORCH, WALL, BURNER -> (2 * count + 1) / 3;
          default -> count / 2;
       };

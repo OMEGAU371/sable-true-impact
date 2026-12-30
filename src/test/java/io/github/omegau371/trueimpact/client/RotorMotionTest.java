@@ -31,6 +31,18 @@ class RotorMotionTest {
    }
 
    @Test
+   void aRealRimAtHighRpmKeepsItsPositionAndBoundsTheAddedSpeed() {
+      var rim = new FragmentMotion(0.5, 0, 0);
+      for (int sign : new int[]{-1, 1}) {
+         var fan = new RotorMotion(FragmentMotion.UP.scaled(sign * 1280 * Math.TAU / 1200), FragmentMotion.UP);
+         var velocity = fan.launch(HULL, rim, 0, new Random(1));
+         assertEquals(HULL.z() - 2 * sign, velocity.z(), 1e-8);
+         assertEquals(HULL.x(), velocity.x(), 1e-8);
+         assertEquals(HULL, fan.launch(HULL, FragmentMotion.STILL, 0, new Random(2)));
+      }
+   }
+
+   @Test
    void cameraSideAffectsOnlyTheBillboard() {
       var front = new RotorMotion(FragmentMotion.UP, FragmentMotion.UP);
       var back = new RotorMotion(FragmentMotion.UP, FragmentMotion.UP.scaled(-1));

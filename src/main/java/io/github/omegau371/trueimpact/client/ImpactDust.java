@@ -84,7 +84,8 @@ public final class ImpactDust extends TextureSheetParticle {
    }
 
    ImpactDust(ClientLevel level, DustProfile profile, double x, double y, double z, int color,
-              FragmentMotion velocity, FragmentMotion acceleration, Size size, FragmentMotion surface, int charge) {
+              FragmentMotion velocity, FragmentMotion acceleration, Size size, FragmentMotion surface, int charge,
+              io.github.omegau371.trueimpact.ParticleSettings settings) {
       super(level, x, y, z);
       this.profile = profile;
       this.size = size;
@@ -94,7 +95,7 @@ public final class ImpactDust extends TextureSheetParticle {
       this.acceleration = acceleration;
       flip = random.nextBoolean();
       hasPhysics = false;
-      lifetime = profile.lifetime(size, random.nextInt(3));
+      lifetime = settings.ticks(profile.lifetime(size, random.nextInt(3)));
       // Vanilla quads take a half-width. Each authored pixel spans 1/16 block at every age.
       quadSize = size.pixels / 32.0F;
       setSize(quadSize, quadSize);

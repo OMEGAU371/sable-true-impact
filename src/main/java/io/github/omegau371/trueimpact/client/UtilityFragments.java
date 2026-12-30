@@ -100,10 +100,24 @@ final class UtilityFragments {
    }
 
    private static DebrisKind compost(DeviceState state, int index) {
-      int slot = index % 5;
-      if (slot == 0) return state.number("level") == 8 ? UTIL_MEAL : UTIL_STAVE;
-      if (slot == 2) return UTIL_HOOP;
-      return state.number("level") >= slot ? UTIL_COMPOST : WOOD_SLIVER;
+      // The slatted wooden box has no barrel hoops. A full box is about half wood by volume.
+      int fill = state.number("level");
+      int slot = index % 12;
+      if (fill == 8 && slot == 1) return UTIL_MEAL;
+      if ((slot & 1) != 0 && fill >= switch (slot) {
+         case 1 -> 1;
+         case 7 -> 2;
+         case 5 -> 4;
+         case 11 -> 5;
+         case 3 -> 6;
+         default -> 7;
+      }) return UTIL_COMPOST;
+      return switch (slot % 6) {
+         case 0, 3 -> SPLINTER;
+         case 2 -> GENERIC_2;
+         case 5 -> GENERIC_4;
+         default -> null;
+      };
    }
 
    private static DebrisKind trial(boolean vault, DeviceState state, int index) {
@@ -253,7 +267,7 @@ final class UtilityFragments {
       vanilla("soul_lantern", lantern(UTIL_SOUL_LAMP));
       register("minecraft", "candle", 0xfef0b3, CANDLE);
       register("minecraft", "candle_cake", 0xfef0b3, CANDLE_CAKE);
-      vanilla("cake", cycle(UTIL_ICING, UTIL_CRUMB, UTIL_CRUMB, null));
+      vanilla("cake", (state, i) -> CakeFragments.piece(state.number("bites"), false, i));
       vanilla("glowstone", cycle(UTIL_GLOW, UTIL_GLOW, null));
       vanilla("shroomlight", cycle(UTIL_SPORE, null, UTIL_SPORE));
       vanilla("sea_lantern", cycle(UTIL_PRISM, UTIL_PEARL, SHARD, UTIL_PRISM));
@@ -272,7 +286,7 @@ final class UtilityFragments {
       vanilla("scaffolding", when("bottom", cycle(UTIL_TIE, UTIL_BAMBOO, UTIL_BAMBOO),
          cycle(UTIL_BAMBOO, UTIL_BAMBOO, UTIL_TIE)));
       vanilla("chain", cycle(CHAIN_LINK, UTIL_SCALE, CHAIN_LINK));
-      vanilla("iron_bars", cycle(UTIL_GRATE, UTIL_SCALE, STEEL_CHIP));
+      vanilla("iron_bars", cycle(HW_BAR, null, HW_WEB, HW_BAR));
       for (String wood : new String[]{"oak", "birch", "spruce", "acacia", "dark_oak", "jungle",
             "mangrove", "cherry", "bamboo", "crimson", "warped"}) {
          for (String mount : new String[]{"_", "_wall_"}) {
@@ -306,8 +320,7 @@ final class UtilityFragments {
       default -> UTIL_FLUFF;
    };
    private static final Pattern CANDLE = UtilityFragments::candle;
-   private static final Pattern CANDLE_CAKE = when("lit", cycle(UTIL_CINDER, UTIL_WAX, UTIL_ICING, UTIL_CRUMB),
-      cycle(UTIL_WAX, UTIL_WICK, UTIL_ICING, UTIL_CRUMB));
+   private static final Pattern CANDLE_CAKE = (state, i) -> CakeFragments.piece(0, true, i);
    private static final Pattern BANNER = cycle(UTIL_LINEN, UTIL_THREAD, WOOD_SLIVER, UTIL_LINEN);
    private static final Pattern TOOLBOX = when("ti_open", cycle(UTIL_DRAWER, UTIL_ENAMEL, UTIL_HINGE, UTIL_ENAMEL),
       cycle(UTIL_ENAMEL, UTIL_LATCH, UTIL_ENAMEL, WOOD_SLIVER));

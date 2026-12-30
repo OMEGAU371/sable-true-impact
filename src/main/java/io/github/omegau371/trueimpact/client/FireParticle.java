@@ -59,7 +59,8 @@ final class FireParticle extends TextureSheetParticle {
    }
 
    FireParticle(ClientLevel level, double x, double y, double z, FragmentMotion velocity,
-                FragmentMotion gravity, boolean blue, boolean flake, boolean small) {
+                FragmentMotion gravity, boolean blue, boolean flake, boolean small,
+              io.github.omegau371.trueimpact.ParticleSettings settings) {
       super(level, x, y, z);
       this.blue = blue;
       this.small = small;
@@ -68,7 +69,7 @@ final class FireParticle extends TextureSheetParticle {
       start = random.nextInt(3);
       phase = random.nextFloat() * 6.2831855F;
       drift = gravity.scaled(flake ? 0.072 : -0.094);
-      lifetime = flake ? 28 + random.nextInt(17) : (small ? 20 : 26) + random.nextInt(10);
+      lifetime = settings.ticks(flake ? 28 + random.nextInt(17) : (small ? 20 : 26) + random.nextInt(10));
       quadSize = (flake ? 4 : small ? 6 : 8) / 32F;
       hasPhysics = false;
       setParticleSpeed(velocity.x(), velocity.y(), velocity.z());

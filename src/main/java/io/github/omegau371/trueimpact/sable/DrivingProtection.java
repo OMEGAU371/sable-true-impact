@@ -8,9 +8,12 @@ final class DrivingProtection {
    private DrivingProtection() {}
 
    /** Unit direction from A to B. The energy term is twice the compression work per unit reduced mass. */
-   record Hit(double dx, double dy, double dz, double tangentialSpeed, double deltaSpeed, double energySpeedSq) {
+   record Hit(double dx, double dy, double dz, double tangentialSpeed, double deltaSpeed, double energySpeedSq, double closingSpeed) {
+      // Cosmetic threshold in blocks per second. Preserve the measured speed when inertia limits the work.
+      boolean fastImpact() { return closingSpeed >= 10.0 && Double.isFinite(closingSpeed); }
+
       Hit reversed() {
-         return new Hit(-dx, -dy, -dz, tangentialSpeed, deltaSpeed, energySpeedSq);
+         return new Hit(-dx, -dy, -dz, tangentialSpeed, deltaSpeed, energySpeedSq, closingSpeed);
       }
    }
 
@@ -69,7 +72,7 @@ final class DrivingProtection {
       double energySpeedSq = delta * (closing + remaining);
       double tangentSq = vx * vx + vy * vy + vz * vz - closing * closing;
       if (!Double.isFinite(energySpeedSq) || !Double.isFinite(tangentSq)) return null;
-      return new Hit(nx, ny, nz, Math.sqrt(Math.max(0, tangentSq)), delta, energySpeedSq);
+      return new Hit(nx, ny, nz, Math.sqrt(Math.max(0, tangentSq)), delta, energySpeedSq, closing);
    }
 
    /** Candidate only. A sharp, mostly axial stop still needs proof of an occupied surface. */
@@ -86,7 +89,7 @@ final class DrivingProtection {
       double energySpeedSq = closing * closing - remaining * remaining;
       if (!Double.isFinite(energySpeedSq)) return null;
       return new Hit(axis == 0 ? sign : 0, axis == 1 ? sign : 0, axis == 2 ? sign : 0,
-         0, closing - remaining, energySpeedSq);
+         0, closing - remaining, energySpeedSq, closing);
    }
 
    /**

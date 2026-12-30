@@ -1,6 +1,7 @@
 package io.github.omegau371.trueimpact.client;
 
 import io.github.omegau371.trueimpact.client.DebrisKind.Family;
+import io.github.omegau371.trueimpact.client.DustProfile.Size;
 import io.github.omegau371.trueimpact.damage.MaterialPropertiesProfile;
 import io.github.omegau371.trueimpact.damage.MaterialThresholdProfile.MaterialClass;
 
@@ -44,14 +45,48 @@ record FractureDust(DustProfile.Size size, double fraction) {
       return brittleness * (1 - toughness) * (1 - 0.5 * ductility);
    }
 
-   // Mix native resolutions. Shrinking a high-resolution cloud would also shrink its pixels.
-   DustProfile.Size layer(int index) {
-      if ((index & 1) == 0) return size;
-      return switch (size) {
-         case WIDE -> DustProfile.Size.LARGE;
-         case LARGE -> DustProfile.Size.MEDIUM;
-         default -> DustProfile.Size.SMALL;
-      };
+   /** One bounded cursor per profile and peak size, shared by packets in the same client level.
+    * Choose the artwork after allocating particles. Each smaller sprite keeps its native pixel grid and lifetime. */
+   static final class Layers {
+      private static final int TIERS = Size.values().length;
+      private static final int GROUPS = TIERS * DustProfile.values().length;
+      private static final Size[] LARGE_RIM = {Size.MEDIUM, Size.SMALL, Size.MEDIUM};
+      private static final Size[] WIDE_RIM = {Size.LARGE, Size.MEDIUM, Size.LARGE, Size.SMALL};
+      private static final Size[] HEAVY_RIM = {Size.WIDE, Size.LARGE, Size.MEDIUM, Size.WIDE, Size.LARGE, Size.SMALL};
+      private static final Size[] CHARGED_RIM = {Size.MEDIUM, Size.LARGE, Size.MEDIUM};
+      private final long[] last = new long[GROUPS];
+      private final int[] single = new int[GROUPS];
+      private final int[] rim = new int[GROUPS];
+
+      Size next(DustProfile profile, Size peak, int layer, int amount, long tick) {
+         // Keep the old 8/16px dust distribution, including small stone puffs and individual wires.
+         if (peak == Size.SMALL || peak == Size.MEDIUM) {
+            return profile == DustProfile.ROCK && (layer & 1) != 0 ? Size.SMALL : peak;
+         }
+         int key = profile.ordinal() * TIERS + peak.ordinal();
+         if (tick < last[key] || tick - last[key] > 4) {
+            single[key] = 0;
+            rim[key] = 0;
+         }
+         last[key] = tick;
+         // Multiple one-slot breaks may belong to one collapse. Keep a large core on alternate hits.
+         // Multi-slot bursts always retain their peak. Charged cores coincide with the signal cycle.
+         if (amount == 1) {
+            single[key] ^= 1;
+            if (single[key] != 0) return peak;
+         } else if (layer % (profile == DustProfile.REDSTONE ? 4 : 3) == 0) {
+            return peak;
+         }
+         Size[] choices = switch (peak) {
+            case HEAVY -> HEAVY_RIM;
+            case WIDE -> profile == DustProfile.REDSTONE ? CHARGED_RIM : WIDE_RIM;
+            default -> LARGE_RIM;
+         };
+         if (profile == DustProfile.REDSTONE && peak == Size.LARGE) return Size.MEDIUM;
+         int i = rim[key];
+         rim[key] = (i + 1) % choices.length;
+         return choices[i];
+      }
    }
 
    static final class Budget {

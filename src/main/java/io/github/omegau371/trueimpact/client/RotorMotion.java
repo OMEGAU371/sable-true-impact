@@ -38,7 +38,11 @@ final class RotorMotion {
       // Outward fracture impulse and axial scatter cannot reverse the tangential velocity.
       var v = new FragmentMotion(omega.y()*r.z() - omega.z()*r.y(), omega.z()*r.x() - omega.x()*r.z(),
          omega.x()*r.y() - omega.y()*r.x());
-      double radial = spray * (0.35 + random.nextDouble() * 0.65) / Math.sqrt(r.lengthSquared());
+      // A model point can be farther from the shaft than offset()'s speed-limited disk.
+      // Preserve its real position and cap only the additional tangential speed.
+      double speedSquared = v.lengthSquared();
+      if (speedSquared > 4) v = v.scaled(2 / Math.sqrt(speedSquared));
+      double radial = spray * (0.35 + random.nextDouble() * 0.65) / Math.sqrt(Math.max(1.0e-9, r.lengthSquared()));
       double axial = omega.lengthSquared() == 0 ? 0 : spray * (random.nextDouble() - 0.5);
       return new FragmentMotion(source.x() + v.x() + r.x()*radial + axis.x()*axial,
          source.y() + v.y() + r.y()*radial + axis.y()*axial,
@@ -48,7 +52,7 @@ final class RotorMotion {
    static boolean turns(DebrisKind.Family family, DebrisKind kind) {
       if (kind == null) return false;
       return switch (kind) {
-         case DRILL_FLUTE, DRILL_TIP, SAW_ARC, WHISK, IMPELLER, FLYWHEEL_RIM, PADDLE, CRUSHER_RIM,
+         case HW_PIN, DRILL_FLUTE, DRILL_TIP, SAW_ARC, WHISK, IMPELLER, FLYWHEEL_RIM, PADDLE, CRUSHER_RIM,
             GRINDSTONE, BEARING_RACE, RACK_TOOTH, VALVE_ARC, VALVE_GATE, GEAR_TOOTH, WINCH_RIM -> true;
          case SHAFT_PIN -> family != DebrisKind.Family.SAW;
          case SAW_TOOTH -> family == DebrisKind.Family.SAW;

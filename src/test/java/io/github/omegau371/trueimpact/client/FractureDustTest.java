@@ -30,7 +30,7 @@ class FractureDustTest {
       assertEquals(16, shale.size().pixels);
       assertEquals(24, stone.size().pixels);
       assertEquals(32, sand.size().pixels);
-      assertEquals(16, stone.layer(1).pixels);
+      assertEquals(16, new FractureDust.Layers().next(DustProfile.ROCK, stone.size(), 1, 2, 0).pixels);
    }
 
    @Test

@@ -5,6 +5,7 @@ enum WallFilm {
    WATER(1, 14, 0.065, 0x65acff),
    GEL(5, 22, 0.032, 0x76d657),
    HONEY(7, 36, 0.019, 0xffb52d),
+   CREAM(10, 35, 0.012, 0xfdf4d8),
    CHOCOLATE(5, 29, 0.024, 0x793d2b),
    LAVA(9, 43, 0.014, 0xff681a);
 
@@ -26,6 +27,7 @@ enum WallFilm {
          case GEL_CUBE, GEL_BIT, SIM_GLUE -> GEL;
          case HONEY_DROP, HONEY_BEAD -> HONEY;
          case WATER_DROP -> WATER;
+         case CAKE_CREAM, CAKE_BEAD -> CREAM;
          case CHOCOLATE_DROP -> CHOCOLATE;
          case LAVA_DROP, LAVA_BEAD -> LAVA;
          default -> null;

@@ -33,7 +33,11 @@ final class FragmentFlight {
    }
 
    static float scale(float age, int lifetime) {
-      return 1 - smooth((age - TIMEOUT) / (lifetime - TIMEOUT));
+      return scale(age, lifetime, TIMEOUT);
+   }
+
+   static float scale(float age, int lifetime, int timeout) {
+      return 1 - smooth((age - timeout) / (lifetime - timeout));
    }
 
    // Dissipate energy at each compression. Never kick a resting bead back into flight.

@@ -37,6 +37,7 @@ public final class SableFeedback {
 
     public static boolean destroy(ServerLevel level, ServerSubLevel body, BlockPos abs, BlockState material,
                                   DeferredSublevelDamageEvent hit, double energy, int flags) {
+        if (hit != null && hit.fastImpact() && (flags & ImpactBurst.SHEAR) == 0) flags |= ImpactBurst.FAST_IMPACT;
         return io.github.omegau371.trueimpact.network.ImpactBreak.destroy(level, abs, material,
             DamageBodies.worldCenter(body, abs), hit == null ? null : hit.motion(),
             hit == null ? 0 : -hit.impactDirX(), hit == null ? 1 : -hit.impactDirY(),
@@ -58,7 +59,7 @@ public final class SableFeedback {
                 world = new Vec3(hit.visX(), hit.visY(), hit.visZ());
             }
             ImpactFeedback.offer(level, material, world, hit.motion(), -hit.impactDirX(),
-                -hit.impactDirY(), -hit.impactDirZ(), energy, flags);
+                -hit.impactDirY(), -hit.impactDirZ(), energy, hit.fastImpact() ? flags | ImpactBurst.FAST_IMPACT : flags);
         }
     }
 }

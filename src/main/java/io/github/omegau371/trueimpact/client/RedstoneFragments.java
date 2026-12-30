@@ -102,7 +102,12 @@ final class RedstoneFragments {
             : cycle(slot, null, RED_TENDRIL, null, null);
          case "rail", "powered_rail", "detector_rail", "activator_rail", "controller_rail" -> rail(path, state, slot);
          case "light_weighted_pressure_plate" -> state.number("power") > 0 && slot == 0 ? GOLD_CURL : GOLD_FLAKE;
-         case "heavy_weighted_pressure_plate" -> state.number("power") > 0 && slot == 0 ? RED_CONTACT : STEEL_CHIP;
+         // Power moves the iron, but does not add a redstone contact or a brass latch.
+         // These neutral hardware masks take their colour from the active block icon.
+         case "heavy_weighted_pressure_plate" -> cycle(slot, state.number("power") > 0 ? HW_ANGLE : HW_WEB,
+            null, HW_STRIP, null);
+         case "iron_door", "iron_trapdoor" -> cycle(slot, state.on("open") ? HW_RIVET : HW_ANGLE,
+            null, HW_WEB, HW_STRIP);
          case "stone_pressure_plate", "stone_button" -> state.on("powered") && slot == 0 ? PEBBLE : STONE_CHIP;
          case "polished_blackstone_button", "polished_blackstone_pressure_plate" ->
             state.on("powered") && slot == 0 ? FLINT : BLACKSTONE_CHIP;
@@ -207,7 +212,7 @@ final class RedstoneFragments {
       DebrisKind joint = open ? HINGE_PIN : RED_LATCH;
       if (path.contains("copper_")) return cycle(slot, joint, COPPER_CURL, COPPER_CHIP, COPPER_CURL);
       if (path.startsWith("framed_glass_")) return cycle(slot, joint, SHARD, SLIVER, SHARD);
-      if (path.startsWith("iron_") || path.startsWith("train_")) return cycle(slot, joint, STEEL_CHIP, RED_LOCK, STEEL_CHIP);
+      if (path.startsWith("train_")) return cycle(slot, joint, STEEL_CHIP, RED_LOCK, STEEL_CHIP);
       if (path.equals("brass_door")) return cycle(slot, joint, BRASS_SWARF, BRASS_BEZEL, BRASS_SWARF);
       if (path.equals("andesite_door")) return cycle(slot, joint, ANDESITE_RIVET, WOOD_SLIVER, STEEL_CHIP);
       // Wooden gates have no brass hardware. Keep more of the original grain on an open panel.

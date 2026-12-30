@@ -2,7 +2,7 @@
 
 **Physics-based structural damage for [Sable](https://github.com/ryanhcode/sable) — damage thresholds derived from real block data, mutual structure-vs-structure damage, and energy-driven terrain penetration.**
 
-NeoForge 1.21.1 · Java 21 · Mod ID: `true_impact` · Current: `0.5.35-delta`
+NeoForge 1.21.1 · Java 21 · Mod ID: `true_impact` · Current: `0.5.36-delta`
 
 💬 **QQ 交流群 / QQ Group:`775113798`** | **Discord:`https://discord.com/invite/QrRpR8XMHs`** — bugs, feedback, discussion welcome / 欢迎反馈问题、交流想法
 
@@ -53,8 +53,12 @@ It does not charge the striker for that deeper layer before the actual contact.
 
 Ordinary chips use the vanilla block particle texture, tint and render layer. Each 2 × 2
 crop spans 1/8 of a block. Other materials have dedicated sprites. Moving debris inherits both
-translation and rotation at the break. Static terrain has no inherited velocity. Fast metal
-scrapes can spark without causing impact damage. Iron sparks cool from bright yellow to
+translation and rotation at the break. Static terrain has no inherited velocity. Cracks and critical damage
+can shed a few particles before a block breaks. Fast sliding can leave a scrape even
+when the block stays intact. Iron and steel can spark on a verified slide (tangential
+speed above 4 blocks/s, absolute normal speed below 2) or a confirmed impact with
+at least 10 blocks/s of relative approach along the normal. Mixed fittings release fewer
+sparks. Gold, copper and brass do not throw steel sparks. Iron sparks cool from bright yellow to
 dull red in 24–32 ticks. Within 16 blocks the client can draw a faint halo and up to three
 afterimages along the last tick of motion. They never light surrounding blocks.
 
@@ -66,7 +70,40 @@ within 48 blocks per player per tick. Particle quality has no effect on damage.
 
 True Impact groups the sounds of its own breaks and replaces their vanilla debris event.
 Mods that customize that event may show different effects for these breaks. Normal mining
-keeps its own sounds and particles.
+keeps its own sounds, drops and particles. By default the local player's tool also
+sheds a few TI chips out of the struck face. Faster mining advances the pulses sooner.
+This feature never requests a block break or changes tool speed.
+
+### Particle settings
+
+Open Mods → True Impact → Config → Client → Particles, or edit
+`config/true_impact-client.toml` under `[particles]`. These settings belong to the local player.
+The vanilla Minimal setting and shared frame and tick limits still apply.
+
+| Setting | Effect |
+| --- | --- |
+| `effectDensity` | `OFF`, `SPARSE`, `MODERATE`, `DEFAULT`, `HIGH`, `FANCY` request 0, 25%, 60%, 100%, 140% or 200% before caps. |
+| `particleLifetime` | 0.1–4.0, default 1.0. Scales airborne timeout, ground rest, dust and wisps. A collision can still end an effect earlier. |
+| `splashSpread` / `splashForce` | 0.0–3.0, default 1.0. Adjust sideways scatter and local launch speed. Inherited structure motion stays intact. |
+| `particlePhysics` | On by default. Off uses short, damped drift with wall clipping for chips. |
+| `miningParticles` | 1 adds mining particles at the hit face. 0 keeps only vanilla mining feedback. |
+| `adaptiveParticles` | On by default. Read synced crafting and stonecutting ingredients for unknown blocks, then check tags and sounds. |
+
+`blockParticles` takes exact IDs. `modParticles` takes namespaces. For example, the following
+gives Create generic tinted fragments except for its shaft, which keeps the built-in behaviour.
+
+```toml
+blockParticles = ["create:shaft=auto", "minecraft:iron_trapdoor=metal"]
+modParticles = ["create=generic"]
+```
+
+Exact IDs take priority. The last valid rule at each level wins. Styles are `auto`, `off`,
+`adaptive`, `generic`, `vanilla`, `wood`, `log`, `leaves`, `stone`, `brick`, `metal`, `glass`,
+`wool` and `gem`. `vanilla` uses only original block chips within the TI effect.
+`adaptive` asks for a recipe lookup even for a known block. Each ingredient slot gets one
+vote. A material needs at least two thirds of the slots and compatible recipes. Unsupported
+or mixed recipes can fall back to material hints or eight neutral shapes tinted from the
+block texture. This is a one-step estimate, with no recursive crafting or machine recipes.
 
 ### Shards, leaves and other fragments
 
@@ -114,11 +151,29 @@ and chocolate have distinct effects. No fluid is placed in the world by the effe
 Update both sides for machine motion and contents. The original fragment packet remains
 available to older peers. Create is optional.
 
-Small blocks shed fewer, smaller pieces. The client estimates occupied volume from the
-pre-break outline, with model-based estimates for candles, torches, fences, lanterns and
-campfires. A single candle gets at most two particles, four candles at most five.
-Small chips use whole texels from the original sprite. This visual estimate leaves mass,
-fracture thresholds and the shared particle budget unchanged.
+Small blocks shed fewer, smaller pieces. The client estimates the occupied fraction of the
+pre-break baked model on a 16 × 16 × 16 grid. Solid chips start on the post and rails of a
+fence, the occupied half of a slab or the visible parts of an open trapdoor. A copycat
+panel keeps its own shape while its cover supplies the material. Rotation follows the
+moving structure. Update both sides for rotated shapes, covers and fast contact effects.
+
+Open models use visible texels. Special renderers can fall back to a known part shape,
+outline or collision shape. This is an estimate. Random variants, animated parts and
+resource packs can differ from the sampled state. A single candle gets at most two
+particles and four candles at most five. Only lit candles can shed a flame. These rules
+leave mass, fracture thresholds and the shared particle budget unchanged.
+
+The 1,844 block IDs in the tested pack now have material, device, fluid, fire or explicit
+exclusion rules. Related blocks share artwork. Examples include crop fragments based on
+maturity, coral, stonework, coloured powder and machine fittings. Iron trapdoors, doors,
+bars and heavy pressure plates use neutral metal shapes tinted from the block texture
+alongside vanilla chips. A composter sheds wood from the base and sides. Its fill level
+sets the available depth for compost fragments. Bone meal appears only at level 8.
+
+Cake sheds sponge chunks and crumbs from the base, cream from the icing and cherry
+pieces from the red pixels on top. Each bite removes two more columns. Cream clings to
+a wall for ten ticks before slowly sliding down. It can flatten into a patch on the
+floor. A candle on cake sheds at most one wisp and only when lit.
 
 Lit campfires and torches shed cooling charcoal, sparks, thin strands of fire and ash.
 The strands curl into wisps of smoke. Soul fire uses a cyan palette. Bare fire only
@@ -212,6 +267,8 @@ grain determine how easily a material produces fines. Impact energy and nearby b
 affect the number and size of the puffs. At the same energy, sandstone releases more
 dust than stone, and deepslate releases less. Glass keeps its shards and wood keeps
 its splinters. Each bundled texel spans 1/16 of a block. Larger clouds disperse more slowly.
+Big impacts mix smaller, separately drawn puffs around the main cloud. Consecutive
+single-puff breaks can alternate sizes within four ticks.
 All effects share the existing particle budget.
 
 | Sprite width (pixels) | 8 | 16 | 24 | 32 | 48 |
@@ -459,9 +516,31 @@ True Impact 为 Sable 物理结构和地形加入结构性伤害。材料阈值�
 
 重板落地时，反作用力由撞击面背后的方块承受。原版铁块和石头的抗爆值都是 6。按默认设置，地形正向撞击中铁块的基础破坏阈值约为石头的 **1.83 倍**。金属撞上较弱地板时，自身损伤以地板单元充分支撑时能承受的功为上限，再按材料分摊。反复撞击仍会累积损伤。剪切与穿透保留各自的强度规则。穿透探测即使在玻璃后方找到硬层，也会等到实际接触后才结算该层的反作用力。
 
-普通碎屑沿用原版方块粒子的纹理、染色和渲染层，每片截取 2×2 像素，宽 1/8 格。部分材料有专属贴图。碎屑继承移动结构断裂处的平移和旋转速度。静止地面不会继承撞击物的速度。金属高速擦地可以迸出火花。铁火星在 24～32 刻内由亮黄冷却为暗红。16 格内可见微光和沿上一刻真实轨迹绘制的至多三道残影，不会照亮周围方块。粒子选“全部”时，12 格内的方块破裂在 90 FPS 及以上每处可用 12～24 个粒子，每刻和每帧各最多新增 72 个。45～89 FPS 时每处 8～16 个，总上限为 48 个。“少量”和“最少”的总上限仍为 16 和 0。远处和卡顿时会进一步减量。服务端每刻向每位玩家发送 48 格内最多 12 个来源，画质设置不影响伤害。
+普通碎屑沿用原版方块粒子的纹理、染色和渲染层，每片截取 2×2 像素，宽 1/8 格。部分材料有专属贴图。碎屑继承移动结构断裂处的平移和旋转速度。静止地面不会继承撞击物的速度。受撞开裂或接近破坏时会掉少量碎片。铁、钢等部件高速擦碰（切向速度大于 4 格/秒且法向速度绝对值小于 2 格/秒），或沿接触法线以至少 10 格/秒相对接近并确认撞击时，才可能迸出金属火星。混合铁件火星更少。单纯压碎、纯铜、黄铜和金块不会产生钢铁火星。铁火星在 24～32 刻内由亮黄冷却为暗红。16 格内可见微光和沿上一刻真实轨迹绘制的至多三道残影，不会照亮周围方块。粒子选“全部”时，12 格内的方块破裂在 90 FPS 及以上每处可用 12～24 个粒子，每刻和每帧各最多新增 72 个。45～89 FPS 时每处 8～16 个，总上限为 48 个。“少量”和“最少”的总上限仍为 16 和 0。远处和卡顿时会进一步减量。服务端每刻向每位玩家发送 48 格内最多 12 个来源，画质设置不影响伤害。
 
-TI 会合并自己造成的破坏声，并替换这类破坏的原版碎屑事件。依赖该事件的其他模组可能显示不同的特效。普通挖掘保留原来的声音和粒子。
+TI 会合并自己造成的破坏声，并替换这类破坏的原版碎屑事件。依赖该事件的其他模组可能显示不同的特效。普通挖掘保留原来的声音、掉落和粒子。默认还会从本地玩家命中的表面向外发出少量 TI 碎片，挖得越快，喷发越密集。该功能不会改变挖掘速度或向服务器发送破坏请求。
+
+### 粒子专项配置
+
+在模组列表中打开 True Impact 的配置，选择客户端的粒子效果页。也可修改 `config/true_impact-client.toml` 的 `[particles]`。设置只影响本机，原版粒子选项、每刻和每帧的总预算仍然生效。
+
+| 设置 | 用法 |
+| --- | --- |
+| `effectDensity` | 无、少量、适中、默认、大量、华丽分别对应 `OFF`、`SPARSE`、`MODERATE`、`DEFAULT`、`HIGH`、`FANCY`，限流前为 0、25%、60%、100%、140%、200%。 |
+| `particleLifetime` | 存留时间倍率 0.1～4，默认 1，影响滞空上限、落地停留、扬尘与余焰。碰撞仍可提前结束特效。 |
+| `splashSpread`、`splashForce` | 溅射范围与力度各 0～3 倍，默认 1。前者调整横向散布，后者调整局部喷射速度，保留结构惯性。 |
+| `particlePhysics` | 默认开启。关闭后，碎片短暂滑行并减速，遇墙仍受阻。 |
+| `miningParticles` | 1 默认开启，0 关闭额外挖掘粒子。 |
+| `adaptiveParticles` | 默认开启。陌生方块优先查已同步的工作台和切石机配方，再查材料标签和声音。 |
+
+`blockParticles` 按完整方块 ID 设置，优先于按模组命名空间设置的 `modParticles`。同级最后一条有效规则生效。下面让机械动力默认使用通用碎片，单独保留传动杆内置效果，并将铁活板门指定为金属。
+
+```toml
+blockParticles = ["create:shaft=auto", "minecraft:iron_trapdoor=metal"]
+modParticles = ["create=generic"]
+```
+
+可用样式有 `auto` 内置行为、`off` 关闭、`adaptive` 强制自适应、`generic` 通用原色碎片、`vanilla` 只取原版碎片，以及 `wood`、`log`、`leaves`、`stone`、`brick`、`metal`、`glass`、`wool`、`gem`。自适应只看一层配方，每个原料槽一票。同类原料至少占三分之二且配方间没有冲突时才采用。模组专有机器配方和混合材料可能无法识别，缺少可靠线索时会从方块贴图与群系取色，搭配 8 种通用碎片和原版切片。
 
 ### 碎片与落叶
 
@@ -477,7 +556,15 @@ TI 会合并自己造成的破坏声，并替换这类破坏的原版碎屑事�
 
 管道和泵只有内部存在有效流动才会喷液，外部含水不算。储罐按破裂层和液位判断，注液器、工作盆、排液器和软管滑轮读取本地存液。分支管优先取压力最强的出口，混合工作盆取存量最多的一种液体。水、熔岩、蜂蜜和巧克力有各自的液滴，特效不会在世界里放置液体。联机时两端都更新才能同步机械运动和存液。旧版仍可接收基础碎屑包，机械动力保持可选。
 
-小方块破坏时，碎片更少也更小。客户端按破坏前的方块选框估算体积，蜡烛、火把、栅栏、灯笼和篝火则参考原版模型用料。单根蜡烛最多产生 2 个粒子，四根最多 5 个。小碎片从贴图裁取完整像素。体积估算只影响特效，方块质量、断裂阈值与粒子总预算保持不变。
+小方块破坏时，碎片更少也更小。客户端按照破坏前的方块状态读取模型，在 16 × 16 × 16 网格上估算用料。栅栏的碎片从立柱和横杆飞出，台阶只从有材料的半格飞出。活板门根据开合状态和贴图孔洞调整位置。伪装面板沿用自身形状和覆材的材质，移动结构的出生点跟着结构旋转。联机时两端都更新才能同步旋转、伪装形状和快速撞击标记。
+
+薄片按可见像素取样。特殊渲染的方块会参考已知部件尺寸、选框或碰撞形状。随机模型、动画部件和部分资源包仍可能有偏差。单根蜡烛最多产生 2 个粒子，四根最多 5 个，只有点燃的蜡烛才有余焰。体积估算不改变质量、断裂阈值和粒子总预算。
+
+测试整合环境中的 1,844 个方块 ID 均已明确归类，同类方块共用部分贴图。作物按成熟度掉落不同碎片，珊瑚、石材、混凝土粉末和机械零件按材质区分。铁活板门、铁门、铁栏杆和重质测重压力板使用原贴图取色的中性铁件，混入原版方块碎屑。堆肥桶的木片只从桶壁和底板飞出。堆肥来自实际填充区域，成熟到第 8 级才有骨粉。
+
+蛋糕按剩余份量分层破碎，蛋糕胚掉小块和细屑，奶油从上层飞出，樱桃只取原版顶面剩余的红点。奶油在墙面停留 10 刻后缓慢下滑，在地面摊成薄片。蜡烛蛋糕只在点燃时出现一缕余焰。
+
+大范围扬尘混用多档原生尺寸，连续 4 刻内每次只分到一团烟尘的破坏也能交替出现不同大小。
 
 点燃的篝火和火把会飞出逐渐冷却的炭屑、火星、细丝状余焰和灰烬。余焰卷曲后化为轻烟，灵魂火使用青蓝色。裸火只产生余焰和火星。撞坏支撑时，只有火或火把确实消失才触发对应效果。蜡烛、炉具、灯笼、南瓜灯、机械动力燃烧室、航空学可调燃烧器和 Simulated 便携引擎也按实际状态搭配特效。联机时两端都更新才能同步支撑脱落和可调燃烧器信号。
 
