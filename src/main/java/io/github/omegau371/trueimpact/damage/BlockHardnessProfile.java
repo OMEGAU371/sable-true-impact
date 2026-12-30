@@ -36,6 +36,17 @@ public final class BlockHardnessProfile {
       return base == Double.MAX_VALUE ? base : base * strengthMultiplier(blockId);
    }
 
+   /**
+    * Iron storage blocks and stone share blast resistance 6. For normal terrain impacts only,
+    * use the square root of their vanilla hardness ratio (5 vs 1.5) as a toughness bonus.
+    * Keep crack onset, shear joints, other metals and structure-vs-structure priority unchanged.
+    */
+   public static double compressionThresholdJ(float hardness, float blastResist, String blockId) {
+      double base = breakThresholdJ(hardness, blastResist, blockId);
+      if (base == Double.MAX_VALUE || !"minecraft:iron_block".equals(blockId)) return base;
+      return base * Math.sqrt(5.0 / 1.5);
+   }
+
    private static double strengthMultiplier(String blockId) {
       if (blockId == null) {
          return 1.0;

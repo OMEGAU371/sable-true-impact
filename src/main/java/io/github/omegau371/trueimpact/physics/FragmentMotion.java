@@ -52,11 +52,15 @@ public record FragmentMotion(double x, double y, double z) {
       }
 
       public FragmentMotion sample(FragmentMotion source, double strength, RandomGenerator random) {
+         return sample(source, strength, strength, random);
+      }
+
+      public FragmentMotion sample(FragmentMotion source, double spread, double lift, RandomGenerator random) {
          double angle = random.nextDouble() * 2 * Math.PI;
-         double radius = strength * Math.sqrt(random.nextDouble());
+         double radius = spread * Math.sqrt(random.nextDouble());
          double a = Math.cos(angle) * radius;
          double b = Math.sin(angle) * radius;
-         double out = strength * (0.35 + random.nextDouble() * 0.65);
+         double out = lift * (0.35 + random.nextDouble() * 0.65);
          return new FragmentMotion(source.x + normal.x * out + u.x * a + v.x * b,
             source.y + normal.y * out + u.y * a + v.y * b, source.z + normal.z * out + u.z * a + v.z * b);
       }

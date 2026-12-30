@@ -1,23 +1,20 @@
 package io.github.omegau371.trueimpact.damage;
 
-/**
- * 结构撞地形的撞击物保护(0.5.17:铁块高速撞石头,铁块反而碎)。
- *
- * 结构 vs 结构已有 hardness split(见 TrueImpactMod 第 1098-1138 行),但结构 vs 地形
- * 的接触(enqueueEmbeddedContact 硬编码 otherRuntimeId=-1)没有,导致撞击物承受全量
- * effectiveKImpact。iron_block 与 stone 的 vanilla breakThresholdJ 相同(blastResist
- * 都是 6,489.8J),无法区分,所以这里用 TI 自己的材质等级 threshold。
- *
- * 返回 [0,1] 的 share,撞击物不显著硬于 terrain 时返回 1.0(无衰减)。share 只衰减
- * 撞击物(Path 3A)承受的能量;terrain 受害者走 Path 1(worldKImpact)独立分发,不受影响。
- */
+import io.github.omegau371.trueimpact.damage.MaterialThresholdProfile.MaterialClass;
+
+/** Share of normal impact work absorbed by the striker when the supporting terrain yields. */
 public final class StrikerTerrainProtection {
    private StrikerTerrainProtection() {
    }
 
+   public static double computeShare(MaterialClass striker, MaterialClass victim) {
+      return computeShare(striker, victim, ImpactRuntimeConfig.STRIKER_YIELD_TOLERANCE,
+         ImpactRuntimeConfig.STRUCTURE_VS_TERRAIN_SPLIT_COEFFICIENT);
+   }
+
    public static double computeShare(
-      MaterialThresholdProfile.MaterialClass striker,
-      MaterialThresholdProfile.MaterialClass victim,
+      MaterialClass striker,
+      MaterialClass victim,
       double tolerance,
       double splitCoeff
    ) {
@@ -32,5 +29,28 @@ public final class StrikerTerrainProtection {
       }
 
       return splitCoeff * vT / (sT + vT);
+   }
+
+   /**
+    * A collapsing floor cannot push back with more work than its most confined cell can
+    * sustain. This bound follows ConfinementFactor's per-face cap. Leave equal/harder
+    * contacts and unbreakable ground free to damage even a well-supported striker.
+    */
+   public static double compressionWork(double work, double share, double floorBreakJ) {
+      if (share >= 1.0 || !(floorBreakJ > 0.0)) return work * share;
+      double ceiling = floorBreakJ * (1.0 + ImpactRuntimeConfig.CONFINEMENT_PER_FACE_CAP);
+      return Math.min(work, ceiling) * share;
+   }
+
+   /** Split once per loaded striker cell. The separate penetration budget uses the face share. */
+   public static double cellWork(double work, MaterialClass striker, MaterialClass victim, double floorBreakJ) {
+      double share = computeShare(striker, victim);
+      return striker == MaterialClass.METAL ? compressionWork(work, share, floorBreakJ) : work * share;
+   }
+
+   /** Can this layer transmit enough work to crush an outer cell, even at maximum confinement? */
+   public static boolean canCrushOuterCell(MaterialClass striker, MaterialClass victim, double ownBreakJ, double floorBreakJ) {
+      return striker != MaterialClass.METAL || !ImpactRuntimeConfig.ENABLE_STRUCTURE_VS_TERRAIN_YIELD
+         || cellWork(Double.MAX_VALUE, striker, victim, floorBreakJ) >= ownBreakJ;
    }
 }

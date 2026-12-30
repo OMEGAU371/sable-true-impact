@@ -44,9 +44,7 @@ public final class ImpactFeedback {
             double score = priority(viewer, b);
             int index = 0;
             while (index < list.size() && priority(viewer, list.get(index)) >= score) index++;
-            if (index >= limit) continue;
-            list.add(index, b);
-            if (list.size() > limit) list.removeLast();
+            FeedbackOrder.insert(list, b, index, limit, ImpactBurst::terrainBreak);
         }
     }
 

@@ -6,6 +6,24 @@ Version scheme: `MAJOR.MINOR.PATCH-PHASE[-build]`
 
 ---
 
+## [0.5.28-delta] — 2026-12-30
+
+### Added
+- Add 264 original dust sprites. Loose materials use five sizes and stone uses only the two smallest. Each animation has twelve frames. Dirt clumps, sand spreads, gravel scatters, and all 16 concrete powders use their block colours. Heavy clouds roll and disperse more slowly than light sprays. On a stone break only about one in eight particles is a wisp of rock dust.
+- Add 30 fragment sprites, including ten tiny leaf designs, bark, splinters, twigs, brick chips, yarn, glass shards and sparks. Foliage uses the local block tint and leaf texture. Different materials flutter, tumble or bounce.
+- Split deepslate into plates, give cobblestone a stronger bounce, add bright-edged crystal shards and let sculk release small wisps. Stained glass and panes sample translucent texels by opacity. Light gray stays neutral. Wood no longer triggers large stone clouds.
+- Give iron sparks a small glow and up to three afterimages along the last tick of travel. Their light fades over 24–32 ticks without changing block lighting.
+- Let non-dust fragments finish falling and sink into the ground at staggered times. Check for removed support. After 30 seconds in the air they shrink away over 24 ticks.
+
+### Changed
+- Match the default 16-pixel block grid during flight, including small 2 × 2 crops from the vanilla block particle texture. Cap active non-dust fragments at 2,048. Keep the 12-source packet limit and shared 48 / 16 / 0 client allowances.
+- Reserve room for ground breaks in a full packet. Start dust on the contact plane, skip submerged loose surfaces and combine nearby impacts into a wider front.
+- Give iron blocks about 1.83 times the base break threshold of stone under normal terrain compression. Limit reaction work from a weaker floor.
+
+### Fixed
+- Apply the reaction force toward the support behind the striking face. Resolve contact materials at hole edges and avoid charging iron for a deeper layer before it strikes that layer.
+- Use world lighting for airborne particles and surface light during burial. Sweep dust against collision shapes and hide obstructed large clouds near walls.
+
 ## [0.5.27-delta] — 2026-12-30
 
 ### Changed

@@ -2,7 +2,7 @@
 
 **Physics-based structural damage for [Sable](https://github.com/ryanhcode/sable) — damage thresholds derived from real block data, mutual structure-vs-structure damage, and energy-driven terrain penetration.**
 
-NeoForge 1.21.1 · Java 21 · Mod ID: `true_impact` · Current: `0.5.27-delta`
+NeoForge 1.21.1 · Java 21 · Mod ID: `true_impact` · Current: `0.5.28-delta`
 
 💬 **QQ 交流群 / QQ Group:`775113798`** | **Discord:`https://discord.com/invite/QrRpR8XMHs`** — bugs, feedback, discussion welcome / 欢迎反馈问题、交流想法
 
@@ -17,11 +17,9 @@ NeoForge 1.21.1 · Java 21 · Mod ID: `true_impact` · Current: `0.5.27-delta`
 
 ### Overview
 
-True Impact adds physics-based structural damage to Sable-simulated bodies and the surrounding
-world. Break and crack thresholds are derived directly from each block's vanilla hardness and
-blast resistance — the same numbers Minecraft itself already uses for mining and explosions —
-so the damage model stays consistent with vanilla balance instead of introducing a separate set
-of numbers to tune.
+True Impact adds structural damage to Sable bodies and terrain. Material thresholds start
+with Minecraft's block properties. The impact direction and the support behind each face
+determine how much work a particular block can take.
 
 ### World and structure damage
 
@@ -45,9 +43,20 @@ Work outside the damage budget is discarded. Flat compression does not drill a p
 column. A spinning beam uses its rotational inertia at the contact, and penetration can restore
 speed only along the incoming normal.
 
-Chips use the block texture. Debris from a moving structure inherits motion from both
+When a plate hits the floor, the reaction loads the blocks behind its striking face.
+Iron blocks and stone both have vanilla blast resistance 6. For normal terrain impacts,
+iron blocks have about **1.83×** the base break threshold of stone with default settings.
+A metal cell hitting a weaker floor takes at most its share of the work that a fully
+supported floor cell can resist. Repeated hits still accumulate damage. Shear and penetration
+keep their own strength rules. A penetration probe can find a harder layer beyond glass.
+It does not charge the striker for that deeper layer before the actual contact.
+
+Ordinary chips use the vanilla block particle texture, tint and render layer. Each 2 × 2
+crop spans 1/8 of a block. Other materials have dedicated sprites. Moving debris inherits both
 translation and rotation at the break. Static terrain has no inherited velocity. Fast metal
-scrapes can spark without causing impact damage. Minecraft's particle setting caps new
+scrapes can spark without causing impact damage. Iron sparks cool from bright yellow to
+dull red in 24–32 ticks. Within 16 blocks the client can draw a faint halo and up to three
+afterimages along the last tick of motion. They never light surrounding blocks. Minecraft's particle setting caps new
 True Impact effects per tick and per frame at 48 (All), 16 (Decreased) or 0 (Minimal).
 Slow frames and distant hits reduce the allowance. The server sends at most 12 nearby sources
 within 48 blocks per player per tick. Particle quality has no effect on damage.
@@ -55,6 +64,49 @@ within 48 blocks per player per tick. Particle quality has no effect on damage.
 True Impact groups the sounds of its own breaks and replaces their vanilla debris event.
 Mods that customize that event may show different effects for these breaks. Normal mining
 keeps its own sounds and particles.
+
+### Shards, leaves and other fragments
+
+Bricks shed small bricks and rubble. Planks splinter. Logs with a known world axis can split along the grain.
+Unstripped logs also shed bark and twigs. Wool throws threads and yarn, and glass sends out
+two shapes of shards. Stained glass and panes use the same local texture colour, including
+light gray. Deepslate splits into thin plates. Cobblestone throws heavier, bouncier pieces.
+Amethyst, quartz, diamond and emerald blocks shed crystal splinters. Breaking sculk can
+release up to two small glowing wisps per packet. Each type has its own drag, weight,
+spin and rebound. These are client
+particles and never become item drops.
+
+The ten vanilla leaf types use tiny masks on a 2 × 2 grid. The client samples the leaf texture
+and applies the block tint at the impact site. Cherry petals keep their pink. Flowering azalea
+uses separate shades for blossoms and leaves. A vanilla texture pixel and a bundled TI particle
+pixel both span 1/16 of a block during normal flight.
+
+After the last bounce, fragments and sparks pause for different lengths of time and then
+sink into the surface over 18 ticks. If the support disappears, they can fall again.
+After 600 ticks in the air, a fragment shrinks away over 24 ticks. The client limits live
+non-dust fragments to 2,048 to bound the cost of long falls. Reloading resources or leaving
+the world can clear particles earlier.
+
+### Impact dust
+
+A low spray moves along the contact while a slower cloud rises behind it. Dirt lifts in
+clumps, sand spreads in a thin sheet, gravel throws more chips, and all 16 concrete powders
+leave a coloured cloud. The client samples the block's particle texture, including resource
+pack changes. Hardened concrete uses the regular solid-block effects. Immersed loose blocks
+skip the airborne dust. The effects respond to TI impacts and breaks, including moving
+structures. Ordinary walking and mining are unchanged.
+Dust follows a swept path against collision shapes. A nearby wall can also hide a large
+cloud to avoid its edges sticking through. Sunlit dust under a moving plate samples world light.
+
+Nearby breaks in one packet contribute to the size of a loose dust cloud. Dirt, sand,
+gravel and concrete powder have five sizes with twelve frames each. Stone emits a little
+rock dust only when it breaks. It uses just the two smallest sizes. A full 48-particle
+stone packet spends six slots on dust and leaves 42 for fragments. A texel spans 1/16 of a block
+throughout the animation with the bundled textures. Larger clouds disperse more slowly.
+
+| Sprite width (pixels) | 8 | 16 | 24 | 32 | 48 |
+| --- | --- | --- | --- | --- | --- |
+| Lifetime (ticks) | 12–19 | 20–27 | 29–36 | 40–47 | 55–62 |
 
 ### Cover materials and impact shear
 
@@ -279,9 +331,7 @@ reviewed and released only after multiple rounds of testing.
 
 ### 总览
 
-True Impact 给 Sable 模拟的物理结构和周围世界加入了基于物理的结构性伤害。破坏与裂纹阈值
-直接从每个方块的原版硬度和爆炸抗性推导而来,跟 Minecraft 本身用于挖掘和爆炸判定的是同一套
-数字,伤害模型因此与原版平衡保持一致,而不是另起一套脱节的数值需要单独调校。
+True Impact 为 Sable 物理结构和地形加入结构性伤害。材料阈值从原版方块属性推导，实际承载能力还取决于撞击方向和受力面背后的支撑。
 
 ### 世界方块与结构伤害
 
@@ -297,9 +347,29 @@ True Impact 给 Sable 模拟的物理结构和周围世界加入了基于物理�
 
 这套近似适用于水平地形。单个底面最多扫描 2048 格，每侧最多选取 64 格。超出预算的能量不会转给剩余方块。大平面受压时不会沿某个角点向下钻孔。
 
-碎屑采用方块纹理，继承移动结构断裂处的平移和旋转速度。静止地面不会继承撞击物的速度。金属高速擦地可以迸出火花。原版粒子选项“全部、少量、最少”对应每刻和每帧最多新增 48、16、0 个 TI 粒子。远处和卡顿时会进一步减量。服务端每刻向每位玩家发送 48 格内最多 12 个来源，画质设置不影响伤害。
+重板落地时，反作用力由撞击面背后的方块承受。原版铁块和石头的抗爆值都是 6。按默认设置，地形正向撞击中铁块的基础破坏阈值约为石头的 **1.83 倍**。金属撞上较弱地板时，自身损伤以地板单元充分支撑时能承受的功为上限，再按材料分摊。反复撞击仍会累积损伤。剪切与穿透保留各自的强度规则。穿透探测即使在玻璃后方找到硬层，也会等到实际接触后才结算该层的反作用力。
+
+普通碎屑沿用原版方块粒子的纹理、染色和渲染层，每片截取 2×2 像素，宽 1/8 格。部分材料有专属贴图。碎屑继承移动结构断裂处的平移和旋转速度。静止地面不会继承撞击物的速度。金属高速擦地可以迸出火花。铁火星在 24～32 刻内由亮黄冷却为暗红。16 格内可见微光和沿上一刻真实轨迹绘制的至多三道残影，不会照亮周围方块。原版粒子选项“全部、少量、最少”对应每刻和每帧最多新增 48、16、0 个 TI 粒子。远处和卡顿时会进一步减量。服务端每刻向每位玩家发送 48 格内最多 12 个来源，画质设置不影响伤害。
 
 TI 会合并自己造成的破坏声，并替换这类破坏的原版碎屑事件。依赖该事件的其他模组可能显示不同的特效。普通挖掘保留原来的声音和粒子。
+
+### 碎片与落叶
+
+砖块会掉出小砖和碎块，木板会飞出木屑，未去皮原木还会剥落树皮和细枝。羊毛散出纤维和线团，玻璃碎成两种薄片。染色玻璃和对应玻璃板从纹理取色。深板岩剥成薄片，圆石带出更重、回弹更明显的小块。紫水晶、石英块、钻石块和绿宝石块飞出晶体棱片。幽匿方块碎裂时，每包至多出现两个先上浮再落下的青色光灵。各类碎片的重量、阻力、旋转和回弹各不相同。它们只在客户端显示，不生成掉落物。
+
+十种原版树叶各有一张 2×2 像素的小贴图。客户端从树叶纹理取色，再应用撞击位置的方块染色。樱花保留粉色，盛开的杜鹃叶分别绘制花瓣和叶面。正常飞行时，内置粒子与原版方块的每个像素都占 1/16 格。
+
+碎片和火花在弹跳结束后停留一段时间，再错开下沉，各用 18 刻沉入地面。支撑被拆掉时可以继续下落。持续悬空 600 刻后，粒子会用 24 刻平滑缩小直至消失。客户端最多保留 2,048 个非尘埃碎片。重载资源或退出世界可能提前清除粒子。
+
+### 撞击扬尘
+
+撞击处先有碎屑和贴地喷出的尘土，后方的尘团再缓慢升起。泥土成团、沙子沿地面铺开，砂砾带出更多碎块，16 色混凝土粉末各自扬起对应颜色的粉雾。颜色取自方块的粒子贴图，随资源包变化。硬化混凝土沿用普通固体效果，浸水的松散方块不扬尘。这些效果由 TI 撞击和破坏触发，普通走路和挖掘保持原样。尘土沿移动路径检测碰撞，大尘团贴墙时可能提前隐藏，以免画面穿墙。移动重板下的尘土按世界位置采光。
+
+同一包内相邻的破坏会形成更大、停留更久的尘云。泥土、沙子、砂砾和混凝土粉末各有五档尺寸，每档 12 帧。石头只在碎裂时带出少量岩粉，仅用最小两档。同一包的石头效果用满 48 个名额时，42 个是碎块，6 个是淡岩粉。内置贴图的每个像素始终占 1/16 格，动画靠换帧扩散。
+
+| 贴图宽度（像素） | 8 | 16 | 24 | 32 | 48 |
+| --- | --- | --- | --- | --- | --- |
+| 存在时间（刻） | 12–19 | 20–27 | 29–36 | 40–47 | 55–62 |
 
 ### 覆面材料与撞击剪切
 

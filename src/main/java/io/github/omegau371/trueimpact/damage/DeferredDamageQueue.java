@@ -63,6 +63,28 @@ public final class DeferredDamageQueue {
       return new ContactKey(e.serverTick(), e.levelKey(), e.posX(), e.posY(), e.posZ(), e.victimBlock());
    }
 
+   /**
+    * When a point rounds into a hole, match only a measured terrain cell sharing the
+    * same edge. This queue still contains the current tick's hits during body damage.
+    * A point 0.1 block inside the face excludes the next layer and the opposite face.
+    */
+   public static DeferredDamageEvent contactAtSeam(DeferredSublevelDamageEvent body) {
+      double x = body.visX() + 0.1 * body.impactDirX();
+      double y = body.visY() + 0.1 * body.impactDirY();
+      double z = body.visZ() + 0.1 * body.impactDirZ();
+      DeferredDamageEvent best = null;
+      for (Entry entry : pending) {
+         var hit = entry.hit();
+         if (entry.source().body() != body.sublevelRuntimeId() || hit.serverTick() != body.serverTick()
+            || !hit.levelKey().equals(body.levelKey())) continue;
+         if (Math.abs(hit.posX() + .5 - x) <= .501 && Math.abs(hit.posY() + .5 - y) <= .501
+            && Math.abs(hit.posZ() + .5 - z) <= .501 && (best == null || hit.kImpact() > best.kImpact())) {
+            best = hit;
+         }
+      }
+      return best;
+   }
+
    public static int flush() {
       int count = pending.size();
       if (count > 0) {
