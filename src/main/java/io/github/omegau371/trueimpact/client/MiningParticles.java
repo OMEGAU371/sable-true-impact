@@ -3,6 +3,9 @@ package io.github.omegau371.trueimpact.client;
 import io.github.omegau371.trueimpact.ParticleConfig;
 import io.github.omegau371.trueimpact.ParticleSettings;
 import io.github.omegau371.trueimpact.network.ImpactBurst;
+import io.github.omegau371.trueimpact.platform.DistInfo;
+import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.phys.BlockHitResult;
@@ -40,8 +43,29 @@ public final class MiningParticles {
       Vec3 n = Vec3.atLowerCornerOf(side.getNormal());
       var point = mc.hitResult instanceof BlockHitResult hit && hit.getBlockPos().equals(pos) && hit.getDirection() == side
          ? hit.getLocation() : pos.getCenter().add(n.scale(.5));
-      var out = point.add(n.scale(.046));
-      ImpactParticles.mine(new ImpactBurst(state, out.x, out.y, out.z, 0,0,0,
-         side.getStepX(), side.getStepY(), side.getStepZ(), power, 0));
+      if (DistInfo.isSableLoaded() && SableHit.emit(level, pos, state, point, n, power)) return;
+      emit(state, point, n, Vec3.ZERO, power, 0);
+   }
+
+   private static void emit(BlockState state, Vec3 point, Vec3 normal, Vec3 velocity, int power, int flags) {
+      var out = point.add(normal.scale(.046));
+      ImpactParticles.mine(new ImpactBurst(state, out.x, out.y, out.z,
+         (float) velocity.x, (float) velocity.y, (float) velocity.z,
+         (float) normal.x, (float) normal.y, (float) normal.z, power, flags));
+   }
+
+   // Keep optional Sable types out of the event subscriber when Sable isn't installed.
+   private static final class SableHit {
+      static boolean emit(ClientLevel level, BlockPos pos, BlockState state, Vec3 point, Vec3 normal, int power) {
+         var helper = dev.ryanhcode.sable.Sable.HELPER;
+         var body = helper.getContaining(level, pos);
+         if (body == null) return false;
+         // The ray hit and face are in plot space. Velocity also takes the local point,
+         // but returns its world velocity in blocks/second, including rotation.
+         var pose = body.logicalPose();
+         MiningParticles.emit(state, pose.transformPosition(point), pose.transformNormal(normal).normalize(),
+            helper.getVelocity(level, body, point), power, ImpactBurst.MOVING);
+         return true;
+      }
    }
 }

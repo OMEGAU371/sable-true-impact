@@ -358,18 +358,17 @@ public final class ImpactParticles {
             if (family == DebrisKind.Family.BELT && kind == DebrisKind.RUBBER_STRIP) {
                origin = new FragmentMotion(source.x() + machine.belt().x, source.y() + machine.belt().y, source.z() + machine.belt().z);
             }
-            FragmentMotion velocity = rotaryPart ? rotor.launch(origin, offset, spray * options.force(), random) : launch.sample(origin, spray, random);
+            var axis = launch == basis ? normal : new FragmentMotion(dir.x, dir.y, dir.z).unitOrUp();
+            FragmentMotion velocity = rotaryPart ? rotor.launch(origin, offset, spray, random, options, axis)
+               : launch.sample(origin, spray, random);
             if (!rotaryPart && material == MaterialClass.WOOD && !moving && state.hasProperty(BlockStateProperties.AXIS)) {
                // A terrain log has a known world grain. Do not interpret a rotating plot's local axis as world space.
                double split = random.nextDouble(-spray, spray);
-               var axis = state.getValue(BlockStateProperties.AXIS);
-               velocity = new FragmentMotion(velocity.x() + axis.choose(split, 0, 0),
-                  velocity.y() + axis.choose(0, split, 0), velocity.z() + axis.choose(0, 0, split));
+               var grain = state.getValue(BlockStateProperties.AXIS);
+               velocity = new FragmentMotion(velocity.x() + grain.choose(split, 0, 0),
+                  velocity.y() + grain.choose(0, split, 0), velocity.z() + grain.choose(0, 0, split));
             }
-            if (!rotaryPart) {
-               var axis = launch == basis ? normal : new FragmentMotion(dir.x, dir.y, dir.z).unitOrUp();
-               velocity = options.launch(origin, velocity, axis);
-            }
+            if (!rotaryPart) velocity = options.launch(origin, velocity, axis);
             var piecePhysics = WallFilm.of(kind) != null ? FragmentPhysics.LIQUID : physics;
             boolean hot = fire != null && fire.burnsWood() && (kind == DebrisKind.UTIL_CHAR
                || kind == DebrisKind.UTIL_CINDER || kind == DebrisKind.UTIL_SOUL_CINDER);

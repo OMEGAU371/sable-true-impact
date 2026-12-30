@@ -2,7 +2,7 @@
 
 **Physics-based structural damage for [Sable](https://github.com/ryanhcode/sable) — damage thresholds derived from real block data, mutual structure-vs-structure damage, and energy-driven terrain penetration.**
 
-NeoForge 1.21.1 · Java 21 · Mod ID: `true_impact` · Current: `0.5.36-delta`
+NeoForge 1.21.1 · Java 21 · Mod ID: `true_impact` · Current: `0.6.0-delta`
 
 💬 **QQ 交流群 / QQ Group:`775113798`** | **Discord:`https://discord.com/invite/QrRpR8XMHs`** — bugs, feedback, discussion welcome / 欢迎反馈问题、交流想法
 
@@ -72,7 +72,9 @@ True Impact groups the sounds of its own breaks and replaces their vanilla debri
 Mods that customize that event may show different effects for these breaks. Normal mining
 keeps its own sounds, drops and particles. By default the local player's tool also
 sheds a few TI chips out of the struck face. Faster mining advances the pulses sooner.
-This feature never requests a block break or changes tool speed.
+On Sable structures, chips start at the hit in world space, leave along the rotated
+face and inherit the velocity of that point. This feature never requests a block break
+or changes tool speed.
 
 ### Particle settings
 
@@ -84,7 +86,7 @@ The vanilla Minimal setting and shared frame and tick limits still apply.
 | --- | --- |
 | `effectDensity` | `OFF`, `SPARSE`, `MODERATE`, `DEFAULT`, `HIGH`, `FANCY` request 0, 25%, 60%, 100%, 140% or 200% before caps. |
 | `particleLifetime` | 0.1–4.0, default 1.0. Scales airborne timeout, ground rest, dust and wisps. A collision can still end an effect earlier. |
-| `splashSpread` / `splashForce` | 0.0–3.0, default 1.0. Adjust sideways scatter and local launch speed. Inherited structure motion stays intact. |
+| `splashSpread` / `splashForce` | 0.0–3.0, default 1.0. Adjust sideways scatter and local launch speed. Chips keep the motion of the structure and any spinning part. |
 | `particlePhysics` | On by default. Off uses short, damped drift with wall clipping for chips. |
 | `miningParticles` | 1 adds mining particles at the hit face. 0 keeps only vanilla mining feedback. |
 | `adaptiveParticles` | On by default. Read synced crafting and stonecutting ingredients for unknown blocks, then check tags and sounds. |
@@ -252,11 +254,11 @@ the world can clear particles earlier.
 ### Impact dust
 
 A low spray moves along the contact while a slower cloud rises behind it. Dirt lifts in
-clumps, sand spreads in a thin sheet, gravel throws more chips, and all 16 concrete powders
-leave a coloured cloud. The client samples the block's particle texture, including resource
+clumps, sand rises in a central plume with smaller puffs around it, gravel throws more
+chips, and all 16 concrete powders leave a coloured cloud. The client samples the block's particle texture, including resource
 pack changes. Hardened concrete releases rock dust on fracture. Immersed loose blocks
 skip the airborne dust. The effects respond to TI impacts and breaks, including moving
-structures. Ordinary walking and mining are unchanged.
+structures. Walking and ordinary mining do not raise impact dust.
 Dust follows a swept path against collision shapes. A nearby wall can also hide a large
 cloud to avoid its edges sticking through. Sunlit dust under a moving plate samples world light.
 
@@ -518,7 +520,7 @@ True Impact 为 Sable 物理结构和地形加入结构性伤害。材料阈值�
 
 普通碎屑沿用原版方块粒子的纹理、染色和渲染层，每片截取 2×2 像素，宽 1/8 格。部分材料有专属贴图。碎屑继承移动结构断裂处的平移和旋转速度。静止地面不会继承撞击物的速度。受撞开裂或接近破坏时会掉少量碎片。铁、钢等部件高速擦碰（切向速度大于 4 格/秒且法向速度绝对值小于 2 格/秒），或沿接触法线以至少 10 格/秒相对接近并确认撞击时，才可能迸出金属火星。混合铁件火星更少。单纯压碎、纯铜、黄铜和金块不会产生钢铁火星。铁火星在 24～32 刻内由亮黄冷却为暗红。16 格内可见微光和沿上一刻真实轨迹绘制的至多三道残影，不会照亮周围方块。粒子选“全部”时，12 格内的方块破裂在 90 FPS 及以上每处可用 12～24 个粒子，每刻和每帧各最多新增 72 个。45～89 FPS 时每处 8～16 个，总上限为 48 个。“少量”和“最少”的总上限仍为 16 和 0。远处和卡顿时会进一步减量。服务端每刻向每位玩家发送 48 格内最多 12 个来源，画质设置不影响伤害。
 
-TI 会合并自己造成的破坏声，并替换这类破坏的原版碎屑事件。依赖该事件的其他模组可能显示不同的特效。普通挖掘保留原来的声音、掉落和粒子。默认还会从本地玩家命中的表面向外发出少量 TI 碎片，挖得越快，喷发越密集。该功能不会改变挖掘速度或向服务器发送破坏请求。
+TI 会合并自己造成的破坏声，并替换这类破坏的原版碎屑事件。依赖该事件的其他模组可能显示不同的特效。普通挖掘保留原来的声音、掉落和粒子。默认还会从本地玩家命中的表面向外发出少量 TI 碎片，挖得越快，喷发越密集。挖掘 Sable 结构时，碎片从实际命中点沿旋转后的表面法线飞出，继承结构在该点的速度。该功能不会改变挖掘速度或向服务器发送破坏请求。
 
 ### 粒子专项配置
 
@@ -528,7 +530,7 @@ TI 会合并自己造成的破坏声，并替换这类破坏的原版碎屑事�
 | --- | --- |
 | `effectDensity` | 无、少量、适中、默认、大量、华丽分别对应 `OFF`、`SPARSE`、`MODERATE`、`DEFAULT`、`HIGH`、`FANCY`，限流前为 0、25%、60%、100%、140%、200%。 |
 | `particleLifetime` | 存留时间倍率 0.1～4，默认 1，影响滞空上限、落地停留、扬尘与余焰。碰撞仍可提前结束特效。 |
-| `splashSpread`、`splashForce` | 溅射范围与力度各 0～3 倍，默认 1。前者调整横向散布，后者调整局部喷射速度，保留结构惯性。 |
+| `splashSpread`、`splashForce` | 溅射范围与力度各 0～3 倍，默认 1。前者调整横向散布，后者调整局部喷射速度，保留结构运动与零件旋转带来的速度。 |
 | `particlePhysics` | 默认开启。关闭后，碎片短暂滑行并减速，遇墙仍受阻。 |
 | `miningParticles` | 1 默认开启，0 关闭额外挖掘粒子。 |
 | `adaptiveParticles` | 默认开启。陌生方块优先查已同步的工作台和切石机配方，再查材料标签和声音。 |
@@ -582,11 +584,11 @@ modParticles = ["create=generic"]
 
 十种原版树叶各有一张 2×2 像素的小贴图。客户端从树叶纹理取色，再应用撞击位置的方块染色。樱花保留粉色，盛开的杜鹃叶分别绘制花瓣和叶面。正常飞行时，内置粒子与原版方块的每个像素都占 1/16 格。
 
-固体碎片和火花在弹跳结束后停留一段时间，再错开下沉，各用 18 刻沉入地面。支撑被拆掉时可以继续下落。持续悬空 600 刻后，粒子会用 24 刻平滑缩小直至消失。客户端最多保留 2,048 个非尘埃碎片。重载资源或退出世界可能提前清除粒子。
+固体碎片和火花在弹跳结束后停留一段时间，再错开下沉，各用 18 刻沉入地面。支撑被拆掉时可以继续下落。默认持续悬空 600 刻后，浮空石碎片会用 80 刻缩小消失，其他碎片用 24 刻。客户端最多保留 2,048 个非尘埃碎片。重载资源或退出世界可能提前清除粒子。
 
 ### 撞击扬尘
 
-撞击处先有碎屑和贴地喷出的尘土，后方的尘团再缓慢升起。泥土成团、沙子沿地面铺开，砂砾带出更多碎块，16 色混凝土粉末各自扬起对应颜色的粉雾。颜色取自方块的粒子贴图，随资源包变化。硬化混凝土在破裂时产生岩粉，浸水的松散方块不扬尘。这些效果由 TI 撞击和破坏触发，普通走路和挖掘保持原样。尘土沿移动路径检测碰撞，大尘团贴墙时可能提前隐藏，以免画面穿墙。移动重板下的尘土按世界位置采光。
+撞击处先有碎屑和贴地喷出的尘土，后方的尘团再缓慢升起。泥土成团，沙尘从中心隆起，周围散开小尘团，砂砾带出更多碎块，16 色混凝土粉末各自扬起对应颜色的粉雾。颜色取自方块的粒子贴图，随资源包变化。硬化混凝土在破裂时产生岩粉，浸水的松散方块不扬尘。撞击尘云由 TI 撞击和破坏触发，普通行走和挖掘不会扬起这种尘云。尘土沿移动路径检测碰撞，大尘团贴墙时可能提前隐藏，以免画面穿墙。移动重板下的尘土按世界位置采光。
 
 同一包内相邻的破坏会形成更大、停留更久的尘云。泥土、沙子、砂砾和混凝土粉末各有五档尺寸，每档 12 帧。岩粉只在破裂时出现，分 8、16、24、32 像素四档。脆性、韧性、延展性、方块硬度与颗粒结构共同决定材料有多容易起尘，冲击能量和邻近破坏范围也影响尘团数量和大小。相同能量下，砂岩比石头更容易起尘，深板岩更少。玻璃仍以碎片为主，木头保留木屑。烟尘与碎块共用原有的粒子预算。内置贴图的每个像素始终占 1/16 格，动画靠换帧扩散。
 

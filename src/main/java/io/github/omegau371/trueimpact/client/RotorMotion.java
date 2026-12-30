@@ -1,5 +1,6 @@
 package io.github.omegau371.trueimpact.client;
 
+import io.github.omegau371.trueimpact.ParticleSettings;
 import io.github.omegau371.trueimpact.physics.FragmentMotion;
 import java.util.random.RandomGenerator;
 
@@ -34,8 +35,9 @@ final class RotorMotion {
       return disk.sample(FragmentMotion.STILL, 1, 0, random).unitOrUp().scaled(distance);
    }
 
-   FragmentMotion launch(FragmentMotion source, FragmentMotion r, double spray, RandomGenerator random) {
-      // Outward fracture impulse and axial scatter cannot reverse the tangential velocity.
+   FragmentMotion launch(FragmentMotion source, FragmentMotion r, double spray, RandomGenerator random,
+                         ParticleSettings options, FragmentMotion normal) {
+      // Apply the player's spread and force only to scatter, never to the shaft or hull motion.
       var v = new FragmentMotion(omega.y()*r.z() - omega.z()*r.y(), omega.z()*r.x() - omega.x()*r.z(),
          omega.x()*r.y() - omega.y()*r.x());
       // A model point can be farther from the shaft than offset()'s speed-limited disk.
@@ -44,9 +46,11 @@ final class RotorMotion {
       if (speedSquared > 4) v = v.scaled(2 / Math.sqrt(speedSquared));
       double radial = spray * (0.35 + random.nextDouble() * 0.65) / Math.sqrt(Math.max(1.0e-9, r.lengthSquared()));
       double axial = omega.lengthSquared() == 0 ? 0 : spray * (random.nextDouble() - 0.5);
-      return new FragmentMotion(source.x() + v.x() + r.x()*radial + axis.x()*axial,
-         source.y() + v.y() + r.y()*radial + axis.y()*axial,
-         source.z() + v.z() + r.z()*radial + axis.z()*axial);
+      var inherited = new FragmentMotion(source.x() + v.x(), source.y() + v.y(), source.z() + v.z());
+      var scattered = new FragmentMotion(inherited.x() + r.x()*radial + axis.x()*axial,
+         inherited.y() + r.y()*radial + axis.y()*axial,
+         inherited.z() + r.z()*radial + axis.z()*axial);
+      return options.launch(inherited, scattered, normal);
    }
 
    static boolean turns(DebrisKind.Family family, DebrisKind kind) {

@@ -6,6 +6,17 @@ Version scheme: `MAJOR.MINOR.PATCH-PHASE[-build]`
 
 ---
 
+## [0.6.0-delta] — 2026-12-31
+
+### Particle milestone
+
+- The 0.5 particle work is now the baseline for 0.6. Material fragments, sampled block shapes, dust, sparks, liquid films and local mining effects share the client particle controls. Existing 0.5.36 settings carry over.
+
+### Fixed
+
+- Transform hits on Sable structures into world space before checking camera distance. Mining chips follow the rotated face and inherit its point velocity.
+- Apply `splashSpread` and `splashForce` to the scatter of rotary parts while keeping the motion of the shaft and the structure.
+
 ## [0.5.36-delta] — 2026-12-31
 
 ### Added
