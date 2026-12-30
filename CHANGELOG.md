@@ -6,6 +6,17 @@ Version scheme: `MAJOR.MINOR.PATCH-PHASE[-build]`
 
 ---
 
+## [0.5.26-delta] — 2026-12-30
+
+### Changed
+- Skip redundant callbacks from ordinary blocks on moving plots. Keep the terrain callback that recovers simultaneous impacts when Rapier's shared contact list fills up.
+- Use a separate plot collider cache with up to 256 states per physics pipeline. Reuse Sable's normal path for blocks with custom handlers, fluids, dynamic or offset shapes and uncertain plot boundaries.
+- Handle passive contacts directly from the coordinates supplied by Sable. Reuse the neutral response and preserve motion and cancellation from other providers.
+- Read final body velocities once per physics tick during normal play. Diagnostics and pending force experiments still receive intermediate snapshots.
+
+### Tests
+- Added a GameTest for repeated contacts, live driving-protection changes, surface motion and collision cancellation.
+
 ## [0.5.25-delta] — 2026-12-30
 
 ### Fixed

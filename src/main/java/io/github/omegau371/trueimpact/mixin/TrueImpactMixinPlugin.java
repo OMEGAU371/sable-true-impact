@@ -12,6 +12,7 @@ public final class TrueImpactMixinPlugin implements IMixinConfigPlugin {
    private static final String MOD_ID_SIMULATED = "simulated";
    private static final Set<String> SABLE_MIXINS = Set.of(
       "io.github.omegau371.trueimpact.mixin.DiagnosticCallbackWrapperMixin",
+      "io.github.omegau371.trueimpact.mixin.PlotColliderMixin",
       "io.github.omegau371.trueimpact.mixin.DiagnosticContactCaptureMixin",
       "io.github.omegau371.trueimpact.mixin.DamageMoveMixin"
    );

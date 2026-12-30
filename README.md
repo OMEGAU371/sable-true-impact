@@ -2,7 +2,7 @@
 
 **Physics-based structural damage for [Sable](https://github.com/ryanhcode/sable) — damage thresholds derived from real block data, mutual structure-vs-structure damage, and energy-driven terrain penetration.**
 
-NeoForge 1.21.1 · Java 21 · Mod ID: `true_impact` · Current: `0.5.25-delta`
+NeoForge 1.21.1 · Java 21 · Mod ID: `true_impact` · Current: `0.5.26-delta`
 
 💬 **QQ 交流群 / QQ Group:`775113798`** | **Discord:`https://discord.com/invite/QrRpR8XMHs`** — bugs, feedback, discussion welcome / 欢迎反馈问题、交流想法
 
@@ -193,7 +193,10 @@ air should leave the vehicle and the ground intact. The closing speed at the con
 rotation. A fast single block can also be detected when it abruptly stops inside a collision
 shape and the physics engine omits its first contact.
 
-With protection on, resting contacts skip detailed collision checks when diagnostics are off.
+With driving protection on, ordinary hull blocks can skip a duplicate notification when
+the ground callback already identifies both blocks. This reduces server work while a large
+hull stays in contact with the floor. Blocks with their own collision handlers keep them.
+Turn on callback tracing before loading the structure if you need both sides in the log.
 With protection off, the legacy detector now keeps adjacent ground hits separate even at
 large coordinates. Existing worlds and server configs need no changes.
 
@@ -411,7 +414,9 @@ logStaticStress = false
 贴地滑行、轻落地和空中刹车不会单凭速度变化造成伤害。物理引擎漏报单方块首次接触时，
 还会核实它是否急停并与实际碰撞形状相交。
 
-开启驾驶保护并关闭诊断时，静止接触会跳过不必要的碰撞形状检查。关闭驾驶保护时，
+开启驾驶保护后，地面回调已经能识别接触双方，普通船体方块可以省去重复通知。
+这样能减轻大面积船底持续接地时的服务端负担。方块自带的碰撞处理仍然生效。
+需要记录双方的回调时，请在加载结构前开启回调日志。关闭驾驶保护时，
 旧版检测也能区分远坐标处相邻的地面触点。现有存档和服务端配置无需调整。
 
 权限等级 2 及以上可用 `/trueimpact mode` 查看状态，用 `/trueimpact mode <名称>` 临时切换全服模式。

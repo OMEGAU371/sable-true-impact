@@ -147,10 +147,13 @@ public final class SableEventBridge {
    public static void onPostStep(SubLevelPhysicsSystem system) {
       boolean hasPending = !T4ApplyForceExperiment.pendingByKey.isEmpty();
       lastPostSnaps.clear();
-      long tick = system.getLevel().getGameTime();
       int substep = SableBodyReader.substepIndex(system);
-      double dt = SableBodyReader.substepDt(system);
       int substepCount = system.getConfig().substepsPerTick;
+      // Sable drains contacts once, after the last substep. Only diagnostics
+      // and force experiments consume intermediate post-step velocities.
+      if (substep < substepCount - 1 && !hasPending && !DiagnosticConfig.ENABLED) return;
+      long tick = system.getLevel().getGameTime();
+      double dt = SableBodyReader.substepDt(system);
       String levelKey = system.getLevel().dimension().location().toString();
       ServerSubLevelContainer container = SubLevelContainer.getContainer(system.getLevel());
       if (container == null) {
@@ -172,13 +175,12 @@ public final class SableEventBridge {
                int rid = sl.getRuntimeId();
                if (visitedIds != null) {
                   visitedIds.append(rid).append(',');
-               }
-
-               String t4Key = T4ApplyForceExperiment.key(levelKey, rid);
-               T4ApplyForceExperiment.Pending t4 = T4ApplyForceExperiment.pendingByKey.get(t4Key);
-               if (t4 != null) {
-                  t4MatchedThisPass = true;
-                  handleT4PostStep(sl, system, t4, t4Key, dt, tick);
+                  String t4Key = T4ApplyForceExperiment.key(levelKey, rid);
+                  T4ApplyForceExperiment.Pending t4 = T4ApplyForceExperiment.pendingByKey.get(t4Key);
+                  if (t4 != null) {
+                     t4MatchedThisPass = true;
+                     handleT4PostStep(sl, system, t4, t4Key, dt, tick);
+                  }
                }
 
                BodySnapshot snap = SableBodyReader.snapshot(sl, system, tick, substep, SnapshotPhase.POST_STEP);
