@@ -23,10 +23,10 @@ class ImpactCloudTest {
       for (var p : DustProfile.values()) {
          if (p == DustProfile.ROCK) continue;
          for (double size : new double[]{0, 0.5, 1}) {
-            assertEquals(0, p.amount(0, size, 0));
-            assertEquals(1, p.amount(1, size, 0));
+            assertEquals(0, p.looseAmount(0, size));
+            assertEquals(1, p.looseAmount(1, size));
             for (int granted = 2; granted <= 48; granted++) {
-               int dust = p.amount(granted, size, 0);
+               int dust = p.looseAmount(granted, size);
                assertTrue(dust > 0 && dust < granted);
             }
          }
@@ -34,18 +34,17 @@ class ImpactCloudTest {
    }
 
    @Test
-   void stoneKeepsAtLeastSevenOfEightFullPacketSlotsForChips() {
+   void rockDustRemainsBoundedAcrossPacketSplits() {
       var rock = DustProfile.ROCK;
-      assertEquals(0, rock.amount(1, 0, 0));
-      assertEquals(1, rock.amount(6, 0, 0));
-      assertEquals(1, rock.amount(12, 1, 0));
-      for (int stride : new int[]{1, 2, 3, 4, 6, 8, 12}) {
+      for (int stride : new int[]{2, 3, 4, 6, 8, 12}) {
          int dust = 0;
-         for (int prior = 0; prior < 48; prior += stride) dust += rock.amount(stride, 1, prior);
-         assertEquals(6, dust);
+         var budget = new FractureDust.Budget();
+         assertEquals(0, budget.take(1, 0.25));
+         for (int prior = 0; prior < 48; prior += stride) dust += budget.take(stride, 0.25);
+         assertEquals(12, dust);
       }
       assertEquals(8, rock.size(15, 0).pixels);
-      assertEquals(16, rock.size(9000, 1).pixels);
+      assertEquals(32, rock.size(9000, 1).pixels);
       assertEquals(48, DustProfile.GRAVEL.size(9000, 1).pixels);
       assertEquals(48, DustProfile.POWDER.size(9000, 1).pixels);
    }

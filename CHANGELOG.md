@@ -6,6 +6,16 @@ Version scheme: `MAJOR.MINOR.PATCH-PHASE[-build]`
 
 ---
 
+## [0.5.33-delta] — 2026-12-30
+
+### Added
+- Create machinery sheds distinct moving parts and casing fragments. Signed rotor and belt velocities combine with motion at the break. An optional packet carries the extra data only to compatible clients.
+- Check Create pipe flow, local fluid storage and tank levels before spraying water, lava, honey or chocolate. Dry pipes stay dry even when waterlogged.
+- Ore fragments combine mineral and host rock palettes, including both Create zinc ores and raw ore blocks.
+
+### Changed
+- Scale dust by material properties, impact energy and nearby fractures. Add 24 and 32 pixel rock dust animations alongside the original 8 and 16 pixel sets. The particle budget and structural damage thresholds are unchanged.
+
 ## [0.5.32-delta] — 2026-12-30
 
 ### Changed

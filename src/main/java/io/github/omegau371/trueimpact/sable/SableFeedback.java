@@ -40,7 +40,10 @@ public final class SableFeedback {
         return io.github.omegau371.trueimpact.network.ImpactBreak.destroy(level, abs, material,
             DamageBodies.worldCenter(body, abs), hit == null ? null : hit.motion(),
             hit == null ? 0 : -hit.impactDirX(), hit == null ? 1 : -hit.impactDirY(),
-            hit == null ? 0 : -hit.impactDirZ(), energy, flags);
+            hit == null ? 0 : -hit.impactDirZ(), energy, flags, local -> {
+                var v = body.logicalPose().transformNormal(new org.joml.Vector3d(local.x, local.y, local.z));
+                return new Vec3(v.x(), v.y(), v.z());
+            });
     }
 
     public static void cell(ServerLevel level, ServerSubLevel body, BlockPos pos, BlockState material,

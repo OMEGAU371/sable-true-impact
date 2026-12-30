@@ -23,6 +23,7 @@ class FragmentDynamicsTest {
       for (var kind : DebrisKind.values()) {
          WallFilm expected = switch (kind) {
             case WATER_DROP -> WallFilm.WATER;
+            case CHOCOLATE_DROP -> WallFilm.CHOCOLATE;
             case GEL_CUBE, GEL_BIT -> WallFilm.GEL;
             case HONEY_DROP, HONEY_BEAD -> WallFilm.HONEY;
             case LAVA_DROP, LAVA_BEAD -> WallFilm.LAVA;
@@ -37,6 +38,7 @@ class FragmentDynamicsTest {
       assertRunoff(WallFilm.WATER, 1, 14, 0.065);
       assertRunoff(WallFilm.GEL, 5, 22, 0.032);
       assertRunoff(WallFilm.HONEY, 7, 36, 0.019);
+      assertRunoff(WallFilm.CHOCOLATE, 5, 29, 0.024);
       assertRunoff(WallFilm.LAVA, 9, 43, 0.014);
    }
 

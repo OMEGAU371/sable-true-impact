@@ -100,9 +100,9 @@ class DebrisKindTest {
    @Test
    void goldAndCanvasRequireTheRightNamespaceAndExactBlockName() {
       assertEquals(Family.DEFAULT, Family.identify("other", "gold_block"));
-      assertEquals(Family.DEFAULT, Family.identify("minecraft", "gold_ore"));
-      assertEquals(Family.LAYERED, Family.identify("minecraft", "deepslate_gold_ore"));
-      assertEquals(Family.DEFAULT, Family.identify("create", "sail_frame"));
+      assertEquals(Family.ORE, Family.identify("minecraft", "gold_ore"));
+      assertEquals(Family.ORE, Family.identify("minecraft", "deepslate_gold_ore"));
+      assertEquals(Family.CHASSIS, Family.identify("create", "sail_frame"));
       assertEquals(Family.DEFAULT, Family.identify("create", "red_symmetric_sail"));
       assertEquals(Family.DEFAULT, Family.identify("simulated", "red_sail"));
       assertEquals(Family.DEFAULT, Family.identify("other", "red_envelope_encased_shaft"));

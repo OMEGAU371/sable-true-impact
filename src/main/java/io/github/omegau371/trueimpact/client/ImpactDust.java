@@ -128,7 +128,7 @@ public final class ImpactDust extends TextureSheetParticle {
    }
 
    private float opacity(float progress) {
-      return DustProfile.opacity(progress) * (profile == DustProfile.ROCK ? 0.52F : 1F);
+      return DustProfile.opacity(progress) * (profile == DustProfile.ROCK ? 0.60F : 1F);
    }
 
    // A swept ray also sees Sable plots. A plot hit is in storage coordinates, so never

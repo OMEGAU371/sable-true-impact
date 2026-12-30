@@ -14,7 +14,7 @@ import net.neoforged.neoforge.network.event.RegisterPayloadHandlersEvent;
 public record BurstPacket(ResourceLocation dimension, List<ImpactBurst> bursts) implements CustomPacketPayload {
     static final int MAX = 12;
     static final Type<BurstPacket> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath("true_impact", "fragments"));
-    static final StreamCodec<RegistryFriendlyByteBuf, BurstPacket> CODEC = StreamCodec.ofMember(BurstPacket::write, BurstPacket::read);
+    public static final StreamCodec<RegistryFriendlyByteBuf, BurstPacket> CODEC = StreamCodec.ofMember(BurstPacket::write, BurstPacket::read);
 
     public BurstPacket {
         if (bursts.size() > MAX) throw new IllegalArgumentException("Too many fragment sources");
@@ -22,12 +22,14 @@ public record BurstPacket(ResourceLocation dimension, List<ImpactBurst> bursts) 
     }
 
     public static void register(RegisterPayloadHandlersEvent event) {
-        event.registrar("1").optional().playToClient(TYPE, CODEC, (packet, context) -> {
-            // The default NeoForge registrar runs the handler on the client main thread.
-            if (context.player().level().dimension().location().equals(packet.dimension)) {
-                ImpactParticles.emitBatch(packet.bursts);
-            }
-        });
+        var registrar = event.registrar("1").optional();
+        registrar.playToClient(TYPE, CODEC, (packet, context) -> packet.emit(context.player().level().dimension().location()));
+        registrar.playToClient(MachineBurstPacket.TYPE, MachineBurstPacket.CODEC, (packet, context) ->
+            packet.batch().emit(context.player().level().dimension().location()));
+    }
+
+    private void emit(ResourceLocation currentDimension) {
+        if (currentDimension.equals(dimension)) ImpactParticles.emitBatch(bursts);
     }
 
     @Override public Type<BurstPacket> type() { return TYPE; }

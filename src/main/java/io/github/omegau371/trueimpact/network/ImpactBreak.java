@@ -1,6 +1,8 @@
 package io.github.omegau371.trueimpact.network;
 
+import io.github.omegau371.trueimpact.damage.ImpactRuntimeConfig;
 import io.github.omegau371.trueimpact.physics.RigidMotion;
+import java.util.function.UnaryOperator;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.server.level.ServerLevel;
@@ -49,7 +51,20 @@ public final class ImpactBreak {
 
     public static boolean destroy(ServerLevel level, BlockPos absolute, BlockState material, Vec3 visible,
                                   RigidMotion motion, double nx, double ny, double nz, double energy, int flags) {
+        return destroy(level, absolute, material, visible, motion, nx, ny, nz, energy, flags, UnaryOperator.identity());
+    }
+
+    public static boolean destroy(ServerLevel level, BlockPos absolute, BlockState material, Vec3 visible,
+                                  RigidMotion motion, double nx, double ny, double nz, double energy, int flags,
+                                  UnaryOperator<Vec3> toWorld) {
         var old = active.get();
+        var machine = MachineEffect.NONE;
+        if (ImpactRuntimeConfig.ENABLE_DAMAGE_FEEDBACK && !level.players().isEmpty()
+            && "create".equals(BuiltInRegistries.BLOCK.getKey(material.getBlock()).getNamespace())) {
+            var sample = CreateBreakState.capture(level, absolute, material);
+            var belt = CreateBreakState.beltVelocity(level, absolute, material);
+            machine = MachineEffect.world(sample, belt, toWorld);
+        }
         var sound = material.getSoundType(level, absolute, null);
         flags = (flags & ~ImpactBurst.ROPE) | (hasRope(level, absolute, material) ? ImpactBurst.ROPE : 0);
         active.set(new Target(level, absolute.immutable()));
@@ -63,7 +78,7 @@ public final class ImpactBreak {
             level.playSound(null, visible.x, visible.y, visible.z, sound.getBreakSound(),
                 SoundSource.BLOCKS, (sound.getVolume()+1)/2, sound.getPitch()*.8f);
         }
-        ImpactFeedback.offer(level, material, visible, motion, nx, ny, nz, energy, flags | ImpactBurst.BREAK);
+        ImpactFeedback.offer(level, material, visible, motion, nx, ny, nz, energy, flags | ImpactBurst.BREAK, machine);
         return true;
     }
 }

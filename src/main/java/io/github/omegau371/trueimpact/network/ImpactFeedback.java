@@ -23,13 +23,18 @@ public final class ImpactFeedback {
 
     public static void offer(ServerLevel level, BlockState state, Vec3 point, RigidMotion motion,
                              double nx, double ny, double nz, double energy, int flags) {
+        offer(level, state, point, motion, nx, ny, nz, energy, flags, MachineEffect.NONE);
+    }
+
+    static void offer(ServerLevel level, BlockState state, Vec3 point, RigidMotion motion,
+                      double nx, double ny, double nz, double energy, int flags, MachineEffect machine) {
         if (!ImpactRuntimeConfig.ENABLE_DAMAGE_FEEDBACK || state.isAir() || level.players().isEmpty()) return;
         var v = motion == null ? FragmentMotion.STILL : motion.at(point.x, point.y, point.z);
         if (motion != null) flags |= ImpactBurst.MOVING;
         double n = Math.sqrt(nx*nx + ny*ny + nz*nz);
         if (!(n > 0) || !Double.isFinite(n)) { nx = nz = 0; ny = n = 1; }
         var b = new ImpactBurst(state, point.x, point.y, point.z, (float)v.x(), (float)v.y(), (float)v.z(),
-            (float)(nx/n), (float)(ny/n), (float)(nz/n), (float)energy, flags);
+            (float)(nx/n), (float)(ny/n), (float)(nz/n), (float)energy, flags, machine);
         if (!b.valid()) return;
         int limit = Math.min(BurstPacket.MAX, ImpactRuntimeConfig.FEEDBACK_BUDGET_PER_TICK);
         if (limit <= 0) return;
@@ -59,8 +64,15 @@ public final class ImpactFeedback {
                 var player = entry.getKey();
                 if (player.isRemoved() || player.hasDisconnected() || player.level() != entry.getValue().level()) continue;
                 if (NetworkRegistry.hasChannel(player.connection, BurstPacket.TYPE.id())) {
-                    PacketDistributor.sendToPlayer(player,
-                        new BurstPacket(player.level().dimension().location(), entry.getValue().items()));
+                    var batch = new BurstPacket(player.level().dimension().location(), entry.getValue().items());
+                    boolean extended = false;
+                    for (var burst : batch.bursts()) {
+                        if (burst.machine() != MachineEffect.NONE) {
+                            extended = NetworkRegistry.hasChannel(player.connection, MachineBurstPacket.TYPE.id());
+                            break;
+                        }
+                    }
+                    PacketDistributor.sendToPlayer(player, extended ? new MachineBurstPacket(batch) : batch);
                 } else {
                     // Older clients have no local budget. Use one small vanilla burst at most.
                     var b = entry.getValue().items().getFirst();

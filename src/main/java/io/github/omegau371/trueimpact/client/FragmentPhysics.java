@@ -15,10 +15,14 @@ record FragmentPhysics(double density, double elasticity, double friction) {
          case FOLIAGE, SAIL, ENVELOPE, CLOTH, HAY, SNOW: return new FragmentPhysics(180, 0.04, 0.78);
          case GEM, ROSE: return new FragmentPhysics(3200, 0.27, 0.43);
          case SLIME: return new FragmentPhysics(1050, 0.83, 0.72);
-         case WATER, LAVA, HONEY: return LIQUID;
-         case WOOD_WINDOW, COG, WOOD_ROTOR, BOARD, LOG: material = MaterialClass.WOOD; break;
+         case WATER, LAVA, HONEY, CHOCOLATE: return LIQUID;
+         case ORE, MILL, CRUSHER, ROLLER: material = MaterialClass.STONE; break;
+         case WOOD_WINDOW, WHEEL, CHASSIS, COG, WOOD_ROTOR, BOARD, LOG: material = MaterialClass.WOOD; break;
          case GLASS, POTTERY: material = MaterialClass.BRITTLE; break;
-         case COPPER, BRASS, ALLOY, METAL, AXLE, CHAIN, COIL, DRUM, WINCH, ALLOY_ROTOR, SMART_ROTOR:
+         case COPPER, BRASS, ALLOY, METAL, AXLE, CHAIN, COIL, DRUM, WINCH, ALLOY_ROTOR, SMART_ROTOR,
+            DRILL, SAW, FAN, MIXER, PRESS, ARM, CUTTER, FLYWHEEL, BEARING, DRIVE, MOTOR, RACK, BOGEY, RAIL,
+            PIPE, CLEAR_PIPE, CASED_PIPE, SMART_PIPE, VALVE, PUMP, TANK, UNWINDOWED_TANK, CREATIVE_TANK,
+            DRAIN, SPOUT, FLUID_PORT, BASIN, STEAM, WHISTLE, BACKTANK, ARMOURED_TANK, BURNER, VAULT:
             material = MaterialClass.METAL;
             break;
          default: break;

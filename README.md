@@ -2,7 +2,7 @@
 
 **Physics-based structural damage for [Sable](https://github.com/ryanhcode/sable) — damage thresholds derived from real block data, mutual structure-vs-structure damage, and energy-driven terrain penetration.**
 
-NeoForge 1.21.1 · Java 21 · Mod ID: `true_impact` · Current: `0.5.32-delta`
+NeoForge 1.21.1 · Java 21 · Mod ID: `true_impact` · Current: `0.5.33-delta`
 
 💬 **QQ 交流群 / QQ Group:`775113798`** | **Discord:`https://discord.com/invite/QrRpR8XMHs`** — bugs, feedback, discussion welcome / 欢迎反馈问题、交流想法
 
@@ -97,7 +97,26 @@ once per burst from the source block state. These estimates affect visible debri
 A torn belt, rope end or spring
 releases half of its local impulse over four ticks. Flat shards slow down more as they
 turn broadside at speed. Both types of levitite drift without gravity and slow down
-under drag. These client effects do not reproduce the RPM of a separate machine rotor.
+under drag.
+
+When a Create machine breaks, the server reads its signed speed and axis before removal.
+A drill tip or saw tooth keeps the motion at the break plus its own tangential velocity.
+The casing receives only the bulk motion and fracture impulse. Fans and mixers use the
+blade or mixing head speed. Belts carry rubber along the moving surface, including slopes.
+One axis is sampled per block. Gearboxes use the input shaft, and saws use the drive
+speed in the plane of the blade. Sable plot axes are rotated into world space.
+
+Create pipes and pumps only spray liquid when the server finds active flow inside.
+A waterlogged exterior does not count. Tanks check the layer that broke, and spouts,
+basins, drains and hose pulleys check local storage. A branch uses the strongest outlet,
+and a basin with several liquids uses the largest stored amount. Water, lava, honey
+and chocolate have distinct effects. No fluid is placed in the world by the effect.
+Update both sides for machine motion and contents. The original fragment packet remains
+available to older peers. Create is optional.
+
+Ore fragments reflect both the mineral and its host. For example, diamond ore releases
+blue facets with stone chips, while deepslate diamond ore sheds darker flakes. Create
+zinc ores and blocks of raw zinc, iron, copper and gold have their own fragments.
 
 Wooden, andesite and smart propellers use different blade pieces. Gears, shafts,
 chains, belts and pulleys shed teeth, bushings, links, rubber or fibres. Create window
@@ -146,17 +165,20 @@ the world can clear particles earlier.
 A low spray moves along the contact while a slower cloud rises behind it. Dirt lifts in
 clumps, sand spreads in a thin sheet, gravel throws more chips, and all 16 concrete powders
 leave a coloured cloud. The client samples the block's particle texture, including resource
-pack changes. Hardened concrete uses the regular solid-block effects. Immersed loose blocks
+pack changes. Hardened concrete releases rock dust on fracture. Immersed loose blocks
 skip the airborne dust. The effects respond to TI impacts and breaks, including moving
 structures. Ordinary walking and mining are unchanged.
 Dust follows a swept path against collision shapes. A nearby wall can also hide a large
 cloud to avoid its edges sticking through. Sunlit dust under a moving plate samples world light.
 
-Nearby breaks in one packet contribute to the size of a loose dust cloud. Dirt, sand,
-gravel and concrete powder have five sizes with twelve frames each. Stone emits a little
-rock dust only when it breaks. It uses just the two smallest sizes. At full density
-a packet of 12 nearby stone breaks spends six of its 72 slots on dust and leaves 66 for fragments. A texel spans 1/16 of a block
-throughout the animation with the bundled textures. Larger clouds disperse more slowly.
+Nearby breaks in one packet can form a larger dust cloud. Dirt, sand, gravel and concrete
+powder have five sizes with twelve frames each. Rock dust appears on fracture and has
+four sizes from 8 to 32 pixels. Brittleness, toughness, ductility, block hardness and
+grain determine how easily a material produces fines. Impact energy and nearby breaks
+affect the number and size of the puffs. At the same energy, sandstone releases more
+dust than stone, and deepslate releases less. Glass keeps its shards and wood keeps
+its splinters. Each bundled texel spans 1/16 of a block. Larger clouds disperse more slowly.
+All effects share the existing particle budget.
 
 | Sprite width (pixels) | 8 | 16 | 24 | 32 | 48 |
 | --- | --- | --- | --- | --- | --- |
@@ -415,7 +437,13 @@ TI 会合并自己造成的破坏声，并替换这类破坏的原版碎屑事�
 
 机械动力的风帆和 Simulated 的对称风帆撕出帆角和布条。航空学的气球蒙皮散出带缝线的布片和碎布条，蒙皮传动杆箱还会弹出钢灰色轴销。四种方块都支持 16 种染色。传动杆箱的碎布从同色蒙皮模型取色，轴销保持原色。
 
-皮带、绳头和弹簧在断开后的前 4 刻逐步释放一半局部冲量。薄片翻转时，迎风面越大、速度越快，减速越明显。两种浮空石碎片不受重力，沿初速度漂移并逐渐减速。移动碎片继承断裂点的速度，不单独模拟机械内部的转速。
+皮带、绳头和弹簧在断开后的前 4 刻逐步释放一半局部冲量。薄片翻转时，迎风面越大、速度越快，减速越明显。两种浮空石碎片不受重力，沿初速度漂移并逐渐减速。移动碎片继承断裂点的速度。
+
+机械动力的设备破坏前，服务端会读取带正负号的转速和转轴。钻头、锯齿等旋转零件叠加断裂处的切向速度，外壳只受整体运动和破碎冲量影响。鼓风机和搅拌器读取扇叶或搅拌头的速度。传送带的橡胶碎片沿带面方向飞出，包括上坡和下坡。每个方块取一根代表轴，齿轮箱取输入轴，锯片按驱动转速和刀盘平面计算。Sable 移动结构上的方向会转换到世界坐标。
+
+管道和泵只有内部存在有效流动才会喷液，外部含水不算。储罐按破裂层和液位判断，注液器、工作盆、排液器和软管滑轮读取本地存液。分支管优先取压力最强的出口，混合工作盆取存量最多的一种液体。水、熔岩、蜂蜜和巧克力有各自的液滴，特效不会在世界里放置液体。联机时两端都更新才能同步机械运动和存液。旧版仍可接收基础碎屑包，机械动力保持可选。
+
+矿石同时带出矿物和母岩。钻石矿飞出蓝色晶片和石屑，深层钻石矿则夹杂深板岩薄片。机械动力的锌矿、深层锌矿以及粗锌、粗铁、粗铜和粗金块也有对应的碎屑。
 
 木制、安山和智能螺旋桨分别掉出木刃、合金刃和带黄铜件的桨片。齿轮、轴、锁链、皮带和绳索滑轮会散出齿牙、轴套、链节、橡胶和麻绳纤维。机械动力的窗框从贴图外缘取色，玻璃单独着色。铜片保留氧化层的颜色。黄铜、锌、纸板和玫瑰石英也有独立碎片。绳索滑轮和绞盘破坏前，服务端会检查绳索是否已放出或已连接。两端均更新即可看到对应效果。没有挂绳信号时，只会飞出轮壳和金属零件。
 
@@ -427,9 +455,9 @@ TI 会合并自己造成的破坏声，并替换这类破坏的原版碎屑事�
 
 ### 撞击扬尘
 
-撞击处先有碎屑和贴地喷出的尘土，后方的尘团再缓慢升起。泥土成团、沙子沿地面铺开，砂砾带出更多碎块，16 色混凝土粉末各自扬起对应颜色的粉雾。颜色取自方块的粒子贴图，随资源包变化。硬化混凝土沿用普通固体效果，浸水的松散方块不扬尘。这些效果由 TI 撞击和破坏触发，普通走路和挖掘保持原样。尘土沿移动路径检测碰撞，大尘团贴墙时可能提前隐藏，以免画面穿墙。移动重板下的尘土按世界位置采光。
+撞击处先有碎屑和贴地喷出的尘土，后方的尘团再缓慢升起。泥土成团、沙子沿地面铺开，砂砾带出更多碎块，16 色混凝土粉末各自扬起对应颜色的粉雾。颜色取自方块的粒子贴图，随资源包变化。硬化混凝土在破裂时产生岩粉，浸水的松散方块不扬尘。这些效果由 TI 撞击和破坏触发，普通走路和挖掘保持原样。尘土沿移动路径检测碰撞，大尘团贴墙时可能提前隐藏，以免画面穿墙。移动重板下的尘土按世界位置采光。
 
-同一包内相邻的破坏会形成更大、停留更久的尘云。泥土、沙子、砂砾和混凝土粉末各有五档尺寸，每档 12 帧。石头只在碎裂时带出少量岩粉，仅用最小两档。同一包内 12 处近距离石头破裂用满 72 个名额时，66 个是碎块，6 个是淡岩粉。内置贴图的每个像素始终占 1/16 格，动画靠换帧扩散。
+同一包内相邻的破坏会形成更大、停留更久的尘云。泥土、沙子、砂砾和混凝土粉末各有五档尺寸，每档 12 帧。岩粉只在破裂时出现，分 8、16、24、32 像素四档。脆性、韧性、延展性、方块硬度与颗粒结构共同决定材料有多容易起尘，冲击能量和邻近破坏范围也影响尘团数量和大小。相同能量下，砂岩比石头更容易起尘，深板岩更少。玻璃仍以碎片为主，木头保留木屑。烟尘与碎块共用原有的粒子预算。内置贴图的每个像素始终占 1/16 格，动画靠换帧扩散。
 
 | 贴图宽度（像素） | 8 | 16 | 24 | 32 | 48 |
 | --- | --- | --- | --- | --- | --- |

@@ -74,7 +74,8 @@ public final class ImpactParticles {
    private int lastColor;
    private TextureAtlasSprite lastLeaves;
    private int leafColor;
-   private int rockSlots, souls;
+   private final FractureDust.Budget rockBudget = new FractureDust.Budget();
+   private int souls;
    private TextureAtlasSprite lastGlass;
    private int glassColor;
 
@@ -168,6 +169,12 @@ public final class ImpactParticles {
       boolean metal = material == MaterialClass.METAL || state.is(Blocks.NETHERITE_BLOCK);
       var family = DebrisKind.Family.identify(id.getNamespace(), id.getPath())
          .withRope(broken && (b.flags() & ImpactBurst.ROPE) != 0);
+      if (family == DebrisKind.Family.TANK) {
+         var shape = state.getBlock().getStateDefinition().getProperty("shape");
+         if (shape != null && state.getValue(shape).toString().equalsIgnoreCase("plain")) {
+            family = DebrisKind.Family.UNWINDOWED_TANK;
+         }
+      }
       if (family == DebrisKind.Family.DEFAULT) {
          if (metal) family = DebrisKind.Family.METAL;
          else if (material == MaterialClass.WOOD) family = DebrisKind.Family.BOARD;
@@ -175,14 +182,21 @@ public final class ImpactParticles {
       // Gold and some gems share the metal damage threshold but do not emit hot sparks.
       boolean spark = family == DebrisKind.Family.METAL && (scrape || (b.flags() & ImpactBurst.SHEAR) != 0 || broken || power > 0.5);
       var source = FragmentMotion.inherit(moving, b.vx(), b.vy(), b.vz());
+      var machine = b.machine();
+      var rotor = machine.wx() == 0 && machine.wy() == 0 && machine.wz() == 0 ? RotorMotion.STOPPED : new RotorMotion(
+         new FragmentMotion(machine.wx(), machine.wy(), machine.wz()), new FragmentMotion(camera.x - b.x(), camera.y - b.y(), camera.z - b.z()));
       var normal = new FragmentMotion(b.nx(), b.ny(), b.nz()).unitOrUp();
       var basis = new FragmentMotion.Spray(normal);
       DustProfile profile = metal ? null : ImpactDust.profile(state);
-      if (profile == null && broken && family.shedsRockDust(material == MaterialClass.STONE, id.getPath())) {
+      if (profile == null && broken && family.shedsRockDust(material == MaterialClass.STONE
+         || material == MaterialClass.GENERIC && state.getSoundType() == net.minecraft.world.level.block.SoundType.STONE,
+         id.getPath())) {
          profile = DustProfile.ROCK;
       }
       double scale = profile == null ? 0 : ImpactCloud.scale(b, events);
-      DustProfile.Size size = profile == null ? null : profile.size(b.energy(), scale);
+      FractureDust plan = profile == null ? null : FractureDust.plan(profile, family, id.getPath(), material,
+         state.getBlock().defaultDestroyTime(), state.getBlock().getExplosionResistance(), b.energy(), scale);
+      if (plan == null) profile = null;
       FragmentMotion face = FragmentMotion.STILL;
       if (profile != null) {
          // Terrain feedback uses the block centre. Moving and scrape contacts are already in world space.
@@ -195,17 +209,24 @@ public final class ImpactParticles {
          if (!state.getFluidState().isEmpty() || submerged(b.x(), b.y(), b.z())
             || (face != FragmentMotion.STILL && submerged(b.x() + face.x(), b.y() + face.y(), b.z() + face.z()))) {
             profile = null;
-         } else if (!ImpactDust.ready(profile, size)) profile = null;
+         } else if (!ImpactDust.ready(profile, plan.size())) profile = null;
       }
       // Liquid splashes replace a share of the chips. Never create a second unbudgeted burst.
-      ImpactSplash splash = !liquid && !scrape && count >= 2 && b.energy() >= 100 ? ImpactSplash.at(level, b) : null;
+      boolean internal = broken && machine.fluid() != null;
+      ImpactSplash splash = !liquid && !scrape && count >= 2 && (internal || b.energy() >= 100)
+         ? ImpactSplash.at(level, b, family) : null;
       if (splash != null) profile = null;
       spark &= splash == null && pieces[DebrisKind.SPARK.ordinal()] != null;
-      // Put extra slots into solid pieces. Keep smoke and sparks within their original allowance.
+      // Put extra slots into solid pieces. Share the original allowance with loose dust and sparks.
       int secondary = Math.min(count, Math.min(6 + (int)(power * 6), Math.max(1, ImpactParticleBudget.FULL / events.size())));
-      int effects = spark ? Math.max(1, secondary / 3) : profile != null ? profile.amount(secondary, scale, rockSlots) : 0;
-      if (profile == DustProfile.ROCK) rockSlots += secondary;
+      int effects = 0;
       if (splash != null) effects = Math.max(1, count / 4);
+      else if (spark) effects = Math.max(1, secondary / 3);
+      else if (profile == DustProfile.ROCK) effects = rockBudget.take(count, plan.fraction());
+      else if (profile != null) {
+         int loose = profile.looseAmount(secondary, scale);
+         effects = Math.min(Math.max(1, count - 1), (int)Math.round(loose * plan.fraction()));
+      }
       if (acceleration == null) acceleration = gravity(level);
       double spray = (scrape ? 0.045 : 0.08 + 0.19 * power) * switch (material) {
          case BRITTLE -> 1.25;
@@ -217,18 +238,28 @@ public final class ImpactParticles {
          ? BiomeColors.getAverageWaterColor(level, BlockPos.containing(b.x(), b.y(), b.z())) : 0xffffff;
       FragmentPhysics physics = FragmentPhysics.of(family, material, state.getBlock().getExplosionResistance());
       if (!liquid && DistInfo.isSableLoaded()) physics = SableFragmentProperties.read(state, physics);
-      var splashBasis = splash == null ? null : new FragmentMotion.Spray(FragmentMotion.UP);
+      if (internal && splash != null && splash.family() == DebrisKind.Family.WATER) {
+         waterTint = ImpactSplash.tint(machine.fluid(), waterTint);
+      }
+      var flow = internal ? new FragmentMotion(machine.fx(), machine.fy(), machine.fz()) : FragmentMotion.STILL;
+      var splashBasis = splash == null ? null : new FragmentMotion.Spray(flow.unitOrUp());
       // A reduced budget can leave just one dust sprite and no chip to sample.
       int color = profile != null && count == effects
          ? dustColor(mc.getBlockRenderer().getBlockModelShaper().getParticleIcon(state)) : 0;
       for (int i = 0; i < count; i++) {
          // The first dust frame lies on the tangent plane. Only chips get an outward offset.
          boolean plume = profile != null && i >= count - effects;
-         FragmentMotion offset = basis.sample(FragmentMotion.STILL, 0.14, plume ? 0 : 0.14, random);
+         DebrisKind kind = i < count - effects ? family.piece(id.getPath(), i) : null;
+         boolean rotaryPart = broken && RotorMotion.turns(family, kind);
+         FragmentMotion offset = rotaryPart ? rotor.offset(random) : basis.sample(FragmentMotion.STILL, 0.14, plume ? 0 : 0.14, random);
          double x = b.x() + offset.x(), y = b.y() + offset.y(), z = b.z() + offset.z();
          if (i < count - effects) {
-            FragmentMotion velocity = basis.sample(source, spray, random);
-            if (material == MaterialClass.WOOD && !moving && state.hasProperty(BlockStateProperties.AXIS)) {
+            var origin = source;
+            if (family == DebrisKind.Family.BELT && kind == DebrisKind.RUBBER_STRIP) {
+               origin = new FragmentMotion(source.x() + machine.belt().x, source.y() + machine.belt().y, source.z() + machine.belt().z);
+            }
+            FragmentMotion velocity = rotaryPart ? rotor.launch(origin, offset, spray, random) : basis.sample(origin, spray, random);
+            if (!rotaryPart && material == MaterialClass.WOOD && !moving && state.hasProperty(BlockStateProperties.AXIS)) {
                // A terrain log has a known world grain. Do not interpret a rotating plot's local axis as world space.
                double split = random.nextDouble(-spray, spray);
                var axis = state.getValue(BlockStateProperties.AXIS);
@@ -266,7 +297,6 @@ public final class ImpactParticles {
                      : mc.getBlockRenderer().getBlockModelShaper().getParticleIcon(cover.defaultBlockState()));
                } else color = dustColor(chip.dustSprite());
             }
-            DebrisKind kind = family.piece(id.getPath(), i);
             if (kind == DebrisKind.SOUL) {
                if (!broken || souls >= 2) kind = null;
                else souls++;
@@ -274,12 +304,13 @@ public final class ImpactParticles {
             if (kind != null && pieces[kind.ordinal()] != null) {
                boolean pane = (kind == DebrisKind.SHARD || kind == DebrisKind.SLIVER) && family != DebrisKind.Family.GLASS;
                chip.shape(kind, kind == DebrisKind.WATER_DROP ? waterTint : pane ? 0xaad1d7 : color);
+               if (rotaryPart) chip.spin = rotor.roll;
                if ((family == DebrisKind.Family.WINCH || family == DebrisKind.Family.DRUM)
                   && (kind == DebrisKind.STEEL_CHIP || kind == DebrisKind.SHAFT_PIN)) {
                   chip.setColor(0.64F, 0.61F, 0.62F);
                }
                if (broken && (kind == DebrisKind.CORD_END || kind == DebrisKind.RUBBER_STRIP || kind == DebrisKind.SPRING_COIL)) {
-                  chip.delayRelease(source);
+                  chip.delayRelease(origin);
                }
             }
             mc.particleEngine.add(chip);
@@ -289,12 +320,14 @@ public final class ImpactParticles {
          } else if (splash != null) {
             var drop = splash.family().piece("", count - i - 1);
             if (pieces[drop.ordinal()] == null) continue;
-            var velocity = splashBasis.sample(FragmentMotion.STILL, spray, random);
-            Chip chip = new Chip(level, state, x, splash.y(), z, velocity, acceleration, FragmentPhysics.LIQUID);
-            chip.shape(drop, waterTint);
+            var velocity = splashBasis.sample(internal ? source : FragmentMotion.STILL, spray, random);
+            Chip chip = new Chip(level, state, x, internal ? y : splash.y(), z, velocity, acceleration, FragmentPhysics.LIQUID);
+            chip.shape(drop, drop == DebrisKind.HONEY_DROP || drop == DebrisKind.HONEY_BEAD ? WallFilm.HONEY.rgb : waterTint);
             mc.particleEngine.add(chip);
             chips++;
          } else if (profile != null) {
+            var size = profile == DustProfile.ROCK ? plan.layer(count - i - 1) : plan.size();
+            if (!ImpactDust.ready(profile, size)) size = plan.size();
             boolean high = profile != DustProfile.ROCK && (i & 1) == 0;
             var velocity = profile.launch(basis, source, spray, scale, high, random);
             mc.particleEngine.add(new ImpactDust(level, profile, x + face.x(), y + face.y(), z + face.z(),
@@ -492,6 +525,15 @@ public final class ImpactParticles {
             }
             case SHAFT_PIN, WOOD_BLADE, WOOD_SLIVER, BLADE_EDGE, BRASS_TIP, GEAR_TOOTH, BUSHING, STEEL_CHIP,
                RUBBER_STRIP, CORD_END, CORD_FIBRE, CHAIN_LINK, SPRING_COIL, BRASS_SWARF,
+               DRILL_FLUTE, DRILL_TIP, ANDESITE_RIVET, SAW_TOOTH, SAW_ARC, FAN_VANE,
+               CRUSHER_RIM, GRINDSTONE, WHISK, PRESS_DIE, BRASS_FINGER, HINGE_PIN,
+               BRASS_BEZEL, PISTON_COLLAR, RACK_TOOTH, PADDLE, FLYWHEEL_RIM, BEARING_RACE,
+               MOTOR_PLATE, DIAL_NEEDLE, WHEEL_FLANGE, BURNER_BAR, PIPE_LIP,
+               COPPER_SEAM, VALVE_GATE, IMPELLER, TANK_RIVET, HOSE_END, DRAIN_GRATE,
+               SPOUT_TIP, BASIN_LIP, WHISTLE_LIP, CHOCOLATE_DROP, STONE_CHIP, SHALE_CHIP,
+               NETHERRACK_CHIP, BLACKSTONE_CHIP, COAL_CHUNK, IRON_NODULE, IRON_GRIT, COPPER_NODULE,
+               COPPER_GRIT, ZINC_NODULE, ZINC_GRIT, LAPIS_CHIP, REDSTONE_CHIP, QUARTZ_POINT,
+               ANCIENT_PLATE, ANCIENT_CHIP,
                WINCH_RIM, CORRUGATION, CARD_FLAP -> {
                // A model's single particle icon may mix the hub, blade, casing and other materials.
                setColor(1, 1, 1);
@@ -525,7 +567,7 @@ public final class ImpactParticles {
             case SOUL -> 1.0F;
             case SHARD, SLIVER -> 1.03F;
             case CRYSTAL -> 1.20F;
-            case SHAVING, SAIL_CORNER, CANVAS_STRIP, ENVELOPE_PATCH, FRAME_JOINT, COPPER_CURL,
+            case VALVE_ARC, SHAVING, SAIL_CORNER, CANVAS_STRIP, ENVELOPE_PATCH, FRAME_JOINT, COPPER_CURL,
                COPPER_CHIP, ALLOY_CHIP, LIFT_CHIP -> 1.22F;
             case LEAF_CHERRY -> 1.0F;
             case LEAF_MANGROVE, LEAF_DARK_OAK, LEAF_BIRCH -> 1.30F;

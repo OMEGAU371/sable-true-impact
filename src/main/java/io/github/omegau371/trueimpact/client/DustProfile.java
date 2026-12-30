@@ -48,12 +48,12 @@ enum DustProfile {
    }
 
    boolean supports(Size size) {
-      return this != ROCK || size == Size.SMALL || size == Size.MEDIUM;
+      return this != ROCK || size != Size.HEAVY;
    }
 
    Size size(double energy, double scale) {
       Size requested = Size.choose(energy, scale);
-      return supports(requested) ? requested : Size.MEDIUM;
+      return supports(requested) ? requested : Size.WIDE;
    }
 
    int lifetime(Size size, int variation) {
@@ -65,10 +65,7 @@ enum DustProfile {
       return "impact/" + name + "_" + size.pixels + "_" + frame;
    }
 
-   int amount(int granted, double scale, int priorRockSlots) {
-      // Carry the remainder across the packet. A broad hit often grants only four slots per cell.
-      // A six-chip break may shed one wisp, but even a full packet spends only six slots on rock dust.
-      if (this == ROCK) return ((priorRockSlots + 2) % 8 + granted) / 8;
+   int looseAmount(int granted, double scale) {
       // A single slot can still show the material. Leave room for chips on larger grants.
       if (granted <= 1) return granted;
       if (scale > 0.25) return this == GRAVEL ? (granted + 1) / 2 : granted * 3 / 4;
