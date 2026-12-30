@@ -6,6 +6,18 @@ Version scheme: `MAJOR.MINOR.PATCH-PHASE[-build]`
 
 ---
 
+## [0.5.27-delta] — 2026-12-30
+
+### Changed
+- Reuse terrain contact records in first-hit order. Retain at most 32,768 reusable slots after a step and still process larger impacts in full.
+- Reuse a completed floor scan buffer for compatible hulls within the same collision batch. Recognize the standard cube directly while retaining shape checks for custom blocks.
+- Carry stress in the fracture queue and reuse a lookup cursor for repeated neighbour queries. Recheck each candidate before breaking it.
+- Share gravity, camera position and sprite colour samples within one particle packet. Compute spray directions from a shared tangent basis per burst. Keep fragment inertia and particle budgets unchanged.
+- Avoid allocating a return wrapper on each block replacement and remove a redundant options-screen mixin annotation.
+
+### Tests
+- Cover 40,000 terrain contacts, snapshot isolation, exact load ordering after buffer reuse, fracture traversal and seeded particle motion.
+
 ## [0.5.26-delta] — 2026-12-30
 
 ### Changed

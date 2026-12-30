@@ -10,6 +10,8 @@ import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.block.Block;
+import net.minecraft.world.phys.shapes.Shapes;
+import net.minecraft.world.phys.shapes.VoxelShape;
 
 /** After clearCollisions returns, verify a horizontal support plane on the server thread.
  * The solver may represent an entire slab with just four corner manifolds. */
@@ -17,6 +19,7 @@ public final class FloorSupports implements SableImpactCapture.FloorLookup {
     private final ServerLevel level;
     // Enough for 64 simultaneous 39x13 hulls. Bound even malformed / sparse plots.
     private int remaining = 32768;
+    private FlatPatch spare;
 
     public FloorSupports(ServerLevel level) {
         this.level = level;
@@ -24,6 +27,21 @@ public final class FloorSupports implements SableImpactCapture.FloorLookup {
 
     @Override
     public FlatPatch sample(BodySnapshot body, int floorY) {
+        return sample(body, floorY, false);
+    }
+
+    @Override
+    public FlatPatch.Loads resolve(BodySnapshot body, int floorY, double[] before, int limit) {
+        var patch = sample(body, floorY, true);
+        if (patch == null) return null;
+        var loads = patch.resolve(body, before, limit);
+        // Only immutable loads escape this path. Keep at most one completed
+        // buffer per collision batch, never a public sample or an aborted scan.
+        spare = patch;
+        return loads;
+    }
+
+    private FlatPatch sample(BodySnapshot body, int floorY, boolean reuse) {
         if (!level.getServer().isSameThread() || remaining < 4) return null;
         var sl = DamageBodies.get(level, body.runtimeId());
         if (sl == null) return null;
@@ -43,7 +61,11 @@ public final class FloorSupports implements SableImpactCapture.FloorLookup {
         double half = .5 * (Math.abs(cos) + Math.abs(sin));
         var container = SubLevelContainer.getContainer(level);
         var pos = new BlockPos.MutableBlockPos();
-        var patch = new FlatPatch(width * depth, this::recordSelected);
+        FlatPatch patch = reuse ? spare : null;
+        if (reuse) spare = null;
+        if (patch == null || !patch.resetFor(width * depth)) {
+            patch = new FlatPatch(width * depth, this::recordSelected);
+        }
         LevelChunk plate = null, terrain = null;
         remaining -= width * depth;
         for (int px = box.minX(); px <= box.maxX(); px++) {
@@ -58,7 +80,7 @@ public final class FloorSupports implements SableImpactCapture.FloorLookup {
                     if (plate == null) return null;
                 }
                 var block = plate.getBlockState(pos.set(px, py, pz));
-                if (block.isAir() || !Block.isShapeFullBlock(block.getCollisionShape(level, pos))) continue;
+                if (block.isAir() || !fullCube(block.getCollisionShape(level, pos))) continue;
                 if (py > box.minY()) {
                     var below = plate.getBlockState(pos.set(px, py - 1, pz));
                     if (!below.isAir()) continue;
@@ -75,7 +97,7 @@ public final class FloorSupports implements SableImpactCapture.FloorLookup {
                             if (terrain == null) return null;
                         }
                         var state = terrain.getBlockState(pos.set(gx, floorY, gz));
-                        if (state.isAir() || !Block.isShapeFullBlock(state.getCollisionShape(level, pos))) continue;
+                        if (state.isAir() || !fullCube(state.getCollisionShape(level, pos))) continue;
                         if (!terrain.getBlockState(pos.set(gx, floorY + 1, gz)).getCollisionShape(level, pos).isEmpty()) continue;
                         patch.add(px, py, pz, gx, floorY, gz, floorY+1);
                     }
@@ -85,12 +107,18 @@ public final class FloorSupports implements SableImpactCapture.FloorLookup {
         return patch;
     }
 
+    // The canonical cube is already known. For every other shape retain the
+    // engine's geometric test, including modded cubes and position-dependent shapes.
+    private static boolean fullCube(VoxelShape shape) {
+        return shape == Shapes.block() || Block.isShapeFullBlock(shape);
+    }
+
     /** Preserve native identities. Only selected terrain cells need a synthetic material
      * lookup, and an abandoned scan leaves no partial entries for a later striker. */
     private void recordSelected(List<LoadCell> cells) {
         var pos = new BlockPos.MutableBlockPos();
         for (var c : cells) {
-            if (TrueImpactBlockCallbackRegistry.at(c.x(), c.y(), c.z()) != null) continue;
+            if (TrueImpactBlockCallbackRegistry.hasContact(c.x(), c.y(), c.z())) continue;
             var chunk = level.getChunkSource().getChunkNow(c.x() >> 4, c.z() >> 4);
             if (chunk == null) continue;
             var state = chunk.getBlockState(pos.set(c.x(), c.y(), c.z()));

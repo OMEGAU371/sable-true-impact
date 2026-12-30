@@ -427,6 +427,43 @@ class StressPropagatorTest {
         assertTrue(positions(crash).contains("1,0,0"), "1000J (crash): same block must shatter");
     }
 
+    @Test
+    void firstRouteSetsStressAndLaterRoutesSkipOnlyThePropagationProbe() {
+        // Both routes reach the glass. Its two supports give a 6 J limit.
+        // The +X path arrives first with 4.8 J through stone or 6.8 J through obsidian.
+        for (boolean stoneFirst : List.of(true, false)) {
+            var layout = map(Map.of(
+                    "1,0,0", stoneFirst ? MaterialClass.STONE : MaterialClass.HIGH_STRENGTH,
+                    "0,1,0", stoneFirst ? MaterialClass.HIGH_STRENGTH : MaterialClass.STONE,
+                    "1,1,0", MaterialClass.BRITTLE));
+            var probes = new ArrayList<FractureCandidate>();
+            var result = StressPropagator.propagate(0, 0, 0, 10, (x, y, z) -> {
+                probes.add(new FractureCandidate(x, y, z));
+                return layout.classify(x, y, z);
+            }, 5);
+            var glass = new FractureCandidate(1, 1, 0);
+            assertEquals(stoneFirst ? List.of() : List.of(glass), result);
+            // Two support probes, the first propagation probe and the actual visit.
+            assertEquals(4, Collections.frequency(probes, glass));
+            assertEquals(stoneFirst ? 42 : 38, probes.size());
+        }
+    }
+
+    @Test
+    void directionalQueueRetainsFullCoordinatesAndOrderingAcrossPackedZero() {
+        int x = (1 << 20) - 1, y = -(1 << 20);
+        assertEquals(0L, StressPropagator.pack(x + 1, y, 0));
+        var result = StressPropagator.propagate(x, y, 0, 100,
+                (a, b, c) -> MaterialClass.BRITTLE, 5, 1, 0, 0);
+        // The backward face gets no stress. All other faces fracture immediately.
+        assertEquals(List.of(
+                new FractureCandidate(x + 1, y, 0),
+                new FractureCandidate(x, y + 1, 0),
+                new FractureCandidate(x, y - 1, 0),
+                new FractureCandidate(x, y, 1),
+                new FractureCandidate(x, y, -1)), result);
+    }
+
     // ── Pack function sanity ──────────────────────────────────────────────────
 
     @Test

@@ -3,6 +3,8 @@ package io.github.omegau371.trueimpact.sable;
 import io.github.omegau371.trueimpact.observation.BodySnapshot;
 import io.github.omegau371.trueimpact.physics.FacePressure;
 import io.github.omegau371.trueimpact.physics.LoadCell;
+import it.unimi.dsi.fastutil.Hash;
+import it.unimi.dsi.fastutil.HashCommon;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import java.util.ArrayList;
@@ -17,6 +19,7 @@ public final class FlatPatch {
     record Loads(List<LoadCell> plate, List<LoadCell> ground) {}
     private static final int MAX_PAIRS = 8192;
     private final LongOpenHashSet pairs;
+    private final int initialTableSize;
     private final Consumer<List<LoadCell>> onSelected;
     private int px0, pz0, py, x0, z0, y;
     private boolean overflow;
@@ -27,7 +30,19 @@ public final class FlatPatch {
 
     FlatPatch(int expectedPairs, Consumer<List<LoadCell>> onSelected) {
         pairs = new LongOpenHashSet(expectedPairs);
+        initialTableSize = HashCommon.arraySize(expectedPairs, Hash.DEFAULT_LOAD_FACTOR);
         this.onSelected = onSelected;
+    }
+
+    /** Only for a private patch whose loads have been copied out. Keep precisely the
+     * iteration order of a new set, including its floating-point accumulation order. */
+    boolean resetFor(int expectedPairs) {
+        if (initialTableSize != HashCommon.arraySize(expectedPairs, Hash.DEFAULT_LOAD_FACTOR)
+                || pairs.size() > HashCommon.maxFill(initialTableSize, Hash.DEFAULT_LOAD_FACTOR)) return false;
+        pairs.clear();
+        overflow = false;
+        // add() sets the origins and heights on the first accepted pair.
+        return true;
     }
 
     void add(int px, int py, int pz, int x, int y, int z, double wy) {

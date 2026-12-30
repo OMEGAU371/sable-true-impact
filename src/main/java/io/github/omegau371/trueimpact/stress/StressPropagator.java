@@ -1,12 +1,10 @@
 package io.github.omegau371.trueimpact.stress;
 
 import io.github.omegau371.trueimpact.damage.MaterialThresholdProfile;
+import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
-import java.util.Deque;
-import java.util.HashMap;
 import java.util.List;
-import java.util.Map;
 
 public final class StressPropagator {
    public static final int DEFAULT_MAX_RADIUS = 5;
@@ -18,6 +16,8 @@ public final class StressPropagator {
 
    private StressPropagator() {
    }
+
+   private record Pending(int x, int y, int z, double stress) {}
 
    static double transmissionFactor(MaterialThresholdProfile.MaterialClass mc) {
       return switch (mc) {
@@ -81,8 +81,10 @@ public final class StressPropagator {
       kImpactJ = effectiveSeed(kImpactJ);
       if (!(kImpactJ <= 0.0) && maxRadius > 0) {
          boolean hasDir = impactDx * impactDx + impactDy * impactDy + impactDz * impactDz > 0.001;
-         Map<Long, Double> visited = new HashMap<>();
-         Deque<int[]> queue = new ArrayDeque<>();
+         // The first admitted path owns the stress for each packed key. Keep that
+         // value with the full coordinates so the queue never has to unpack them.
+         var visited = new LongOpenHashSet();
+         var queue = new ArrayDeque<Pending>();
 
          for (int[] d : DIRS) {
             int nx = lx + d[0];
@@ -92,8 +94,8 @@ public final class StressPropagator {
             if (mc != null) {
                double dirW = hasDir ? directionWeight(d, impactDx, impactDy, impactDz) : 1.0;
                double s = kImpactJ * transmissionFactor(mc) * dirW;
-               if (!(s < 0.5) && visited.putIfAbsent(pack(nx, ny, nz), s) == null) {
-                  queue.add(new int[]{nx, ny, nz});
+               if (!(s < MIN_STRESS_J) && visited.add(pack(nx, ny, nz))) {
+                  queue.add(new Pending(nx, ny, nz, s));
                }
             }
          }
@@ -101,11 +103,11 @@ public final class StressPropagator {
          List<StressPropagator.FractureCandidate> candidates = new ArrayList<>();
 
          while (!queue.isEmpty()) {
-            int[] cur = queue.poll();
-            int cx = cur[0];
-            int cy = cur[1];
-            int cz = cur[2];
-            double stress = visited.getOrDefault(pack(cx, cy, cz), 0.0);
+            Pending cur = queue.remove();
+            int cx = cur.x;
+            int cy = cur.y;
+            int cz = cur.z;
+            double stress = cur.stress;
             MaterialThresholdProfile.MaterialClass mc = sampler.classify(cx, cy, cz);
             if (mc != null) {
                int solidNeighbors = 0;
@@ -130,14 +132,14 @@ public final class StressPropagator {
                         int ny = cy + dxx[1];
                         int nz = cz + dxx[2];
                         long nKey = pack(nx, ny, nz);
-                        if (!visited.containsKey(nKey)) {
+                        if (!visited.contains(nKey)) {
                            MaterialThresholdProfile.MaterialClass nmc = sampler.classify(nx, ny, nz);
                            if (nmc != null) {
                               double dirW = hasDir ? directionWeight(dxx, impactDx, impactDy, impactDz) : 1.0;
                               double nStress = stress * transmissionFactor(nmc) * dirW;
-                              if (!(nStress < 0.5)) {
-                                 visited.put(nKey, nStress);
-                                 queue.add(new int[]{nx, ny, nz});
+                              if (!(nStress < MIN_STRESS_J)) {
+                                 visited.add(nKey);
+                                 queue.add(new Pending(nx, ny, nz, nStress));
                               }
                            }
                         }

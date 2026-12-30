@@ -10,8 +10,7 @@ import io.github.omegau371.trueimpact.damage.ImpactRuntimeConfig;
 import io.github.omegau371.trueimpact.damage.MaterialThresholdProfile;
 import io.github.omegau371.trueimpact.damage.MaterialThresholdProfile.MaterialClass;
 import io.github.omegau371.trueimpact.damage.SublevelDamageAccumulator;
-import java.util.HashMap;
-import java.util.Map;
+import it.unimi.dsi.fastutil.objects.Object2ObjectOpenHashMap;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.server.level.ServerLevel;
@@ -58,10 +57,18 @@ public final class SubLevelFractureHelper {
 
       try {
          // The BFS samples the same neighbours repeatedly. Cache only for this impact.
-         Map<BlockPos, Sample> samples = new HashMap<>();
+         var samples = new Object2ObjectOpenHashMap<BlockPos, Sample>();
+         var cursor = new BlockPos.MutableBlockPos();
          StressPropagator.BlockSampler sampler = (x, y, z) -> {
-            BlockPos pos = plotCenter.offset(x, y, z);
-            return samples.computeIfAbsent(pos, key -> sample(parent, hostLevel, key)).material();
+            cursor.set(plotCenter.getX() + x, plotCenter.getY() + y, plotCenter.getZ() + z);
+            Sample cached = samples.get(cursor);
+            if (cached == null) {
+               // Only immutable keys escape the lookup, including into third-party block code.
+               BlockPos pos = cursor.immutable();
+               cached = sample(parent, hostLevel, pos);
+               samples.put(pos, cached);
+            }
+            return cached.material();
          };
          var candidates = StressPropagator.propagate(localX, localY, localZ, kImpact, sampler,
             StressPropagator.DEFAULT_MAX_RADIUS, dirX, dirY, dirZ);

@@ -2,7 +2,7 @@ package io.github.omegau371.trueimpact.sable;
 
 import it.unimi.dsi.fastutil.ints.Int2ObjectLinkedOpenHashMap;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
-import it.unimi.dsi.fastutil.longs.Long2ObjectLinkedOpenHashMap;
+import it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -15,8 +15,21 @@ public final class TrueImpactBlockCallbackRegistry {
     */
    private static final int PLOT_HALF_SIZE = 1024;
 
-   private static final Long2ObjectLinkedOpenHashMap<BlockContact> contactsByPos =
-      new Long2ObjectLinkedOpenHashMap<>();
+   // A full hull can touch thousands of cells before the solver returns. Keep
+   // first-seen order in the slots and only copy contacts that escape the step.
+   private static final int MAX_RETAINED_CELLS = 32768;
+   private static final Long2IntOpenHashMap contactsByPos = new Long2IntOpenHashMap();
+   private static final ArrayList<Cell> cells = new ArrayList<>();
+
+   private static final class Cell {
+      int x, y, z;
+      String id;
+      double speed;
+
+      BlockContact copy() {
+         return new BlockContact(x, y, z, id, speed);
+      }
+   }
 
    /** Plot centres (x, z) of every live sublevel this tick, refreshed by SableEventBridge.onPreStep. */
    private record Plot(int x, int z, int id) {}
@@ -39,19 +52,31 @@ public final class TrueImpactBlockCallbackRegistry {
       recordWorld(x, y, z, blockId, speed);
    }
 
-   private static BlockContact recordWorld(int x, int y, int z, String blockId, double speed) {
-      long key = posKey(x, y, z);
-      TrueImpactBlockCallbackRegistry.BlockContact existing = contactsByPos.get(key);
-      if (existing == null || speed > existing.speed()) {
-         contactsByPos.put(key, new TrueImpactBlockCallbackRegistry.BlockContact(x, y, z, blockId, speed));
+   private static double recordWorld(int x, int y, int z, String blockId, double speed) {
+      // One-based indices reserve zero for an absent key, including (0,0,0).
+      int next = contactsByPos.size() + 1;
+      int index = contactsByPos.putIfAbsent(posKey(x, y, z), next);
+      boolean first = index == 0;
+      if (first) {
+         index = next;
+         if (index > cells.size()) cells.add(new Cell());
       }
-      return existing;
+      Cell cell = cells.get(index - 1);
+      double previous = first ? Double.NEGATIVE_INFINITY : cell.speed;
+      if (first || speed > previous) {
+         cell.x = x;
+         cell.y = y;
+         cell.z = z;
+         cell.id = blockId;
+         cell.speed = speed;
+      }
+      return previous;
    }
 
    /** Called once for the world side of a non-thin block. The other position identifies its plot. */
    public static void recordWorldContact(int x, int y, int z, String blockId, double speed, boolean recover,
          int px, int py, int pz, double wx, double wy, double wz, double minSpeed) {
-      BlockContact previous = recordWorld(x, y, z, blockId, speed);
+      double previous = recordWorld(x, y, z, blockId, speed);
       if (!recover || plotCenters.size() < 2 || !(speed > minSpeed) || !Double.isFinite(speed)) return;
       Plot plot = findPlot(px, pz);
       if (plot == null || plot.id < 0 || SableImpactCapture.protectedByStaff(plot.id)) return;
@@ -60,7 +85,7 @@ public final class TrueImpactBlockCallbackRegistry {
          body = new TerrainRecovery(plot.id);
          candidates.put(plot.id, body);
       }
-      body.offer(px, py, pz, x, y, z, wx, wy, wz, speed, previous == null || !(previous.speed > minSpeed));
+      body.offer(px, py, pz, x, y, z, wx, wy, wz, speed, !(previous > minSpeed));
    }
 
    static Iterable<TerrainRecovery> candidates(String levelKey, long gameTime) {
@@ -75,9 +100,8 @@ public final class TrueImpactBlockCallbackRegistry {
     * True when (x, z) lies inside some live sublevel's plot — that is, the contact belongs to the moving
     * structure rather than to the world.
     *
-    * <p>Sable fires each collision twice with pos/otherPos swapped, so every hit delivers one plot-side and
-    * one world-side contact. This registry feeds Path 1, which damages blocks with world thresholds; feeding
-    * it the plot side made a moving structure shatter itself on contact instead of the terrain it hit.
+    * <p>Sable can call both sides with pos/otherPos swapped. Only the world side is required.
+    * Feeding plot contacts into terrain damage would make the moving structure shatter itself.
     *
     * <p>A coordinate-range test cannot separate the sides: plot coords sit at ~2.05e7, inside the +/-3e7
     * world border, and GameTest arenas drift across that same range. Plot membership can.
@@ -134,14 +158,26 @@ public final class TrueImpactBlockCallbackRegistry {
       if (aligned) plotsByCell.putIfAbsent(cellKey(x, z), plot);
    }
 
-   public static List<TrueImpactBlockCallbackRegistry.BlockContact> snapshotAndClear() {
-      List<TrueImpactBlockCallbackRegistry.BlockContact> copy = new ArrayList<>(contactsByPos.values());
+   public static List<BlockContact> snapshotAndClear() {
+      int count = contactsByPos.size();
+      List<BlockContact> copy = new ArrayList<>(count);
+      for (int i = 0; i < count; i++) copy.add(cells.get(i).copy());
       clearContacts();
       return copy;
    }
 
    static BlockContact at(int x, int y, int z) {
-      return contactsByPos.get(posKey(x, y, z));
+      int index = contactsByPos.get(posKey(x, y, z));
+      return index == 0 ? null : cells.get(index - 1).copy();
+   }
+
+   static boolean hasContact(int x, int y, int z) {
+      return contactsByPos.containsKey(posKey(x, y, z));
+   }
+
+   static String blockIdAt(int x, int y, int z) {
+      int index = contactsByPos.get(posKey(x, y, z));
+      return index == 0 ? null : cells.get(index - 1).id;
    }
 
    public static boolean hasContacts() {
@@ -155,7 +191,15 @@ public final class TrueImpactBlockCallbackRegistry {
    }
 
    static void clearContacts() {
+      int count = contactsByPos.size();
       contactsByPos.clear();
+      for (int i = 0; i < Math.min(count, MAX_RETAINED_CELLS); i++) cells.get(i).id = null;
+      // Bound retained scratch, not the number of hits in a large scene.
+      if (count > MAX_RETAINED_CELLS) {
+         cells.subList(MAX_RETAINED_CELLS, count).clear();
+         cells.trimToSize();
+         contactsByPos.trim(MAX_RETAINED_CELLS);
+      }
       candidates.clear();
    }
 

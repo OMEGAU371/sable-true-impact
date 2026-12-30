@@ -32,6 +32,32 @@ class FragmentMotionTest {
    }
 
    @Test
+   void reusingTheBasisPreservesDrawOrderAndSourceVelocity() {
+      var expected = new Random(2718);
+      var actual = new Random(2718);
+      var moving = FragmentMotion.inherit(true, 12, -7, 18);
+      var east = new FragmentMotion(1, 0, 0);
+      for (var normal : new FragmentMotion[]{ FragmentMotion.UP, east }) {
+         var basis = new FragmentMotion.Spray(normal);
+         for (int i = 0; i < 24; i++) {
+            // Each chip draws its offset before its velocity, both from the same disk.
+            var source = i % 2 == 0 ? FragmentMotion.STILL : moving;
+            double strength = i % 2 == 0 ? 0.14 : 0.23;
+            double angle = expected.nextDouble() * 2 * Math.PI;
+            double radius = strength * Math.sqrt(expected.nextDouble());
+            double a = Math.cos(angle) * radius;
+            double b = Math.sin(angle) * radius;
+            double out = strength * (0.35 + expected.nextDouble() * 0.65);
+            var velocity = normal == east
+               ? new FragmentMotion(source.x() + out, source.y() - b, source.z() + a)
+               : new FragmentMotion(source.x() - b, source.y() + out, source.z() - a);
+            assertEquals(velocity, basis.sample(source, strength, actual));
+         }
+      }
+      assertEquals(expected.nextLong(), actual.nextLong());
+   }
+
+   @Test
    void localSprayStaysOutwardBoundedAndLaterallyUnbiasedAcrossNormals() {
       Random rng = new Random(24);
       for (int index = 0; index < 40; index++) {

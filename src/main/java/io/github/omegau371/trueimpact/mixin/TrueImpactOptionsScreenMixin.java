@@ -10,7 +10,6 @@ import net.minecraft.network.chat.Component;
 import net.neoforged.fml.ModList;
 import net.neoforged.neoforge.client.gui.ConfigurationScreen;
 import org.spongepowered.asm.mixin.Mixin;
-import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Redirect;
 import org.spongepowered.asm.mixin.injection.Slice;
@@ -35,7 +34,6 @@ public abstract class TrueImpactOptionsScreenMixin extends Screen {
          )
       )
    )
-   @Unique
    private LayoutElement trueImpact$addFovButtonWithSettings(LinearLayout linearLayout, LayoutElement fovButton) {
       if (this.minecraft.level != null && this.minecraft.hasSingleplayerServer()) {
          LinearLayout stack = LinearLayout.vertical().spacing(5);

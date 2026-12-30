@@ -146,6 +146,11 @@ public final class SableImpactCapture {
    @FunctionalInterface
    public interface FloorLookup {
       FlatPatch sample(BodySnapshot body, int floorY);
+
+      default FlatPatch.Loads resolve(BodySnapshot body, int floorY, double[] before, int limit) {
+         var patch = sample(body, floorY);
+         return patch == null ? null : patch.resolve(body, before, limit);
+      }
    }
 
    public static List<ImpactRecord> process(
@@ -1359,8 +1364,7 @@ public final class SableImpactCapture {
          if (p.energy <= GLOBAL_DETECTION_THRESHOLD_J) return;
          FlatPatch.Loads loads = null;
          if (floors != null && p.hit.dy() < -.9999 && FlatPatch.eligible(body, before)) {
-            var patch = floors.sample(body, (int)Math.floor(p.wy - .1));
-            if (patch != null) loads = patch.resolve(body, before, limit);
+            loads = floors.resolve(body, (int)Math.floor(p.wy - .1), before, limit);
          }
          if (loads != null) {
             // Pick a measured cell for feedback and material queries. The whole patch shares
@@ -1401,10 +1405,10 @@ public final class SableImpactCapture {
                                 DeferredDamageEvent.PlotFace face) {
          // Registry speeds include tangential movement and have no body ID. Only use the
          // callback for block identity, and never apply another body's energy at that position.
-         var callback = TrueImpactBlockCallbackRegistry.at(b.x, b.y, b.z);
+         String blockId = TrueImpactBlockCallbackRegistry.blockIdAt(b.x, b.y, b.z);
          VictimInfo victim;
-         if (callback != null) {
-            victim = VictimInfo.worldBlock(callback.blockId(), b.x, b.y, b.z,
+         if (blockId != null) {
+            victim = VictimInfo.worldBlock(blockId, b.x, b.y, b.z,
                VictimInfo.Confidence.APPROX, VictimInfo.Source.CALLBACK_BLOCK_POS);
          } else if (sample.kind() == VictimInfo.Kind.WORLD_BLOCK
                && ((sample.posX() == b.x && sample.posY() == b.y && sample.posZ() == b.z)

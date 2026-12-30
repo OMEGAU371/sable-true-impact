@@ -25,7 +25,7 @@ public record BurstPacket(ResourceLocation dimension, List<ImpactBurst> bursts) 
         event.registrar("1").optional().playToClient(TYPE, CODEC, (packet, context) -> {
             // The default NeoForge registrar runs the handler on the client main thread.
             if (context.player().level().dimension().location().equals(packet.dimension)) {
-                for (ImpactBurst burst : packet.bursts) if (burst.valid()) ImpactParticles.emit(burst);
+                ImpactParticles.emitBatch(packet.bursts);
             }
         });
     }

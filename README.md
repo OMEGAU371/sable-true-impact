@@ -2,7 +2,7 @@
 
 **Physics-based structural damage for [Sable](https://github.com/ryanhcode/sable) — damage thresholds derived from real block data, mutual structure-vs-structure damage, and energy-driven terrain penetration.**
 
-NeoForge 1.21.1 · Java 21 · Mod ID: `true_impact` · Current: `0.5.26-delta`
+NeoForge 1.21.1 · Java 21 · Mod ID: `true_impact` · Current: `0.5.27-delta`
 
 💬 **QQ 交流群 / QQ Group:`775113798`** | **Discord:`https://discord.com/invite/QrRpR8XMHs`** — bugs, feedback, discussion welcome / 欢迎反馈问题、交流想法
 
@@ -199,6 +199,11 @@ hull stays in contact with the floor. Blocks with their own collision handlers k
 Turn on callback tracing before loading the structure if you need both sides in the log.
 With protection off, the legacy detector now keeps adjacent ground hits separate even at
 large coordinates. Existing worlds and server configs need no changes.
+
+When several hulls hit at once, the server reuses scratch space for terrain contacts and
+support scans. Each hull still gets its own pressure distribution. The client shares
+gravity and sprite colour samples within a single particle packet. Your particle settings,
+fragment inertia and Sable solver settings stay the same.
 
 Operators (permission level 2) can run `/trueimpact mode` to inspect the mode and
 `/trueimpact mode <name>` to change it for everyone until config reload or server restart.
@@ -418,6 +423,9 @@ logStaticStress = false
 这样能减轻大面积船底持续接地时的服务端负担。方块自带的碰撞处理仍然生效。
 需要记录双方的回调时，请在加载结构前开启回调日志。关闭驾驶保护时，
 旧版检测也能区分远坐标处相邻的地面触点。现有存档和服务端配置无需调整。
+
+多艘船同时落地时，服务端会复用记录地面接触和扫描支撑面所需的临时空间，各船仍独立计算压力分布。
+客户端在同一个粒子包内复用重力和相同贴图的取色结果。粒子档位、碎屑惯性和 Sable 求解设置保持不变。
 
 权限等级 2 及以上可用 `/trueimpact mode` 查看状态，用 `/trueimpact mode <名称>` 临时切换全服模式。
 `/trueimpact mode reset`、配置重载或重启服务器会恢复配置值。切换时丢弃未结算的碰撞，保留已有损伤。

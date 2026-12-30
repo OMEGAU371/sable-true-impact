@@ -26,15 +26,17 @@ public final class SableEventBridge {
    private static final Map<Integer, double[]> prevPrePos = new HashMap<>();
    private static final Map<Integer, BodySnapshot> lastPostSnaps = new HashMap<>();
    private static final Map<Integer, double[]> tickStartVelById = new HashMap<>();
+   private static final Map<Integer, BodySnapshot> postView = Collections.unmodifiableMap(lastPostSnaps);
+   private static final Map<Integer, double[]> velocityView = Collections.unmodifiableMap(tickStartVelById);
    public static volatile Thread capturedServerThread = null;
    private static volatile long lastT4DiagLogTick = -1L;
 
    public static Map<Integer, BodySnapshot> getLastPostSnapshots() {
-      return Collections.unmodifiableMap(lastPostSnaps);
+      return postView;
    }
 
    public static Map<Integer, double[]> getTickStartVels() {
-      return Collections.unmodifiableMap(tickStartVelById);
+      return velocityView;
    }
 
    private SableEventBridge() {
@@ -111,7 +113,7 @@ public final class SableEventBridge {
                         if (handle != null && handle.isValid()) {
                            Vector3d lv = handle.getLinearVelocity(new Vector3d());
                            // Keep the first three entries compatible with the existing diagnostics.
-                           double[] velocity = {lv.x, lv.y, lv.z};
+                           double[] velocity = null;
                            if (ImpactRuntimeConfig.DRIVING_PROTECTION_ENABLED) {
                               try {
                                  Vector3d av = handle.getAngularVelocity(new Vector3d());
@@ -123,7 +125,7 @@ public final class SableEventBridge {
                                  // A missing spin sample must not discard the linear measurement.
                               }
                            }
-                           tickStartVelById.put(sl.getRuntimeId(), velocity);
+                           tickStartVelById.put(sl.getRuntimeId(), velocity != null ? velocity : new double[]{lv.x, lv.y, lv.z});
                         }
                      } catch (Exception var11) {
                      }

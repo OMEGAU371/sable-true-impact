@@ -220,6 +220,49 @@ class FlatPatchTest {
         same(loads.plate(), full.plate().subList(0, 5), 0, 0);
     }
 
+    @Test void reusedPairTableMatchesFreshLoadsExactlyAndKeepsPriorResults() {
+        var selected = new ArrayList<List<LoadCell>>();
+        var reused = new FlatPatch(39 * 13, selected::add);
+        var hull = body(0, 0, 0, 0, 0);
+        for (int x = -19; x <= 19; x++) for (int z = -6; z <= 6; z++) {
+            new Pair(x, z, x, z).addTo(reused);
+        }
+        var first = reused.resolve(hull, FALL, 5);
+        assertNotNull(first);
+        var saved = new ArrayList<>(first.ground());
+
+        assertTrue(reused.resetFor(39 * 13));
+        new Pair(0, 0, 0, 0).addTo(reused);
+        assertNull(reused.resolve(hull, FALL, 5));
+        assertEquals(1, selected.size());
+
+        int x = -29_000_000, z = 29_000_000;
+        var shifted = body(x + .24, z + .11, .045, 0, 0);
+        var pairs = grid(x, z, 4);
+        pairs.addAll(grid(x + 1, z, 4));
+        pairs.addAll(grid(x, z + 1, 4));
+        assertTrue(reused.resetFor(39 * 13));
+        var fresh = new FlatPatch(39 * 13, null);
+        for (var pair : pairs) {
+            pair.addTo(reused);
+            pair.addTo(fresh);
+        }
+        var next = reused.resolve(shifted, FALL, 23);
+        assertNotNull(next);
+        assertEquals(fresh.resolve(shifted, FALL, 23), next);
+        assertEquals(List.of(saved, next.ground()), selected);
+        assertEquals(saved, first.ground());
+    }
+
+    @Test void incompatibleOrGrownPairTablesAreDiscarded() {
+        var patch = new FlatPatch(9, null);
+        grid(0, 0, 1).forEach(pair -> pair.addTo(patch));
+        assertFalse(patch.resetFor(39 * 13));
+        // Fractional translation can grow a table even with the same plot bounds.
+        grid(1, 0, 1).forEach(pair -> pair.addTo(patch));
+        assertFalse(patch.resetFor(9));
+    }
+
     @Test void abandonedOrOverfullPatchesDoNotRegisterAnyFloorMaterials() {
         var patch = new FlatPatch(39 * 13, hits -> fail("Unverified floor material"));
         var hull = body(0, 0, 0, 0, 0);

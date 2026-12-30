@@ -34,19 +34,32 @@ public record FragmentMotion(double x, double y, double z) {
 
    /** Sample a disk tangent to the contact. A symmetric disk adds no mean lateral impulse. */
    public FragmentMotion spray(FragmentMotion normal, double strength, RandomGenerator random) {
-      // Pick a well-conditioned tangent even at poles.
-      var u = (Math.abs(normal.x) < 0.8
-         ? new FragmentMotion(0, normal.z, -normal.y)
-         : new FragmentMotion(-normal.z, 0, normal.x)).unitOrUp();
-      var v = new FragmentMotion(normal.y * u.z - normal.z * u.y,
-         normal.z * u.x - normal.x * u.z, normal.x * u.y - normal.y * u.x);
-      double angle = random.nextDouble() * 2 * Math.PI;
-      double radius = strength * Math.sqrt(random.nextDouble());
-      double a = Math.cos(angle) * radius;
-      double b = Math.sin(angle) * radius;
-      double out = strength * (0.35 + random.nextDouble() * 0.65);
-      return new FragmentMotion(x + normal.x * out + u.x * a + v.x * b,
-         y + normal.y * out + u.y * a + v.y * b, z + normal.z * out + u.z * a + v.z * b);
+      return new Spray(normal).sample(this, strength, random);
+   }
+
+   /** Offsets and velocities from the same contact share one tangent basis. */
+   public static final class Spray {
+      private final FragmentMotion normal, u, v;
+
+      public Spray(FragmentMotion normal) {
+         this.normal = normal;
+         // Pick a well-conditioned tangent even at poles.
+         u = (Math.abs(normal.x) < 0.8
+            ? new FragmentMotion(0, normal.z, -normal.y)
+            : new FragmentMotion(-normal.z, 0, normal.x)).unitOrUp();
+         v = new FragmentMotion(normal.y * u.z - normal.z * u.y,
+            normal.z * u.x - normal.x * u.z, normal.x * u.y - normal.y * u.x);
+      }
+
+      public FragmentMotion sample(FragmentMotion source, double strength, RandomGenerator random) {
+         double angle = random.nextDouble() * 2 * Math.PI;
+         double radius = strength * Math.sqrt(random.nextDouble());
+         double a = Math.cos(angle) * radius;
+         double b = Math.sin(angle) * radius;
+         double out = strength * (0.35 + random.nextDouble() * 0.65);
+         return new FragmentMotion(source.x + normal.x * out + u.x * a + v.x * b,
+            source.y + normal.y * out + u.y * a + v.y * b, source.z + normal.z * out + u.z * a + v.z * b);
+      }
    }
 
    /** Return the next velocity component after the world clipped a requested displacement. */
