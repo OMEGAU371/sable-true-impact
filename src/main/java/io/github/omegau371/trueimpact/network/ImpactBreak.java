@@ -2,6 +2,7 @@ package io.github.omegau371.trueimpact.network;
 
 import io.github.omegau371.trueimpact.physics.RigidMotion;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.level.block.state.BlockState;
@@ -19,10 +20,38 @@ public final class ImpactBreak {
         return target != null && target.level == level && target.pos.equals(pos);
     }
 
+    /** Sample the real pulley before removal, including on a Sable plot. Covers cannot supply a rope. */
+    public static boolean hasRope(ServerLevel level, BlockPos absolute, BlockState material) {
+        if (!material.hasBlockEntity()) return false;
+        var id = BuiltInRegistries.BLOCK.getKey(material.getBlock());
+        boolean pulley = id.getNamespace().equals("create") && id.getPath().equals("rope_pulley");
+        if (!pulley && !(id.getNamespace().equals("simulated") && id.getPath().equals("rope_winch"))) return false;
+        if (!level.hasChunkAt(absolute) || !level.getBlockState(absolute).is(material.getBlock())) return false;
+        try {
+            if (pulley) {
+                var below = BuiltInRegistries.BLOCK.getKey(level.getBlockState(absolute.below()).getBlock());
+                if (RopeEvidence.segment(below.getNamespace(), below.getPath())) return true;
+            }
+            var entity = level.getBlockEntity(absolute);
+            if (entity == null || entity.isRemoved() || !entity.getBlockState().is(material.getBlock())) return false;
+            // Create removes the rope blocks during travel. Its update tag consumes a movement
+            // sync flag, so read the save tag. Simulated's update tag omits the full strand.
+            if (pulley) {
+                var tag = entity.saveCustomOnly(level.registryAccess());
+                return RopeEvidence.extended(tag.getBoolean("Running"), tag.getFloat("Offset"));
+            }
+            // Both endpoints carry the UUID. Only one owns the strand.
+            return entity.getUpdateTag(level.registryAccess()).hasUUID("HasRopeAttached");
+        } catch (RuntimeException | LinkageError unavailable) {
+            return false;
+        }
+    }
+
     public static boolean destroy(ServerLevel level, BlockPos absolute, BlockState material, Vec3 visible,
                                   RigidMotion motion, double nx, double ny, double nz, double energy, int flags) {
         var old = active.get();
         var sound = material.getSoundType(level, absolute, null);
+        flags = (flags & ~ImpactBurst.ROPE) | (hasRope(level, absolute, material) ? ImpactBurst.ROPE : 0);
         active.set(new Target(level, absolute.immutable()));
         try {
             if (!level.destroyBlock(absolute, false, null, 512)) return false;

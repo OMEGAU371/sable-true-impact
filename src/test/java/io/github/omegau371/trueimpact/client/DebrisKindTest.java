@@ -63,12 +63,16 @@ class DebrisKindTest {
    }
 
    @Test
-   void refinedGoldShedsFlutteringFoilAndRawGoldShedsHeavierGrit() {
+   void goldFoilFallsAtFullGravityWithMoreDragThanCurls() {
       assertCycle("minecraft", "gold_block", GOLD_CURL, GOLD_FLAKE, GOLD_FLAKE);
       assertCycle("minecraft", "raw_gold_block", GOLD_NUGGET, GOLD_GRIT, GOLD_GRIT);
-      assertTrue(GOLD_FLAKE.floats());
+      assertEquals(1, GOLD_CURL.weight);
+      assertEquals(1, GOLD_FLAKE.weight);
+      assertFalse(GOLD_CURL.floats() || GOLD_FLAKE.floats());
+      assertTrue(GOLD_FLAKE.drag < GOLD_CURL.drag);
       assertTrue(GOLD_CURL.bounce < SHAVING.bounce);
-      assertTrue(GOLD_NUGGET.weight > GOLD_FLAKE.weight && GOLD_GRIT.weight > GOLD_FLAKE.weight);
+      assertEquals(1.24, GOLD_NUGGET.weight);
+      assertEquals(0.91, GOLD_GRIT.weight);
    }
 
    @Test
@@ -104,6 +108,167 @@ class DebrisKindTest {
       assertEquals(Family.DEFAULT, Family.identify("other", "red_envelope_encased_shaft"));
       assertEquals(Family.DEFAULT, Family.identify("create", "dark_red_sail"));
       assertEquals(Family.DEFAULT, Family.identify("aeronautics", "silver_envelope"));
+   }
+
+   @Test
+   void propellersUseTheRegisteredBladeMaterialEvenWhenTheyShareAnIcon() {
+      assertSheds("aeronautics", "wooden_propeller", WOOD_BLADE, WOOD_SLIVER);
+      assertSheds("aeronautics", "andesite_propeller", BLADE_EDGE);
+      assertSheds("aeronautics", "smart_propeller", BLADE_EDGE, BRASS_TIP);
+      assertFalse(pieces("aeronautics", "wooden_propeller").contains(BLADE_EDGE));
+      assertFalse(pieces("aeronautics", "andesite_propeller").contains(BRASS_TIP));
+      var blades = EnumSet.of(WOOD_BLADE, WOOD_SLIVER, BLADE_EDGE, BRASS_TIP);
+      for (String bearing : new String[]{"propeller_bearing", "gyroscopic_propeller_bearing"}) {
+         assertSheds("aeronautics", bearing, BUSHING);
+         assertTrue(java.util.Collections.disjoint(blades, pieces("aeronautics", bearing)), bearing);
+      }
+      for (String propeller : new String[]{"wooden_propeller", "andesite_propeller", "smart_propeller"}) {
+         assertTrue(java.util.Collections.disjoint(blades, pieces("create", propeller)), propeller);
+      }
+   }
+
+   @Test
+   void createWindowsMixGlassWithTheCorrectFrameForBlocksAndPanes() {
+      for (String suffix : new String[]{"_window", "_window_pane"}) {
+         for (String wood : new String[]{"oak", "spruce", "birch", "jungle", "acacia", "dark_oak", "crimson",
+            "warped", "mangrove", "cherry", "bamboo"}) {
+            assertSheds("create", wood + suffix, FRAME_JOINT, SHARD, SPLINTER);
+            assertFalse(pieces("create", wood + suffix).contains(STEEL_CHIP));
+         }
+         for (String iron : new String[]{"industrial_iron", "ornate_iron", "weathered_iron"}) {
+            assertSheds("create", iron + suffix, FRAME_JOINT, SHARD, STEEL_CHIP);
+            assertFalse(pieces("create", iron + suffix).contains(SPLINTER));
+         }
+      }
+      assertEquals(Family.GLASS, Family.identify("create", "framed_glass"));
+      assertSheds("create", "framed_glass_door", SHARD);
+      assertSheds("create", "framed_glass_trapdoor", SHARD);
+      assertFalse(pieces("other", "oak_window").contains(FRAME_JOINT));
+      assertFalse(pieces("create", "fake_window_pane").contains(FRAME_JOINT));
+   }
+
+   @Test
+   void emptyRopePulleysAndWinchesOnlyShedHardware() {
+      assertSame(Family.DRUM, Family.identify("create", "rope_pulley"));
+      assertSame(Family.DRUM, Family.identify("simulated", "rope_winch"));
+      for (String path : new String[]{"rope_pulley", "rope_winch"}) {
+         var empty = assertSheds(Family.DRUM.withRope(false), path, WINCH_RIM);
+         assertFalse(empty.contains(CORD_END) || empty.contains(CORD_FIBRE), path);
+      }
+   }
+
+   @Test
+   void ropeEvidenceAddsCordToDrumsOnly() {
+      for (var family : Family.values()) {
+         assertSame(family, family.withRope(false));
+         assertSame(family == Family.DRUM ? Family.WINCH : family, family.withRope(true));
+      }
+      for (String path : new String[]{"rope_pulley", "rope_winch"}) {
+         assertSheds(Family.DRUM.withRope(true), path, WINCH_RIM, CORD_END, CORD_FIBRE);
+      }
+   }
+
+   @Test
+   void ropeAndRubberPulleysDoNotConfuseCordWithHose() {
+      assertSheds("create", "rope", CORD_END, CORD_FIBRE);
+      for (String pulley : new String[]{"elevator_pulley", "hose_pulley"}) {
+         assertSheds("create", pulley, RUBBER_STRIP);
+         assertFalse(pieces("create", pulley).contains(CORD_END));
+      }
+      var connector = pieces("simulated", "rope_connector");
+      assertFalse(connector.contains(CORD_END) || connector.contains(CORD_FIBRE));
+      assertFalse(pieces("simulated", "rope_pulley").contains(CORD_END));
+   }
+
+   @Test
+   void movingPartsKeepTeethBushingsLinksAndCoilsDistinct() {
+      assertSheds("create", "cogwheel", GEAR_TOOTH, WOOD_SLIVER);
+      assertSheds("create", "andesite_encased_large_cogwheel", GEAR_TOOTH, BUSHING);
+      assertSheds("create", "brass_encased_cogwheel", GEAR_TOOTH, BRASS_SWARF);
+      assertSheds("create", "shaft", BUSHING, STEEL_CHIP);
+      assertSheds("create", "chain_conveyor", CHAIN_LINK);
+      assertSheds("simulated", "torsion_spring", SPRING_COIL);
+      assertTrue(SPRING_COIL.bounce > CHAIN_LINK.bounce);
+      assertFalse(pieces("other", "cogwheel").contains(GEAR_TOOTH));
+   }
+
+   @Test
+   void createStockMaterialsAndBoundCardboardUseTheirOwnPieces() {
+      assertSheds("create", "brass_block", BRASS_SWARF, BRASS_TIP);
+      assertSheds("create", "andesite_alloy_block", ALLOY_CHIP);
+      assertSheds("create", "rose_quartz_lamp", ROSE_POINT, ROSE_CHIP);
+      assertSheds("create", "cardboard_block", CORRUGATION, CARD_FLAP);
+      assertSheds("create", "bound_cardboard_block", CORRUGATION, CARD_FLAP, CORD_END);
+      assertFalse(pieces("create", "cardboard_block").contains(CORD_END));
+   }
+
+   @Test
+   void wroughtCopperKeepsItsCurlsThroughWaxingAndOxidation() {
+      for (String wax : new String[]{"", "waxed_"}) {
+         for (String stage : new String[]{"", "exposed_", "weathered_", "oxidized_"}) {
+            String prefix = wax + stage;
+            for (String form : new String[]{stage.isEmpty() ? "copper_block" : "copper", "chiseled_copper",
+               "cut_copper", "cut_copper_slab", "cut_copper_stairs", "copper_bulb", "copper_door",
+               "copper_grate", "copper_trapdoor"}) {
+               assertSheds("minecraft", prefix + form, COPPER_CURL, COPPER_CHIP);
+            }
+            for (String form : new String[]{"copper_tiles", "copper_tile_slab", "copper_tile_stairs",
+               "copper_shingles", "copper_shingle_slab", "copper_shingle_stairs"}) {
+               assertSheds("create", prefix + form, COPPER_CURL);
+            }
+         }
+      }
+      for (String form : new String[]{"copper_bars", "copper_ladder", "copper_scaffolding", "copper_door"}) {
+         assertSheds("create", form, COPPER_CURL);
+      }
+      for (String path : new String[]{"copper_ore", "deepslate_copper_ore", "raw_copper_block", "copper",
+         "exposed_copper_block", "waxed_waxed_cut_copper", "oxidized_waxed_copper", "copper_tiles"}) {
+         assertFalse(pieces("minecraft", path).contains(COPPER_CURL), path);
+      }
+      for (String path : new String[]{"copper_backtank", "copper_tile", "oxidized_copper_tiles_stairs", "cut_copper"}) {
+         assertFalse(pieces("create", path).contains(COPPER_CURL), path);
+      }
+      assertFalse(pieces("other", "copper_block").contains(COPPER_CURL));
+   }
+
+   @Test
+   void stickyBlocksAndLiftCrystalsKeepDistinctFragments() {
+      assertSheds("minecraft", "honey_block", HONEY_DROP, HONEY_BEAD);
+      assertSheds("minecraft", "slime_block", GEL_CUBE, GEL_BIT);
+      assertTrue(GEL_CUBE.bounce > HONEY_DROP.bounce);
+      assertFalse(pieces("minecraft", "honeycomb_block").contains(HONEY_DROP));
+      assertSheds("aeronautics", "levitite", LEVITITE_TIP, LIFT_CHIP);
+      assertSheds("aeronautics", "pearlescent_levitite", PEARL_TIP, LIFT_CHIP);
+      assertFalse(pieces("aeronautics", "levitite").contains(PEARL_TIP));
+      var blend = pieces("aeronautics", "levitite_blend");
+      assertFalse(blend.contains(LEVITITE_TIP) || blend.contains(PEARL_TIP) || blend.contains(LIFT_CHIP));
+      assertFalse(pieces("other", "levitite").contains(LEVITITE_TIP));
+   }
+
+   private static EnumSet<DebrisKind> pieces(String namespace, String path) {
+      return pieces(Family.identify(namespace, path), path);
+   }
+
+   private static EnumSet<DebrisKind> pieces(Family family, String path) {
+      var kinds = EnumSet.noneOf(DebrisKind.class);
+      for (int i = 0; i < 12; i++) {
+         var kind = family.piece(path, i);
+         if (kind != null) kinds.add(kind);
+      }
+      return kinds;
+   }
+
+   private static void assertSheds(String namespace, String path, DebrisKind... expected) {
+      assertSheds(Family.identify(namespace, path), path, expected);
+   }
+
+   private static EnumSet<DebrisKind> assertSheds(Family family, String path, DebrisKind... expected) {
+      assertNotEquals(Family.METAL, family, path);
+      assertFalse(family.shedsRockDust(true, path), path);
+      var kinds = pieces(family, path);
+      assertFalse(kinds.contains(SPARK), path);
+      for (var kind : expected) assertTrue(kinds.contains(kind), path + " missing " + kind);
+      return kinds;
    }
 
    @Test
@@ -222,12 +387,12 @@ class DebrisKindTest {
 
    @Test
    void airborneFragmentsStayFullSizeForThirtySecondsThenShrinkSmoothly() {
-      assertEquals(1F, FragmentFlight.scale(600));
-      assertEquals(0.5F, FragmentFlight.scale(612));
-      assertEquals(0F, FragmentFlight.scale(624));
+      assertEquals(1F, FragmentFlight.scale(600, FragmentFlight.MAX_AGE));
+      assertEquals(0.5F, FragmentFlight.scale(612, FragmentFlight.MAX_AGE));
+      assertEquals(0F, FragmentFlight.scale(624, FragmentFlight.MAX_AGE));
       for (int i = 600; i < 624; i++) {
-         assertTrue(FragmentFlight.scale(i) > FragmentFlight.scale(i + 0.5F));
-         assertTrue(FragmentFlight.scale(i + 0.5F) > FragmentFlight.scale(i + 1));
+         assertTrue(FragmentFlight.scale(i, FragmentFlight.MAX_AGE) > FragmentFlight.scale(i + 0.5F, FragmentFlight.MAX_AGE));
+         assertTrue(FragmentFlight.scale(i + 0.5F, FragmentFlight.MAX_AGE) > FragmentFlight.scale(i + 1, FragmentFlight.MAX_AGE));
       }
    }
 
@@ -239,6 +404,39 @@ class DebrisKindTest {
          float radius = kind.halfWidth();
          assertTrue(FragmentFlight.depth(18, radius) > Math.sqrt(2) * radius);
          for (int i = 0; i < 18; i++) assertTrue(FragmentFlight.depth(i + 1, radius) > FragmentFlight.depth(i, radius));
+      }
+   }
+
+   @Test
+   void waterOnlyUsesOneWhiteTexelForTinting() throws Exception {
+      assertEquals(EnumSet.of(WATER_DROP), pieces("minecraft", "water"));
+      assertSheds("minecraft", "lava", LAVA_DROP, LAVA_BEAD);
+      assertNull(getClass().getResource("/assets/true_impact/textures/particle/impact/debris/water_bead.png"));
+      try (var in = getClass().getResourceAsStream("/assets/true_impact/textures/particle/" + WATER_DROP.texture + ".png")) {
+         assertNotNull(in);
+         var image = ImageIO.read(in);
+         assertEquals(1, image.getWidth());
+         assertEquals(1, image.getHeight());
+         assertEquals(0xffffffff, image.getRGB(0, 0));
+      }
+   }
+
+   @Test
+   void honeyHighlightsAndShadowsBothRemainTranslucent() throws Exception {
+      for (var kind : new DebrisKind[]{HONEY_DROP, HONEY_BEAD}) {
+         try (var in = getClass().getResourceAsStream("/assets/true_impact/textures/particle/" + kind.texture + ".png")) {
+            assertNotNull(in);
+            var image = ImageIO.read(in);
+            var alpha = new java.util.IntSummaryStatistics();
+            for (int y = 0; y < image.getHeight(); y++) {
+               for (int x = 0; x < image.getWidth(); x++) {
+                  int a = image.getRGB(x, y) >>> 24;
+                  if (a > 0) alpha.accept(a);
+               }
+            }
+            assertEquals(127, alpha.getMin(), kind.name());
+            assertEquals(222, alpha.getMax(), kind.name());
+         }
       }
    }
 

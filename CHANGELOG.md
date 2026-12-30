@@ -6,6 +6,18 @@ Version scheme: `MAJOR.MINOR.PATCH-PHASE[-build]`
 
 ---
 
+## [0.5.31-delta] — 2026-12-30
+
+### Added
+- Add 33 sprites for mechanical parts, rubber, rope, wood and metal frames, copper, brass, alloys, cardboard, crystals, slime, honey, water and lava. The new material mappings cover 207 blocks in the tested registry, including a framed glass door and trapdoor that use existing shards.
+- Draw temporary streaks for honey, slime, water and lava on vertical faces. Strong impacts on waterlogged blocks or near liquid surfaces can throw droplets. The droplets share the particle allowance. One-pixel water drops use the local biome colour. Honey is translucent. Cooled lava can fall from a wall as a solid chip or stay attached and fade. Wet fragments spread and fade on the ground. Slime bounces up to three times before melting.
+
+### Changed
+- Allow up to 24 particles for a nearby break and 72 per tick and frame on All at 90 FPS or higher. Share the allowance across sources. Decreased and Minimal retain their limits, and slow frames reduce emissions.
+- Spread the local release impulse of belts, rope ends and springs over four ticks. Apply speed-dependent drag to tumbling pieces. Levitite drifts in zero gravity and slowly shrinks after 30 seconds. Refined gold now falls under full gravity.
+- Use the source material and Sable's synced block properties to estimate air drag, bounce and friction. Use a darker cardboard palette.
+- Match gear teeth, shaft pins, propeller blades and rope to their source materials. Empty pulleys and winches shed metal parts only. The server uses one existing flag bit to signal rope presence before removal. Damage thresholds and the packet layout are unchanged.
+
 ## [0.5.30-delta] — 2026-12-30
 
 ### Added

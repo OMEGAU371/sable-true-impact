@@ -4,6 +4,8 @@ package io.github.omegau371.trueimpact.client;
 final class ImpactParticleBudget {
    static final int FULL = 48;
    static final int REDUCED = 16;
+   private static final int CLOSE_BREAK_LIMIT = 72;
+   private static final int CLOSE_SQUARED = 12 * 12;
    private long tick = Long.MIN_VALUE;
    private long lastFrame;
    private long backoffUntil;
@@ -18,19 +20,49 @@ final class ImpactParticleBudget {
    }
 
    int take(long gameTick, long now, int limit, int fps, double distanceSquared, int requested, boolean strong, boolean scrape) {
+      return grant(gameTick, Math.min(FULL, limit), distanceSquared, requested, strong, scrape, stressed(now, fps), 1);
+   }
+
+   int takeImpact(long gameTick, long now, int limit, int fps, double distanceSquared, double power,
+                  boolean broken, boolean scrape, boolean strong, int sources) {
+      if (sources <= 0 || !Double.isFinite(power) || !(distanceSquared >= 0)) return 0;
+      power = Math.clamp(power, 0, 1);
+      boolean slow = stressed(now, fps);
+      int cap = Math.min(FULL, limit);
+      int requested = scrape ? 2 : (broken ? 6 : 2) + (int)(power * 6);
+      if (broken && !scrape) {
+         // Only nearby breaks on All get denser. Unknown FPS and slow-frame recovery keep the old cost.
+         if (limit == FULL && distanceSquared <= CLOSE_SQUARED && fps >= 45 && !slow) {
+            // 45–89 FPS: 8–16 per break within 48. At 90+ FPS: 12–24 within 72.
+            int base = fps >= 90 ? 12 : 8;
+            if (fps >= 90) cap = CLOSE_BREAK_LIMIT;
+            requested = base + (int)(power * base);
+         } else {
+            // Keep the previous broad-contact ceiling before quality and distance reductions.
+            requested = Math.min(requested, Math.max(4, cap / sources));
+         }
+      }
+      return grant(gameTick, cap, distanceSquared, requested, strong || broken, scrape, slow, sources);
+   }
+
+   private boolean stressed(long now, int fps) {
+      return (fps > 0 && fps < 45) || (backoffUntil != 0 && now - backoffUntil < 0)
+         || (lastFrame != 0 && now - lastFrame >= 50_000_000L);
+   }
+
+   private int grant(long gameTick, int limit, double distanceSquared, int requested,
+                     boolean strong, boolean scrape, boolean stressed, int sources) {
       if (tick != gameTick) {
          tick = gameTick;
          tickSpent = 0;
       }
       if (!(distanceSquared <= 48 * 48) || limit <= 0 || requested <= 0) return 0;
-      boolean stressed = (fps > 0 && fps < 45) || (backoffUntil != 0 && now - backoffUntil < 0)
-         || (lastFrame != 0 && now - lastFrame >= 50_000_000L);
       if (stressed) limit /= 2;
       if (distanceSquared > 24 * 24) {
          // Leave at least half of the tick for closer events even if distant packets arrive first.
          limit /= 2;
          requested = Math.min(requested, 2);
-      } else if (distanceSquared > 12 * 12 || limit < FULL) {
+      } else if (distanceSquared > CLOSE_SQUARED || limit < FULL) {
          requested = (requested + 1) / 2;
       }
       if (scrape) {
@@ -39,10 +71,18 @@ final class ImpactParticleBudget {
       } else if (!strong) {
          limit = limit * 3 / 4;
       }
-      int granted = Math.max(0, Math.min(requested, limit - Math.max(tickSpent, frameSpent)));
+      // Share one pair of counters across settings, packets and both entry points.
+      int spent = Math.max(tickSpent, frameSpent);
+      if (sources > 1) {
+         // Give the first remainder shares one extra particle, e.g. 72 / 5 -> 15,15,14,14,14.
+         int share = limit / sources;
+         if (spent < (share + 1) * (limit % sources)) share++;
+         requested = Math.min(requested, share);
+      }
+      int granted = Math.max(0, Math.min(requested, limit - spent));
       tickSpent += granted;
       frameSpent += granted;
-      peak = Math.max(peak, tickSpent);
+      peak = Math.max(peak, spent + granted);
       return granted;
    }
 

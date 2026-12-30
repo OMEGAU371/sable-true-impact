@@ -5,7 +5,7 @@ import net.minecraft.world.level.block.state.BlockState;
 /** World coordinates in blocks, pre-impact point velocity in blocks/second, outward unit normal. */
 public record ImpactBurst(BlockState state, double x, double y, double z, float vx, float vy, float vz,
                           float nx, float ny, float nz, float energy, int flags) {
-    public static final int BREAK = 1, MOVING = 2, SHEAR = 4, SCRAPE = 8;
+    public static final int BREAK = 1, MOVING = 2, SHEAR = 4, SCRAPE = 8, ROPE = 16;
 
     public boolean terrainBreak() {
         return (flags & (BREAK | MOVING)) == BREAK;

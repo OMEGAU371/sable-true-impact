@@ -2,7 +2,7 @@
 
 **Physics-based structural damage for [Sable](https://github.com/ryanhcode/sable) — damage thresholds derived from real block data, mutual structure-vs-structure damage, and energy-driven terrain penetration.**
 
-NeoForge 1.21.1 · Java 21 · Mod ID: `true_impact` · Current: `0.5.30-delta`
+NeoForge 1.21.1 · Java 21 · Mod ID: `true_impact` · Current: `0.5.31-delta`
 
 💬 **QQ 交流群 / QQ Group:`775113798`** | **Discord:`https://discord.com/invite/QrRpR8XMHs`** — bugs, feedback, discussion welcome / 欢迎反馈问题、交流想法
 
@@ -56,9 +56,12 @@ crop spans 1/8 of a block. Other materials have dedicated sprites. Moving debris
 translation and rotation at the break. Static terrain has no inherited velocity. Fast metal
 scrapes can spark without causing impact damage. Iron sparks cool from bright yellow to
 dull red in 24–32 ticks. Within 16 blocks the client can draw a faint halo and up to three
-afterimages along the last tick of motion. They never light surrounding blocks. Minecraft's particle setting caps new
-True Impact effects per tick and per frame at 48 (All), 16 (Decreased) or 0 (Minimal).
-Slow frames and distant hits reduce the allowance. The server sends at most 12 nearby sources
+afterimages along the last tick of motion. They never light surrounding blocks.
+
+With particles set to All, breaks within 12 blocks can use 12–24 particles per source
+at 90 FPS or higher, with up to 72 new effects per tick and per frame. At 45–89 FPS
+the corresponding limits are 8–16 and 48. Decreased caps the total at 16 and Minimal
+at zero. Slow frames and distant hits reduce the allowance. The server sends at most 12 nearby sources
 within 48 blocks per player per tick. Particle quality has no effect on damage.
 
 True Impact groups the sounds of its own breaks and replaces their vanilla debris event.
@@ -77,22 +80,56 @@ Amethyst and quartz keep their slender crystal splinters. Breaking sculk can rel
 two small glowing wisps per packet. Each type has its own drag, weight, spin and rebound.
 These particles appear only on the client and never become item drops.
 
-Gold blocks shed curled strips and fluttering flecks of foil. Raw gold blocks shed heavier
-nuggets and grit. Neither produces iron sparks. Gold ores retain their existing effects.
+Gold strips and flecks of foil fall under full gravity. Thin foil slows down more in the air.
+Raw gold blocks shed nuggets and grit. Neither produces iron sparks. Gold ores retain their existing effects.
 
 Create sails and Simulated symmetric sails tear into cloth corners and strips. Aeronautics
 balloon envelopes shed stitched patches and strips. Their encased shafts also shed steel pins.
 All four sets support the 16 dye colours. The fabric on a shaft takes its colour from the
 matching envelope, leaving the pin grey. These effects use the installed block models.
 
+Moving fragments inherit the velocity at the break. Ordinary solid pieces share the
+dimension's gravity. Their effective density, thickness and orientation govern air drag.
+Material elasticity controls rebound and friction slows motion along the contact face.
+Where available, the client reads Sable's synced mass, volume, restitution and friction
+once per burst from the source block state. These estimates affect visible debris only.
+
+A torn belt, rope end or spring
+releases half of its local impulse over four ticks. Flat shards slow down more as they
+turn broadside at speed. Both types of levitite drift without gravity and slow down
+under drag. These client effects do not reproduce the RPM of a separate machine rotor.
+
+Wooden, andesite and smart propellers use different blade pieces. Gears, shafts,
+chains, belts and pulleys shed teeth, bushings, links, rubber or fibres. Create window
+frames sample the outside edge of their texture, keeping the glass clear. Copper
+fragments follow the patina on the block. Brass, zinc, cardboard and rose quartz
+also have their own fragments. Rope pulleys and winches only shed fibres when the server
+confirms that a rope is deployed or attached before the block breaks. Update both ends for
+this check. When the signal is absent, you will see only the drum and metal fragments.
+
+Solid chips bounce off walls according to their material. Honey, slime, water and
+lava stick to vertical faces and leave a fading streak as they slide. Losing contact
+releases the drop. A strong True Impact hit on a waterlogged block or near an exposed
+liquid surface can spend some of its particle allowance on splashes. This effect
+requires impact feedback and leaves no blocks or permanent marks behind. Water beads are one
+translucent pixel and pick up the local biome water colour. Honey is translucent and lava
+darkens as it cools. A drop still on a wall after 48 ticks turns into a solid fleck.
+It has an equal chance to break loose or stick in place for a second and then fade over
+1.5 seconds. Removing the wall frees the fleck.
+
+Wet particles spread into flat patches on landing and fade over their last 18 ticks.
+Slime can bounce up to three times with diminishing height. Once settled, it keeps its
+shape for two ticks and melts into a puddle over the next 14 ticks.
+
 The ten vanilla leaf types use tiny masks on a 2 × 2 grid. The client samples the leaf texture
 and applies the block tint at the impact site. Cherry petals keep their pink. Flowering azalea
 uses separate shades for blossoms and leaves. A vanilla texture pixel and a bundled TI particle
 pixel both span 1/16 of a block during normal flight.
 
-After the last bounce, fragments and sparks pause for different lengths of time and then
+After the last bounce, solid fragments and sparks pause for different lengths of time and then
 sink into the surface over 18 ticks. If the support disappears, they can fall again.
-After 600 ticks in the air, a fragment shrinks away over 24 ticks. The client limits live
+After 600 ticks in the air, levitite shrinks away over 80 ticks. Other airborne fragments
+shrink over 24 ticks. The client limits live
 non-dust fragments to 2,048 to bound the cost of long falls. Reloading resources or leaving
 the world can clear particles earlier.
 
@@ -109,8 +146,8 @@ cloud to avoid its edges sticking through. Sunlit dust under a moving plate samp
 
 Nearby breaks in one packet contribute to the size of a loose dust cloud. Dirt, sand,
 gravel and concrete powder have five sizes with twelve frames each. Stone emits a little
-rock dust only when it breaks. It uses just the two smallest sizes. A full 48-particle
-stone packet spends six slots on dust and leaves 42 for fragments. A texel spans 1/16 of a block
+rock dust only when it breaks. It uses just the two smallest sizes. At full density
+a packet of 12 nearby stone breaks spends six of its 72 slots on dust and leaves 66 for fragments. A texel spans 1/16 of a block
 throughout the animation with the bundled textures. Larger clouds disperse more slowly.
 
 | Sprite width (pixels) | 8 | 16 | 24 | 32 | 48 |
@@ -358,7 +395,7 @@ True Impact 为 Sable 物理结构和地形加入结构性伤害。材料阈值�
 
 重板落地时，反作用力由撞击面背后的方块承受。原版铁块和石头的抗爆值都是 6。按默认设置，地形正向撞击中铁块的基础破坏阈值约为石头的 **1.83 倍**。金属撞上较弱地板时，自身损伤以地板单元充分支撑时能承受的功为上限，再按材料分摊。反复撞击仍会累积损伤。剪切与穿透保留各自的强度规则。穿透探测即使在玻璃后方找到硬层，也会等到实际接触后才结算该层的反作用力。
 
-普通碎屑沿用原版方块粒子的纹理、染色和渲染层，每片截取 2×2 像素，宽 1/8 格。部分材料有专属贴图。碎屑继承移动结构断裂处的平移和旋转速度。静止地面不会继承撞击物的速度。金属高速擦地可以迸出火花。铁火星在 24～32 刻内由亮黄冷却为暗红。16 格内可见微光和沿上一刻真实轨迹绘制的至多三道残影，不会照亮周围方块。原版粒子选项“全部、少量、最少”对应每刻和每帧最多新增 48、16、0 个 TI 粒子。远处和卡顿时会进一步减量。服务端每刻向每位玩家发送 48 格内最多 12 个来源，画质设置不影响伤害。
+普通碎屑沿用原版方块粒子的纹理、染色和渲染层，每片截取 2×2 像素，宽 1/8 格。部分材料有专属贴图。碎屑继承移动结构断裂处的平移和旋转速度。静止地面不会继承撞击物的速度。金属高速擦地可以迸出火花。铁火星在 24～32 刻内由亮黄冷却为暗红。16 格内可见微光和沿上一刻真实轨迹绘制的至多三道残影，不会照亮周围方块。粒子选“全部”时，12 格内的方块破裂在 90 FPS 及以上每处可用 12～24 个粒子，每刻和每帧各最多新增 72 个。45～89 FPS 时每处 8～16 个，总上限为 48 个。“少量”和“最少”的总上限仍为 16 和 0。远处和卡顿时会进一步减量。服务端每刻向每位玩家发送 48 格内最多 12 个来源，画质设置不影响伤害。
 
 TI 会合并自己造成的破坏声，并替换这类破坏的原版碎屑事件。依赖该事件的其他模组可能显示不同的特效。普通挖掘保留原来的声音和粒子。
 
@@ -366,19 +403,25 @@ TI 会合并自己造成的破坏声，并替换这类破坏的原版碎屑事�
 
 砖块会掉出小砖和碎块，木板会飞出木屑，未去皮原木还会剥落树皮和细枝。羊毛散出纤维和线团，玻璃碎成两种薄片。染色玻璃和对应玻璃板从纹理取色。深板岩剥成薄片，圆石带出更重、回弹更明显的小块。钻石块飞出宽顶尖底的冰蓝色碎片，绿宝石块飞出削角的绿色长方片，两种宝石各有自己的小碎角。紫水晶和石英块保留细长的晶体棱片。幽匿方块碎裂时，每包至多出现两个先上浮再落下的青色光灵。各类碎片的重量、阻力、旋转和回弹各不相同。它们只在客户端显示，不生成掉落物。
 
-金块飞出卷曲的金片和轻薄的金箔，粗金块则掉出较重的金粒和细小的金砂。两种金块都不会冒出铁火星。金矿石和深层金矿石仍使用原有效果。
+金卷和金箔都按完整重力下落，薄箔在空中受到的阻力更大。粗金块掉出金粒和金砂。两种金块都不会冒出铁火星。金矿石和深层金矿石仍使用原有效果。
 
 机械动力的风帆和 Simulated 的对称风帆撕出帆角和布条。航空学的气球蒙皮散出带缝线的布片和碎布条，蒙皮传动杆箱还会弹出钢灰色轴销。四种方块都支持 16 种染色。传动杆箱的碎布从同色蒙皮模型取色，轴销保持原色。
 
+皮带、绳头和弹簧在断开后的前 4 刻逐步释放一半局部冲量。薄片翻转时，迎风面越大、速度越快，减速越明显。两种浮空石碎片不受重力，沿初速度漂移并逐渐减速。移动碎片继承断裂点的速度，不单独模拟机械内部的转速。
+
+木制、安山和智能螺旋桨分别掉出木刃、合金刃和带黄铜件的桨片。齿轮、轴、锁链、皮带和绳索滑轮会散出齿牙、轴套、链节、橡胶和麻绳纤维。机械动力的窗框从贴图外缘取色，玻璃单独着色。铜片保留氧化层的颜色。黄铜、锌、纸板和玫瑰石英也有独立碎片。绳索滑轮和绞盘破坏前，服务端会检查绳索是否已放出或已连接。两端均更新即可看到对应效果。没有挂绳信号时，只会飞出轮壳和金属零件。
+
+固体碎片撞墙会按材质回弹。蜂蜜、黏液、水和熔岩会黏在竖直表面，沿墙下滑，留下逐渐淡出的痕迹。墙面消失后液滴会继续下落。TI 在含水方块或露出的液面附近收到足够强的撞击反馈时，会把部分碎片名额留给飞溅的水珠或熔岩滴。水珠为单像素半透明粒子，颜色取自当地群系。蜂蜜能透出背景，熔岩会逐渐变暗冷却。这四种粒子在最后一次落地后会铺成平面，最后 18 刻逐渐淡出。效果不改变地形，也不永久保存在世界里。
+
 十种原版树叶各有一张 2×2 像素的小贴图。客户端从树叶纹理取色，再应用撞击位置的方块染色。樱花保留粉色，盛开的杜鹃叶分别绘制花瓣和叶面。正常飞行时，内置粒子与原版方块的每个像素都占 1/16 格。
 
-碎片和火花在弹跳结束后停留一段时间，再错开下沉，各用 18 刻沉入地面。支撑被拆掉时可以继续下落。持续悬空 600 刻后，粒子会用 24 刻平滑缩小直至消失。客户端最多保留 2,048 个非尘埃碎片。重载资源或退出世界可能提前清除粒子。
+固体碎片和火花在弹跳结束后停留一段时间，再错开下沉，各用 18 刻沉入地面。支撑被拆掉时可以继续下落。持续悬空 600 刻后，粒子会用 24 刻平滑缩小直至消失。客户端最多保留 2,048 个非尘埃碎片。重载资源或退出世界可能提前清除粒子。
 
 ### 撞击扬尘
 
 撞击处先有碎屑和贴地喷出的尘土，后方的尘团再缓慢升起。泥土成团、沙子沿地面铺开，砂砾带出更多碎块，16 色混凝土粉末各自扬起对应颜色的粉雾。颜色取自方块的粒子贴图，随资源包变化。硬化混凝土沿用普通固体效果，浸水的松散方块不扬尘。这些效果由 TI 撞击和破坏触发，普通走路和挖掘保持原样。尘土沿移动路径检测碰撞，大尘团贴墙时可能提前隐藏，以免画面穿墙。移动重板下的尘土按世界位置采光。
 
-同一包内相邻的破坏会形成更大、停留更久的尘云。泥土、沙子、砂砾和混凝土粉末各有五档尺寸，每档 12 帧。石头只在碎裂时带出少量岩粉，仅用最小两档。同一包的石头效果用满 48 个名额时，42 个是碎块，6 个是淡岩粉。内置贴图的每个像素始终占 1/16 格，动画靠换帧扩散。
+同一包内相邻的破坏会形成更大、停留更久的尘云。泥土、沙子、砂砾和混凝土粉末各有五档尺寸，每档 12 帧。石头只在碎裂时带出少量岩粉，仅用最小两档。同一包内 12 处近距离石头破裂用满 72 个名额时，66 个是碎块，6 个是淡岩粉。内置贴图的每个像素始终占 1/16 格，动画靠换帧扩散。
 
 | 贴图宽度（像素） | 8 | 16 | 24 | 32 | 48 |
 | --- | --- | --- | --- | --- | --- |

@@ -6,6 +6,77 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class ImpactParticleBudgetTest {
+   private static int singleBreak(int limit, int fps, double distanceSquared, double power) {
+      return new ImpactParticleBudget().takeImpact(1, 1, limit, fps, distanceSquared, power, true, false, true, 1);
+   }
+
+   @Test
+   void densityOnlyIncreasesForHealthyNearbyBreaksOnAll() {
+      assertEquals(12, singleBreak(48, 90, 144, 0));
+      assertEquals(18, singleBreak(48, 90, 144, 0.5));
+      assertEquals(24, singleBreak(48, 90, 144, 1));
+      assertEquals(16, singleBreak(48, 89, 144, 1));
+      assertEquals(8, singleBreak(48, 45, 144, 0));
+      assertEquals(6, singleBreak(48, 44, 144, 1));
+      assertEquals(12, singleBreak(48, 0, 144, 1));
+      assertEquals(6, singleBreak(16, 144, 144, 1));
+      assertEquals(0, singleBreak(0, 144, 144, 1));
+      assertEquals(6, singleBreak(48, 144, Math.nextUp(144.0), 1));
+      assertEquals(2, singleBreak(48, 144, 48 * 48, 1));
+      assertEquals(0, singleBreak(48, 144, 49 * 49, 1));
+      assertEquals(0, singleBreak(48, 144, 4, Double.NaN));
+   }
+
+   @Test
+   void strongPacketsSplitBothDensityTiersWithoutStarvingTheLastBlock() {
+      for (int fps : new int[]{60, 90}) {
+         int cap = fps == 90 ? 72 : 48;
+         for (int sources = 3; sources <= 12; sources++) {
+            var budget = new ImpactParticleBudget();
+            for (int i = 0; i < sources; i++) {
+               int share = cap / sources + (i < cap % sources ? 1 : 0);
+               assertEquals(share, budget.takeImpact(1, 1, 48, fps, 4, 1, true, false, true, sources));
+            }
+            assertEquals(cap, budget.peak());
+            assertEquals(0, budget.takeImpact(1, 1, 48, fps, 4, 1, true, false, true, 1));
+         }
+      }
+   }
+
+   @Test
+   void settingsChangesAndCatchUpTicksCannotRefillTheCloseBreakAllowance() {
+      var budget = new ImpactParticleBudget();
+      budget.beginFrame(1);
+      assertEquals(2, budget.takeImpact(1, 1, 48, 144, 4, 1, false, true, true, 1));
+      assertEquals(8, budget.takeImpact(1, 1, 48, 144, 4, 1, false, false, true, 1));
+      assertEquals(6, budget.takeImpact(1, 1, 16, 144, 4, 1, true, false, true, 1));
+      assertEquals(0, budget.takeImpact(1, 1, 16, 144, 4, 1, true, false, true, 1));
+      assertEquals(24, budget.takeImpact(1, 1, 48, 144, 4, 1, true, false, true, 1));
+      assertEquals(8, budget.take(1, 1, 48, 144, 4, 12, true, false));
+      assertEquals(0, budget.takeImpact(1, 1, 48, 60, 4, 1, true, false, true, 1));
+      budget.beginFrame(2);
+      assertEquals(24, budget.takeImpact(1, 2, 48, 144, 4, 1, true, false, true, 1));
+      assertEquals(0, budget.takeImpact(1, 2, 48, 144, 4, 1, true, false, true, 1));
+      for (int tick = 2; tick <= 4; tick++) {
+         assertEquals(tick < 4 ? 24 : 0, budget.takeImpact(tick, 2, 48, 144, 4, 1, true, false, true, 1));
+      }
+      assertEquals(72, budget.peak());
+   }
+
+   @Test
+   void stalledFramesDisableTheBoostUntilRecoveryEvenWithHighReportedFps() {
+      var budget = new ImpactParticleBudget();
+      budget.beginFrame(1);
+      long now = 50_000_001L;
+      assertEquals(6, budget.takeImpact(1, now, 48, 144, 4, 1, true, false, true, 1));
+      budget.beginFrame(now);
+      for (int i = 0; i <= 50; i++) {
+         budget.beginFrame(now);
+         assertEquals(i < 50 ? 6 : 24, budget.takeImpact(i + 2, now, 48, 144, 4, 1, true, false, true, 1));
+         now += 10_000_000L;
+      }
+   }
+
    @Test
    void manyRenderFramesDoNotRefillTheSameTickAndCatchUpTicksCannotFloodOneFrame() {
       var budget = new ImpactParticleBudget();

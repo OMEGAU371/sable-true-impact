@@ -4,7 +4,7 @@ import java.util.Locale;
 
 /** Small, purely visual fragments. Motion coefficients apply after inheriting the source velocity. */
 enum DebrisKind {
-   //         weight drag   bounce spin  base rest time after landing (ticks)
+   //         relative weight per area, drag   bounce spin  base rest time after landing (ticks)
    BRICK(      1.15, 0.98, 0.14, 0.17F, 18),
    RUBBLE(     1.00, 0.96, 0.23, 0.25F, 14),
    LEAF(       0.19, 0.87, 0.11F),
@@ -31,14 +31,47 @@ enum DebrisKind {
    DIAMOND_CHIP(CRYSTAL),
    EMERALD(CRYSTAL),
    EMERALD_CHIP(CRYSTAL),
-   GOLD_CURL(  0.59, 0.94, 0.09, 0.36F, 22),
-   GOLD_FLAKE( 0.32, 0.90, 0.02, 0.27F, 25),
+   GOLD_CURL(  1.00, 0.97, 0.09, 0.36F, 22),
+   GOLD_FLAKE( 1.00, 0.95, 0.02, 0.27F, 25),
    GOLD_NUGGET(1.24, 0.98, 0.16, 0.22F, 18),
    GOLD_GRIT(  0.91, 0.96, 0.21, 0.34F, 16),
    SAIL_CORNER(0.25, 0.88, 0.00, 0.12F, 27),
    CANVAS_STRIP(0.18, 0.85, 0.00, 0.19F, 24),
    ENVELOPE_PATCH(0.22, 0.87, 0.00, 0.10F, 28),
    SHAFT_PIN(  1.09, 0.98, 0.37, 0.42F, 15),
+   WOOD_BLADE(     0.51, 0.94, 0.13, 0.26F, 18),
+   WOOD_SLIVER(    0.42, 0.91, 0.11, 0.31F, 19),
+   BLADE_EDGE(     0.81, 0.96, 0.26, 0.40F, 15),
+   BRASS_TIP(      0.75, 0.95, 0.19, 0.33F, 17),
+   GEAR_TOOTH(     0.86, 0.95, 0.31, 0.28F, 17),
+   BUSHING(        1.13, 0.98, 0.31, 0.35F, 15),
+   STEEL_CHIP(     0.92, 0.97, 0.26, 0.39F, 13),
+   RUBBER_STRIP(   0.49, 0.90, 0.28, 0.26F, 22),
+   CORD_END(       0.57, 0.91, 0.10, 0.28F, 26),
+   CORD_FIBRE(     0.23, 0.86, 0.00, 0.19F, 24),
+   CHAIN_LINK(     1.14, 0.98, 0.28, 0.38F, 16),
+   SPRING_COIL(    0.65, 0.97, 0.52, 0.49F, 17),
+   FRAME_JOINT(    0.88, 0.95, 0.22, 0.29F, 17),
+   COPPER_CURL(    0.70, 0.95, 0.16, 0.29F, 20),
+   COPPER_CHIP(    0.61, 0.94, 0.12, 0.42F, 19),
+   BRASS_SWARF(    0.76, 0.95, 0.19, 0.42F, 17),
+   ALLOY_CHIP(     1.03, 0.98, 0.25, 0.37F, 16),
+   CORRUGATION(    0.31, 0.89, 0.00, 0.16F, 27),
+   CARD_FLAP(      0.24, 0.86, 0.00, 0.14F, 26),
+   ROSE_POINT(     0.84, 0.96, 0.25, 0.37F, 19),
+   ROSE_CHIP(      0.66, 0.94, 0.21, 0.40F, 17),
+   LEVITITE_TIP(   0.00, 0.92, 0.11, 0.19F, 23),
+   PEARL_TIP(      0.00, 0.93, 0.11, 0.15F, 22),
+   LIFT_CHIP(      0.00, 0.91, 0.08, 0.26F, 21),
+   GEL_CUBE(       0.69, 0.94, 0.57, 0.15F, 20),
+   GEL_BIT(        0.55, 0.93, 0.55, 0.22F, 18),
+   HONEY_DROP(     0.76, 0.93, 0.00, 0.08F, 31),
+   HONEY_BEAD(     0.67, 0.92, 0.00, 0.12F, 29),
+   WATER_DROP(     0.84, 0.94, 0.00, 0.11F, 9),
+   WINCH_RIM(      1.10, 0.97, 0.23, 0.31F, 16),
+   LAVA_DROP(      0.96, 0.96, 0.00, 0.12F, 25),
+   LAVA_BEAD(      0.78, 0.95, 0.00, 0.14F, 20),
+   LAVA_CRUST(     1.00, 0.97, 0.19, 0.22F, 17),
    SOUL(       0.20, 0.88, 0.00, 0.01F, 13),
    FLINT(      1.08, 0.97, 0.18, 0.23F, 15),
    SHAVING(    0.92, 0.97, 0.38, 0.39F, 16),
@@ -73,7 +106,7 @@ enum DebrisKind {
    }
 
    int pixels() {
-      return leaf ? 2 : this == TWIG ? 3 : this == SPARK ? 1 : 6;
+      return leaf ? 2 : this == TWIG ? 3 : this == SPARK || this == WATER_DROP ? 1 : 6;
    }
 
    float halfWidth() {
@@ -95,7 +128,7 @@ enum DebrisKind {
    }
 
    boolean floats() {
-      return weight < 0.4;
+      return weight > 0 && weight < 0.4;
    }
 
    static DebrisKind leaf(String path) {
@@ -115,7 +148,44 @@ enum DebrisKind {
 
    enum Family {
       DEFAULT, BRICKWORK, FOLIAGE, BOARD, LOG, CLOTH, GLASS, ROCK, LAYERED, COBBLE, GEM, SCULK, METAL,
-      GOLD, RAW_GOLD, SAIL, ENVELOPE, ENVELOPE_SHAFT, HAY, POTTERY, BOOK, SNOW;
+      GOLD, RAW_GOLD, SAIL, ENVELOPE, ENVELOPE_SHAFT, HAY, POTTERY, BOOK, SNOW,
+      WOOD_ROTOR(WOOD_BLADE, WOOD_SLIVER, WOOD_SLIVER, SHAFT_PIN, WOOD_SLIVER),
+      ALLOY_ROTOR(BLADE_EDGE, STEEL_CHIP, SHAFT_PIN, STEEL_CHIP),
+      SMART_ROTOR(BLADE_EDGE, BRASS_TIP, STEEL_CHIP, SHAFT_PIN, STEEL_CHIP),
+      COG(GEAR_TOOTH, WOOD_SLIVER, WOOD_SLIVER, SHAFT_PIN, WOOD_SLIVER),
+      GEARBOX(GEAR_TOOTH, STEEL_CHIP, WOOD_SLIVER, BUSHING, WOOD_SLIVER),
+      BRASS_GEARBOX(GEAR_TOOTH, BRASS_SWARF, WOOD_SLIVER, SHAFT_PIN, WOOD_SLIVER),
+      AXLE(BUSHING, STEEL_CHIP, SHAFT_PIN, STEEL_CHIP),
+      BELT(RUBBER_STRIP, RUBBER_STRIP, STEEL_CHIP),
+      ROPE(CORD_END, CORD_FIBRE, CORD_FIBRE),
+      DRUM(WINCH_RIM, STEEL_CHIP, SHAFT_PIN, STEEL_CHIP),
+      WINCH(CORD_END, CORD_FIBRE, SHAFT_PIN, CORD_FIBRE, WINCH_RIM),
+      CHAIN(CHAIN_LINK, STEEL_CHIP, SHAFT_PIN),
+      COIL(SPRING_COIL, STEEL_CHIP, STEEL_CHIP),
+      WOOD_WINDOW(SHARD, FRAME_JOINT, SLIVER, SPLINTER, SLIVER),
+      IRON_WINDOW(SHARD, FRAME_JOINT, SLIVER, STEEL_CHIP, SLIVER),
+      COPPER(COPPER_CURL, COPPER_CHIP, COPPER_CHIP),
+      BRASS(BRASS_SWARF, BRASS_TIP, BRASS_SWARF),
+      ALLOY(ALLOY_CHIP, SHAVING, ALLOY_CHIP),
+      CARDBOARD(CORRUGATION, CARD_FLAP, CARD_FLAP),
+      BOUND_BOARD(CORRUGATION, CARD_FLAP, CORD_END, CARD_FLAP, CORD_FIBRE),
+      ROSE(ROSE_POINT, ROSE_CHIP, ROSE_CHIP),
+      LIFT(LEVITITE_TIP, LIFT_CHIP, LIFT_CHIP),
+      PEARL(PEARL_TIP, LIFT_CHIP, LIFT_CHIP),
+      SLIME(GEL_CUBE, GEL_BIT, GEL_BIT),
+      HONEY(HONEY_DROP, HONEY_BEAD, HONEY_BEAD),
+      WATER(WATER_DROP),
+      LAVA(LAVA_DROP, LAVA_BEAD, LAVA_BEAD);
+
+      private final DebrisKind[] cycle;
+
+      Family(DebrisKind... cycle) {
+         this.cycle = cycle;
+      }
+
+      Family withRope(boolean attached) {
+         return this == DRUM && attached ? WINCH : this;
+      }
 
       boolean shedsRockDust(boolean stone, String path) {
          return switch (this) {
@@ -126,6 +196,7 @@ enum DebrisKind {
       }
 
       DebrisKind piece(String path, int index) {
+         if (cycle.length != 0) return cycle[index % cycle.length];
          return switch (this) {
             case BRICKWORK -> index % 3 == 0 ? BRICK : RUBBLE;
             case FOLIAGE -> index % 5 == 3 ? TWIG : leaf(path);
@@ -166,23 +237,18 @@ enum DebrisKind {
       }
 
       static Family identify(String namespace, String path) {
-         switch (namespace) {
-            case "minecraft" -> {
-               if (path.equals("gold_block")) return GOLD;
-               if (path.equals("raw_gold_block")) return RAW_GOLD;
-            }
-            case "create" -> {
-               if (dyed(path, "_sail")) return SAIL;
-            }
-            case "simulated" -> {
-               if (dyed(path, "_symmetric_sail")) return SAIL;
-            }
+         Family exact = switch (namespace) {
+            case "minecraft" -> FragmentMaterials.vanilla(path);
+            case "create" -> dyed(path, "_sail") ? SAIL : FragmentMaterials.create(path);
+            case "simulated" -> dyed(path, "_symmetric_sail") ? SAIL : FragmentMaterials.simulated(path);
             case "aeronautics" -> {
-               if (dyed(path, "_envelope")) return ENVELOPE;
-               if (dyed(path, "_envelope_encased_shaft")) return ENVELOPE_SHAFT;
+               if (dyed(path, "_envelope")) yield ENVELOPE;
+               if (dyed(path, "_envelope_encased_shaft")) yield ENVELOPE_SHAFT;
+               yield FragmentMaterials.aeronautics(path);
             }
-         }
-         return identify(path);
+            default -> DEFAULT;
+         };
+         return exact == DEFAULT ? identify(path) : exact;
       }
 
       private static boolean dyed(String path, String suffix) {

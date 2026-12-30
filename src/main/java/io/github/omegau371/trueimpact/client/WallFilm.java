@@ -1,0 +1,48 @@
+package io.github.omegau371.trueimpact.client;
+
+/** Adhesion and runoff for a clipped vertical face, in ticks and blocks per tick. */
+enum WallFilm {
+   WATER(1, 14, 0.065, 0x65acff),
+   GEL(5, 22, 0.032, 0x76d657),
+   HONEY(7, 36, 0.019, 0xffb52d),
+   LAVA(9, 43, 0.014, 0xff681a);
+
+   private final int hold;
+   private final int run;
+   private final double terminal;
+   final int rgb;
+
+   WallFilm(int hold, int run, double terminal, int rgb) {
+      this.hold = hold;
+      this.run = run;
+      this.terminal = terminal;
+      this.rgb = rgb;
+   }
+
+   static WallFilm of(DebrisKind kind) {
+      if (kind == null) return null;
+      return switch (kind) {
+         case GEL_CUBE, GEL_BIT -> GEL;
+         case HONEY_DROP, HONEY_BEAD -> HONEY;
+         case WATER_DROP -> WATER;
+         case LAVA_DROP, LAVA_BEAD -> LAVA;
+         default -> null;
+      };
+   }
+
+   float coverage() {
+      return this == WATER ? 0.65F : this == HONEY ? 0.66F : 1F;
+   }
+
+   int duration() {
+      return hold + run;
+   }
+
+   double speed(int ticks, double down) {
+      return Math.min(terminal, Math.max(0, down) * Math.max(0, ticks - hold) * 0.65);
+   }
+
+   float opacity(float ticks) {
+      return 0.8F * Math.clamp((duration() - ticks) / Math.min(10, run), 0, 1);
+   }
+}
