@@ -9,6 +9,9 @@ import io.github.omegau371.trueimpact.damage.MaterialThresholdProfile.MaterialCl
 record FractureDust(DustProfile.Size size, double fraction) {
    static FractureDust plan(DustProfile profile, Family family, String path, MaterialClass material,
                             float hardness, float resistance, double energy, double area) {
+      if (profile == DustProfile.REDSTONE) {
+         return new FractureDust(profile.size(energy, area), path.equals("redstone_wire") ? 0.40 : 0.08);
+      }
       if (!Float.isFinite(hardness)) hardness = 1.5F;
       if (!Float.isFinite(resistance)) resistance = 6;
       boolean rock = profile == DustProfile.ROCK;

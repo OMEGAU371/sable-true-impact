@@ -65,14 +65,18 @@ public final class ImpactFeedback {
                 if (player.isRemoved() || player.hasDisconnected() || player.level() != entry.getValue().level()) continue;
                 if (NetworkRegistry.hasChannel(player.connection, BurstPacket.TYPE.id())) {
                     var batch = new BurstPacket(player.level().dimension().location(), entry.getValue().items());
-                    boolean extended = false;
+                    boolean machine = false, device = false;
                     for (var burst : batch.bursts()) {
-                        if (burst.machine() != MachineEffect.NONE) {
-                            extended = NetworkRegistry.hasChannel(player.connection, MachineBurstPacket.TYPE.id());
-                            break;
-                        }
+                        machine |= burst.machine() != MachineEffect.NONE;
+                        device |= burst.machine().hasDevice();
                     }
-                    PacketDistributor.sendToPlayer(player, extended ? new MachineBurstPacket(batch) : batch);
+                    if (device && NetworkRegistry.hasChannel(player.connection, DeviceBurstPacket.TYPE.id())) {
+                        PacketDistributor.sendToPlayer(player, new DeviceBurstPacket(batch));
+                    } else if (machine && NetworkRegistry.hasChannel(player.connection, MachineBurstPacket.TYPE.id())) {
+                        PacketDistributor.sendToPlayer(player, new MachineBurstPacket(batch));
+                    } else {
+                        PacketDistributor.sendToPlayer(player, batch);
+                    }
                 } else {
                     // Older clients have no local budget. Use one small vanilla burst at most.
                     var b = entry.getValue().items().getFirst();

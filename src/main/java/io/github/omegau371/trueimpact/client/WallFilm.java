@@ -23,7 +23,7 @@ enum WallFilm {
    static WallFilm of(DebrisKind kind) {
       if (kind == null) return null;
       return switch (kind) {
-         case GEL_CUBE, GEL_BIT -> GEL;
+         case GEL_CUBE, GEL_BIT, SIM_GLUE -> GEL;
          case HONEY_DROP, HONEY_BEAD -> HONEY;
          case WATER_DROP -> WATER;
          case CHOCOLATE_DROP -> CHOCOLATE;

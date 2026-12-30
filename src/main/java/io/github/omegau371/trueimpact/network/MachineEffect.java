@@ -7,7 +7,20 @@ import net.minecraft.world.phys.Vec3;
 
 /** World angular velocity in radians/tick and, when known, the unit direction of flow.
  * The block's bulk motion is already carried by ImpactBurst. */
-public record MachineEffect(float wx, float wy, float wz, ResourceLocation fluid, float fx, float fy, float fz, Vec3 belt) {
+public record MachineEffect(float wx, float wy, float wz, ResourceLocation fluid, float fx, float fy, float fz, Vec3 belt,
+                            int device, Vec3 direction) {
+    public MachineEffect(float wx, float wy, float wz, ResourceLocation fluid, float fx, float fy, float fz, Vec3 belt) {
+        this(wx, wy, wz, fluid, fx, fy, fz, belt, 0, Vec3.ZERO);
+    }
+
+    public MachineEffect withDevice(int bits, Vec3 dir) {
+        return bits == 0 && dir == Vec3.ZERO ? this : new MachineEffect(wx, wy, wz, fluid, fx, fy, fz, belt, bits, dir);
+    }
+
+    boolean hasDevice() {
+        return device != 0 || direction.lengthSqr() != 0;
+    }
+
     public static final MachineEffect NONE = new MachineEffect(0, 0, 0, null, 0, 0, 0, Vec3.ZERO);
 
     public static MachineEffect world(CreateBreakState sample, Vec3 belt, UnaryOperator<Vec3> rotate) {
@@ -23,6 +36,6 @@ public record MachineEffect(float wx, float wy, float wz, ResourceLocation fluid
     }
 
     boolean valid() {
-        return belt.lengthSqr() <= 4 && Float.isFinite(wx*wx + wy*wy + wz*wz) && fx*fx + fy*fy + fz*fz <= 1.001F;
+        return (device >>> 11) == 0 && direction.lengthSqr() <= 1.001 && belt.lengthSqr() <= 4 && Float.isFinite(wx*wx + wy*wy + wz*wz) && fx*fx + fy*fy + fz*fz <= 1.001F;
     }
 }

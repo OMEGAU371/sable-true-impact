@@ -59,11 +59,22 @@ public final class ImpactBreak {
                                   UnaryOperator<Vec3> toWorld) {
         var old = active.get();
         var machine = MachineEffect.NONE;
-        if (ImpactRuntimeConfig.ENABLE_DAMAGE_FEEDBACK && !level.players().isEmpty()
-            && "create".equals(BuiltInRegistries.BLOCK.getKey(material.getBlock()).getNamespace())) {
-            var sample = CreateBreakState.capture(level, absolute, material);
-            var belt = CreateBreakState.beltVelocity(level, absolute, material);
-            machine = MachineEffect.world(sample, belt, toWorld);
+        if (ImpactRuntimeConfig.ENABLE_DAMAGE_FEEDBACK && !level.players().isEmpty()) {
+            var id = BuiltInRegistries.BLOCK.getKey(material.getBlock());
+            var data = DeviceBreakState.capture(level, absolute, material, id.getNamespace(), id.getPath());
+            if (id.getNamespace().equals("create")) {
+                var sample = CreateBreakState.capture(level, absolute, material);
+                var belt = CreateBreakState.beltVelocity(level, absolute, material);
+                machine = MachineEffect.world(sample, belt, toWorld);
+            } else if (data.rotation() != CreateBreakState.EMPTY) {
+                machine = MachineEffect.world(data.rotation(), Vec3.ZERO, toWorld);
+            }
+            var direction = id.getNamespace().equals("minecraft") ? DeviceBreakState.direction(material, id.getPath()) : Vec3.ZERO;
+            // A moving dust line lies on the plot floor, which need not be horizontal in the world.
+            if (motion != null && material.is(net.minecraft.world.level.block.Blocks.REDSTONE_WIRE)) {
+                direction = new Vec3(0, 1, 0);
+            }
+            machine = machine.withDevice(data.bits(), direction == Vec3.ZERO ? direction : toWorld.apply(direction));
         }
         var sound = material.getSoundType(level, absolute, null);
         flags = (flags & ~ImpactBurst.ROPE) | (hasRope(level, absolute, material) ? ImpactBurst.ROPE : 0);

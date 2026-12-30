@@ -129,13 +129,173 @@ enum DebrisKind {
    QUARTZ_POINT(CRYSTAL),
    ANCIENT_PLATE(GOLD_NUGGET),
    ANCIENT_CHIP(GOLD_GRIT),
-   FLAKE(      0.13, 0.83, 0.00, 0.08F, 30);
+   FLAKE(      0.13, 0.83, 0.00, 0.08F, 30),
+   RED_WIRE(FIBRE),
+   RED_GRAIN(FLINT),
+   RED_WARM(FIBRE),
+   RED_LIVE(FIBRE),
+   RED_MOTE(FLINT),
+   RED_TORCH(TWIG),
+   RED_CAP(TWIG),
+   RED_WAFER(CERAMIC),
+   RED_LOCK(STEEL_CHIP),
+   RED_LEVER(SHAFT_PIN),
+   RED_CONTACT(STEEL_CHIP),
+   RED_STRIKER(SHAFT_PIN),
+   RED_HOOK(CHAIN_LINK),
+   RED_NOZZLE(BUSHING),
+   RED_HOPPER(STEEL_CHIP),
+   RED_PISTON_ROD(SHAFT_PIN),
+   RED_PISTON_PAD(WOOD_BLADE),
+   RED_RAIL_CLIP(STEEL_CHIP),
+   RED_LENS(SHARD),
+   RED_SOLAR(SLIVER),
+   RED_LAMP(SHARD),
+   RED_AMBER(SHARD),
+   RED_FILAMENT(STEEL_CHIP),
+   RED_ARC(FIBRE),
+   RED_TARGET(STRAW),
+   RED_FUSE(CORD_END),
+   RED_WRAP(PAPER),
+   RED_SPEAKER(WOOD_BLADE),
+   RED_DISC(SLIVER),
+   RED_NEEDLE(STEEL_CHIP),
+   RED_VIBRATION(FIBRE),
+   RED_TENDRIL(TWIG),
+   RED_ECHO(FIBRE),
+   RED_COIL(COPPER_CURL),
+   RED_TUBE(SHARD),
+   RED_AERIAL(SHAFT_PIN),
+   RED_FLAP(CARD_FLAP),
+   RED_LATCH(HINGE_PIN),
+   RED_LOCKPLATE(STEEL_CHIP),
+   RED_DIODE(CRYSTAL),
+   RED_GLASS_LIT(SHARD),
+   RED_COPPER_PIN(STEEL_CHIP),
+   UTIL_SHULKER(CERAMIC),
+   UTIL_LINEN(FIBRE),
+   UTIL_WAX(GEL_BIT),
+   UTIL_ENAMEL(STEEL_CHIP),
+   UTIL_CANVAS(CANVAS_STRIP),
+   UTIL_LATCH(SHAFT_PIN),
+   UTIL_TRAP_LATCH(SHAFT_PIN),
+   UTIL_LID(WOOD_SLIVER),
+   UTIL_HINGE(HINGE_PIN),
+   UTIL_HOOP(BUSHING),
+   UTIL_STAVE(WOOD_SLIVER),
+   UTIL_END_LATCH(HINGE_PIN),
+   UTIL_END_CHIP(SLATE),
+   UTIL_MOTE(FLAKE),
+   UTIL_OBSIDIAN(PEBBLE),
+   UTIL_SHELL_RIB(CERAMIC),
+   UTIL_GRID(WOOD_SLIVER),
+   UTIL_TOOL(SHAFT_PIN),
+   UTIL_BOOK(BARK),
+   UTIL_PAGE(PAPER),
+   UTIL_MAP(PAPER),
+   UTIL_QUILL(FIBRE),
+   UTIL_SHUTTLE(WOOD_SLIVER),
+   UTIL_THREAD(FIBRE),
+   UTIL_RUNE(PAPER),
+   UTIL_BLADE(BLADE_EDGE),
+   UTIL_ANVIL(SHAFT_PIN),
+   UTIL_SCALE(STEEL_CHIP),
+   UTIL_FIREBRICK(PEBBLE),
+   UTIL_GRATE(STEEL_CHIP),
+   UTIL_CHAR(COAL_CHUNK),
+   UTIL_CINDER(STRAW),
+   UTIL_SOUL_CINDER(STRAW),
+   UTIL_BELL_RIM(GOLD_NUGGET),
+   UTIL_CLAPPER(SHAFT_PIN),
+   UTIL_GLINT(FLAKE),
+   UTIL_VIAL(SHARD),
+   UTIL_ROD(BRASS_TIP),
+   UTIL_BUBBLE(FLAKE),
+   UTIL_RIM(BUSHING),
+   UTIL_FOOT(SHAFT_PIN),
+   UTIL_SNOW(FLAKE),
+   UTIL_COMPOST(BARK),
+   UTIL_MEAL(FLAKE),
+   UTIL_COMB(BARK),
+   UTIL_CAGE(STEEL_CHIP),
+   UTIL_LOCK(BUSHING),
+   UTIL_CHARGE(CRYSTAL),
+   UTIL_CORE(GOLD_NUGGET),
+   UTIL_PRISM(SHARD),
+   UTIL_STAR(CRYSTAL),
+   UTIL_PEARL(CRYSTAL),
+   UTIL_NAUTILUS(CERAMIC),
+   UTIL_WICK(TWIG),
+   UTIL_LANTERN(BUSHING),
+   UTIL_LAMP(SHARD),
+   UTIL_SOUL_LAMP(SHARD),
+   UTIL_GLOW(CRYSTAL),
+   UTIL_END_ROD(SLIVER),
+   UTIL_SPORE(FLAKE),
+   UTIL_PEARLY(SHARD),
+   UTIL_VERDANT(SHARD),
+   UTIL_OCHRE(SHARD),
+   UTIL_LICHEN(BARK),
+   UTIL_PICKLE(BARK),
+   UTIL_RIND(BARK),
+   UTIL_RUNG(WOOD_SLIVER),
+   UTIL_BAMBOO(WOOD_SLIVER),
+   UTIL_TIE(CORD_END),
+   UTIL_CLAY(CERAMIC),
+   UTIL_FLUFF(FIBRE),
+   UTIL_CRUMB(STRAW),
+   UTIL_ICING(HONEY_BEAD),
+   UTIL_CLIP(STEEL_CHIP),
+   UTIL_DRAWER(BUSHING),
+   UTIL_MAIL_SLOT(BUSHING),
+   UTIL_TICKET(PAPER),
+   UTIL_BLUEPRINT(PAPER),
+   UTIL_XP(CRYSTAL),
+   SIM_DIAL(BRASS_TIP),
+   SIM_GYRO(BRASS_TIP),
+   SIM_VANE(BLADE_EDGE),
+   SIM_CLUTCH(GEAR_TOOTH),
+   SIM_AUGER(STEEL_CHIP),
+   SIM_AUGER_TOOTH(SHAFT_PIN),
+   SIM_SHIFT(SHAFT_PIN),
+   SIM_LINK(COPPER_CHIP),
+   SIM_DOCK(BUSHING),
+   SIM_CATCH(BUSHING),
+   SIM_GRIP(RUBBER_STRIP),
+   SIM_IRON_GRIP(SHAFT_PIN),
+   SIM_COPPER_GRIP(COPPER_CHIP),
+   SIM_PLATE(STEEL_CHIP),
+   SIM_CASE(STEEL_CHIP),
+   SIM_PISTON(SHAFT_PIN),
+   SIM_EMBER(COPPER_CHIP),
+   SIM_BLUE_EMBER(COPPER_CHIP),
+   SIM_SAIL_HEM(SAIL_CORNER),
+   SIM_LENS(SHARD),
+   SIM_LASER(SLIVER),
+   SIM_KEY(RUBBER_STRIP),
+   SIM_GLUE(GEL_BIT),
+   SIM_COMPASS(BRASS_BEZEL),
+   SIM_LATCH(STEEL_CHIP),
+   SIM_DIODE(SLIVER),
+   SIM_LIVE_DIODE(SLIVER),
+   SIM_WINDING(COPPER_CURL),
+   SIM_MAGNET(BUSHING),
+   SIM_RING(CHAIN_LINK),
+   SIM_STRAND(CORD_FIBRE),
+   SIM_DRUM(WINCH_RIM),
+   SIM_SMALL_COIL(SPRING_COIL),
+   SIM_WIDE_COIL(SPRING_COIL),
+   SIM_WHEEL(WOOD_SLIVER),
+   SIM_SWIVEL(BEARING_RACE),
+   SIM_THROTTLE(HINGE_PIN),
+   SIM_TORSION(SPRING_COIL);
 
    final double weight, drag, bounce;
    final float spin;
    final int rest;
    final String texture;
    final boolean leaf;
+   final boolean devicePart;
 
    DebrisKind(DebrisKind motion) {
       this(motion.weight, motion.drag, motion.bounce, motion.spin, motion.rest);
@@ -152,7 +312,21 @@ enum DebrisKind {
       this.spin = spin;
       this.rest = rest;
       this.leaf = name().startsWith("LEAF");
+      this.devicePart = name().startsWith("RED_") || name().startsWith("UTIL_") || name().startsWith("SIM_");
       this.texture = "impact/debris/" + name().toLowerCase(Locale.ROOT);
+   }
+
+   int emittedLight(int age) {
+      return switch (this) {
+         case RED_LIVE, RED_MOTE, RED_TORCH, RED_AMBER, RED_FILAMENT, RED_ARC,
+              RED_ECHO, RED_GLASS_LIT, UTIL_MOTE, UTIL_RUNE, UTIL_CINDER, UTIL_SOUL_CINDER,
+              UTIL_GLINT, UTIL_BUBBLE, UTIL_CHARGE, UTIL_STAR, UTIL_PEARL, UTIL_LAMP,
+              UTIL_SOUL_LAMP, UTIL_GLOW, UTIL_END_ROD, UTIL_SPORE, UTIL_PEARLY, UTIL_VERDANT,
+              UTIL_OCHRE, UTIL_LICHEN, UTIL_XP, SIM_EMBER, SIM_BLUE_EMBER, SIM_LASER,
+              SIM_LIVE_DIODE ->
+            Math.max(0, 15 - age / 2);
+         default -> 0;
+      };
    }
 
    int pixels() {
@@ -224,6 +398,7 @@ enum DebrisKind {
       PEARL(PEARL_TIP, LIFT_CHIP, LIFT_CHIP),
       SLIME(GEL_CUBE, GEL_BIT, GEL_BIT),
       HONEY(HONEY_DROP, HONEY_BEAD, HONEY_BEAD),
+      REDSTONE_DEVICE, WORKSTATION, SIMULATED,
       ORE,
       BRASS_CASE(BRASS_BEZEL, WOOD_SLIVER, BRASS_SWARF),
       COPPER_CASE(COPPER_SEAM, ANDESITE_RIVET, STEEL_CHIP),
@@ -306,16 +481,21 @@ enum DebrisKind {
       DebrisKind piece(String path, int index) {
          if (cycle.length != 0) return cycle[index % cycle.length];
          return switch (this) {
+            case REDSTONE_DEVICE -> RedstoneFragments.piece(path, DeviceState.EMPTY, index);
+            case WORKSTATION -> UtilityFragments.piece(path, DeviceState.EMPTY, index);
+            case SIMULATED -> SimulatedFragments.piece(path, DeviceState.EMPTY, index);
             case ORE -> OreFragments.piece(path, index);
-            case BRICKWORK -> index % 3 == 0 ? BRICK : RUBBLE;
+            // A null slot retains the original TerrainParticle, including the active pack and its tint.
+            case BRICKWORK -> index % 5 == 4 ? null : index % 3 == 0 ? BRICK : RUBBLE;
             case FOLIAGE -> index % 5 == 3 ? TWIG : leaf(path);
-            case BOARD -> SPLINTER;
+            case BOARD -> index % 4 == 3 ? null : SPLINTER;
             case LOG -> switch (index % 5) {
                case 1 -> BARK;
                case 3 -> TWIG;
+               case 4 -> null;
                default -> SPLINTER;
             };
-            case CLOTH -> index % 3 == 1 ? YARN : FIBRE;
+            case CLOTH -> index % 5 == 4 ? null : index % 3 == 1 ? YARN : FIBRE;
             case GLASS -> index % 2 == 0 ? SHARD : SLIVER;
             case LAYERED -> index % 3 == 2 ? null : SLATE;
             case COBBLE -> index % 3 == 2 ? null : PEBBLE;
@@ -337,8 +517,8 @@ enum DebrisKind {
             case SCULK -> index == 0 ? SOUL : null;
             case ROCK -> index % 3 == 0 ? FLINT : null;
             case METAL -> index % 4 == 1 ? SHAVING : null;
-            case HAY -> STRAW;
-            case POTTERY -> CERAMIC;
+            case HAY -> index % 4 == 3 ? null : STRAW;
+            case POTTERY -> index % 4 == 3 ? null : CERAMIC;
             case BOOK -> index % 4 == 3 ? SPLINTER : PAPER;
             case SNOW -> FLAKE;
             default -> null;
@@ -359,7 +539,11 @@ enum DebrisKind {
             }
             default -> DEFAULT;
          };
-         return exact == DEFAULT ? identify(path) : exact;
+         if (exact != DEFAULT) return exact;
+         if (SimulatedFragments.matches(namespace, path)) return SIMULATED;
+         if (RedstoneFragments.matches(namespace, path)) return REDSTONE_DEVICE;
+         if (UtilityFragments.matches(namespace, path)) return WORKSTATION;
+         return identify(path);
       }
 
       private static boolean dyed(String path, String suffix) {

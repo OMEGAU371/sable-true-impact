@@ -9,6 +9,7 @@ import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.particle.ParticleRenderType;
 import net.minecraft.client.particle.TextureSheetParticle;
 import net.minecraft.client.renderer.LevelRenderer;
+import net.minecraft.client.renderer.LightTexture;
 import net.minecraft.client.renderer.texture.MissingTextureAtlasSprite;
 import net.minecraft.client.renderer.texture.TextureAtlas;
 import net.minecraft.client.renderer.texture.TextureAtlasSprite;
@@ -19,6 +20,7 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.ConcretePowderBlock;
+import net.minecraft.world.level.block.RedStoneWireBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.BlockHitResult;
@@ -44,6 +46,7 @@ public final class ImpactDust extends TextureSheetParticle {
    private final DustProfile profile;
    private final FragmentMotion acceleration;
    private final boolean flip;
+   private final int charge;
 
    @SubscribeEvent
    static void reload(TextureAtlasStitchedEvent event) {
@@ -81,11 +84,12 @@ public final class ImpactDust extends TextureSheetParticle {
    }
 
    ImpactDust(ClientLevel level, DustProfile profile, double x, double y, double z, int color,
-              FragmentMotion velocity, FragmentMotion acceleration, Size size, FragmentMotion surface) {
+              FragmentMotion velocity, FragmentMotion acceleration, Size size, FragmentMotion surface, int charge) {
       super(level, x, y, z);
       this.profile = profile;
       this.size = size;
       this.surface = surface;
+      this.charge = charge;
       escaping = surface != null;
       this.acceleration = acceleration;
       flip = random.nextBoolean();
@@ -95,9 +99,13 @@ public final class ImpactDust extends TextureSheetParticle {
       quadSize = size.pixels / 32.0F;
       setSize(quadSize, quadSize);
       setParticleSpeed(velocity.x(), velocity.y(), velocity.z());
-      float light = (1.06F + random.nextFloat() * 0.18F) / 255;
-      setColor(Math.min(1, (color >> 16 & 255) * light), Math.min(1, (color >> 8 & 255) * light),
-         Math.min(1, (color & 255) * light));
+      if (profile == DustProfile.REDSTONE) {
+         updateCharge();
+      } else {
+         float light = (1.06F + random.nextFloat() * 0.18F) / 255;
+         setColor(Math.min(1, (color >> 16 & 255) * light), Math.min(1, (color >> 8 & 255) * light),
+            Math.min(1, (color & 255) * light));
+      }
       setSprite(sprites[profile.ordinal()][size.ordinal()][0]);
       setAlpha(opacity(0));
    }
@@ -123,11 +131,18 @@ public final class ImpactDust extends TextureSheetParticle {
       xd = xd * profile.drag + acceleration.x() * profile.weight;
       yd = yd * profile.drag + acceleration.y() * profile.weight;
       zd = zd * profile.drag + acceleration.z() * profile.weight;
+      if (charge > 0) updateCharge();
       setSprite(frames[DustProfile.frame(age, lifetime)]);
       setAlpha(opacity((float)age / lifetime));
    }
 
+   private void updateCharge() {
+      int rgb = RedStoneWireBlock.getColorForPower(RedstonePowder.cloudCharge(charge, age, lifetime));
+      setColor((rgb >> 16 & 255) / 255f, (rgb >> 8 & 255) / 255f, (rgb & 255) / 255f);
+   }
+
    private float opacity(float progress) {
+      if (profile == DustProfile.REDSTONE) return DustProfile.opacity(progress) * 0.68F;
       return DustProfile.opacity(progress) * (profile == DustProfile.ROCK ? 0.60F : 1F);
    }
 
@@ -177,7 +192,9 @@ public final class ImpactDust extends TextureSheetParticle {
       // These particles are already in world space. Sampling the plot again can turn
       // a sunlit cloud black when its centre is covered by the striking body.
       BlockPos pos = BlockPos.containing(x, y, z);
-      return level.hasChunkAt(pos) ? LevelRenderer.getLightColor(level, pos) : 0;
+      int packed = level.hasChunkAt(pos) ? LevelRenderer.getLightColor(level, pos) : 0;
+      int light = RedstonePowder.cloudCharge(charge, age, lifetime);
+      return light > LightTexture.block(packed) ? LightTexture.pack(light, LightTexture.sky(packed)) : packed;
    }
 
    @Override

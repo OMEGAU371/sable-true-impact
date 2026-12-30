@@ -16,11 +16,20 @@ final class LavaCooling {
       return Math.clamp(15 - age / 3, 0, 15);
    }
 
+   // Droplets carry the hot palette in the sprite. The ground and wall quads use a white texel.
    static int tint(int age) {
-      if (age <= 8) return 0xfffa94;
-      if (age < 20) return blend(0xfffa94, 0xff9b48, age - 8, 12);
-      if (age < 32) return blend(0xff9b48, 0xad3830, age - 20, 12);
-      return blend(0xad3830, 0x373d4b, Math.min(age - 32, SOLID - 32), SOLID - 32);
+      return cool(age, 0xffffff, 0xf6bb98, 0xa46962, 0x3b3846);
+   }
+
+   static int filmColor(int age) {
+      return cool(age, 0xe66410, 0xca4e06, 0x723232, 0x32333d);
+   }
+
+   private static int cool(int age, int hot, int molten, int rim, int cold) {
+      if (age <= 8) return hot;
+      if (age < 20) return blend(hot, molten, age - 8, 12);
+      if (age < 32) return blend(molten, rim, age - 20, 12);
+      return blend(rim, cold, Math.min(age, SOLID) - 32, SOLID - 32);
    }
 
    private static int blend(int start, int end, int step, int length) {

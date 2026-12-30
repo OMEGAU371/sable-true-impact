@@ -24,7 +24,7 @@ class FragmentDynamicsTest {
          WallFilm expected = switch (kind) {
             case WATER_DROP -> WallFilm.WATER;
             case CHOCOLATE_DROP -> WallFilm.CHOCOLATE;
-            case GEL_CUBE, GEL_BIT -> WallFilm.GEL;
+            case GEL_CUBE, GEL_BIT, SIM_GLUE -> WallFilm.GEL;
             case HONEY_DROP, HONEY_BEAD -> WallFilm.HONEY;
             case LAVA_DROP, LAVA_BEAD -> WallFilm.LAVA;
             default -> null;
@@ -111,9 +111,9 @@ class FragmentDynamicsTest {
    @Test
    void lavaLosesItsGlowBeforeTheCrustFinishesCooling() {
       assertEquals(15, LavaCooling.light(0));
-      assertEquals(0xfffa94, LavaCooling.tint(8));
-      assertEquals(0xff9b48, LavaCooling.tint(20));
-      assertEquals(0xad3830, LavaCooling.tint(32));
+      assertEquals(0xffffff, LavaCooling.tint(8));
+      assertEquals(0xf6bb98, LavaCooling.tint(20));
+      assertEquals(0xa46962, LavaCooling.tint(32));
       for (int age = 1; age <= 48; age++) {
          assertTrue(LavaCooling.light(age) <= LavaCooling.light(age - 1));
          int rgb = LavaCooling.tint(age);
@@ -122,9 +122,22 @@ class FragmentDynamicsTest {
       }
       assertTrue(LavaCooling.light(44) > 0);
       assertEquals(0, LavaCooling.light(45));
-      assertEquals(0x373d4b, LavaCooling.tint(48));
+      assertEquals(0x3b3846, LavaCooling.tint(48));
       assertEquals(0, LavaCooling.light(TIMEOUT));
       assertEquals(LavaCooling.tint(48), LavaCooling.tint(TIMEOUT));
+   }
+
+   @Test
+   void whiteTexelFilmsStayOrangeBeforeCoolingToBasalt() {
+      assertEquals(0xe66410, LavaCooling.filmColor(0));
+      assertEquals(LavaCooling.filmColor(0), LavaCooling.filmColor(8));
+      assertEquals(0xca4e06, LavaCooling.filmColor(20));
+      assertEquals(0x723232, LavaCooling.filmColor(32));
+      assertEquals(0x32333d, LavaCooling.filmColor(LavaCooling.SOLID));
+      assertEquals(LavaCooling.filmColor(LavaCooling.SOLID), LavaCooling.filmColor(TIMEOUT));
+      for (int age = 9; age <= LavaCooling.SOLID; age++) {
+         assertTrue(luma(LavaCooling.filmColor(age)) < luma(LavaCooling.filmColor(age - 1)));
+      }
    }
 
    // The crust turns blue-grey, so the blue channel rises even as the drop darkens.

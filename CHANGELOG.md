@@ -6,6 +6,26 @@ Version scheme: `MAJOR.MINOR.PATCH-PHASE[-build]`
 
 ---
 
+## [0.5.34-delta] — 2026-12-31
+
+### Added
+
+- Device debris reads the state at the instant of a break. Examples include extended pistons, comparator output, loaded hoppers, open chests, active brewing stands and spinning Simulated engines. The server sends a small optional extension to the existing burst, with no inventory contents.
+- Added 159 fragment sprites. The new selectors cover 166 redstone and control IDs, 319 utility IDs and 95 Simulated IDs in the reference registry. Variants share parts and some rules reuse existing sprites.
+
+### Changed
+
+- Broken redstone wire raises one or two small clouds from the line. Colour follows vanilla power levels 0–15. Larger clouds require several nearby redstone breaks and sufficient combined impact energy.
+- Seats shed dyed threads, upholstery, stuffing and crops from the original top. Fabric tablecloths shed colour-matched thread. Planks, logs, wool and other solids keep a share of their own block texture.
+- Wooden fences, gates and trapdoors use their own textures instead of a bright metal latch. Wooden splinters are less bright. Log twigs, pressure plates and buttons follow the wood species. Hot lava drops have orange-red edges and small gold highlights. Ground splashes darken into a crust before fading.
+
+### Compatibility
+
+- Update both sides for extra device state. Create and Simulated are optional. Clients without the new channel can keep using the previous packet formats.
+- The Simulated velocity sensor uses its server target speed. Steering wheel fragments use the default spruce colour. The particle changes do not alter structural damage thresholds.
+
+---
+
 ## [0.5.33-delta] — 2026-12-30
 
 ### Added

@@ -25,6 +25,11 @@ final class ImpactParticleBudget {
 
    int takeImpact(long gameTick, long now, int limit, int fps, double distanceSquared, double power,
                   boolean broken, boolean scrape, boolean strong, int sources) {
+      return takeImpact(gameTick, now, limit, fps, distanceSquared, power, broken, scrape, strong, sources, FULL);
+   }
+
+   int takeImpact(long gameTick, long now, int limit, int fps, double distanceSquared, double power,
+                  boolean broken, boolean scrape, boolean strong, int sources, int sourceLimit) {
       if (sources <= 0 || !Double.isFinite(power) || !(distanceSquared >= 0)) return 0;
       power = Math.clamp(power, 0, 1);
       boolean slow = stressed(now, fps);
@@ -42,7 +47,8 @@ final class ImpactParticleBudget {
             requested = Math.min(requested, Math.max(4, cap / sources));
          }
       }
-      return grant(gameTick, cap, distanceSquared, requested, strong || broken, scrape, slow, sources);
+      // Limit thin materials before charging the shared allowance, leaving room for other sources.
+      return grant(gameTick, cap, distanceSquared, Math.min(requested, sourceLimit), strong || broken, scrape, slow, sources);
    }
 
    private boolean stressed(long now, int fps) {

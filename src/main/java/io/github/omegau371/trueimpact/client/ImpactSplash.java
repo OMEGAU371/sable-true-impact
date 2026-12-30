@@ -12,7 +12,10 @@ import net.minecraft.world.level.material.FluidState;
 /** Liquid displaced by a nearby impact. Only inspect the contact column and the damaged block. */
 record ImpactSplash(DebrisKind.Family family, double y) {
    static ImpactSplash at(ClientLevel level, ImpactBurst burst, DebrisKind.Family family) {
-      if (containsFluid(family)) {
+      var source = BuiltInRegistries.BLOCK.getKey(burst.state().getBlock());
+      boolean dock = source.getNamespace().equals("simulated") && (source.getPath().equals("docking_connector")
+         || source.getPath().equals("paired_docking_connector"));
+      if (containsFluid(family) || dock) {
          // Never infer pipe contents from a waterlogged casing or from the impact column.
          var id = burst.machine().fluid();
          if (id == null || (burst.flags() & ImpactBurst.BREAK) == 0) return null;

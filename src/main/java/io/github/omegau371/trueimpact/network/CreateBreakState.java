@@ -88,7 +88,7 @@ public record CreateBreakState(float rpm, Direction.Axis axis, Direction flow, R
         static final Method DRIVEN = method("kinetics.steamEngine.PoweredShaftBlockEntity", "isPoweredBy", BlockPos.class);
     }
 
-    private static CreateBreakState rotation(ServerLevel level, BlockEntity entity, BlockState state, String path) {
+    static CreateBreakState rotation(ServerLevel level, BlockEntity entity, BlockState state, String path) {
         try {
             if (path.equals("steam_engine")) {
                 if (Kinetics.SHAFT == null || Kinetics.DRIVEN == null) return EMPTY;

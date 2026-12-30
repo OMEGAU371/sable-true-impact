@@ -2,7 +2,7 @@
 
 **Physics-based structural damage for [Sable](https://github.com/ryanhcode/sable) — damage thresholds derived from real block data, mutual structure-vs-structure damage, and energy-driven terrain penetration.**
 
-NeoForge 1.21.1 · Java 21 · Mod ID: `true_impact` · Current: `0.5.33-delta`
+NeoForge 1.21.1 · Java 21 · Mod ID: `true_impact` · Current: `0.5.34-delta`
 
 💬 **QQ 交流群 / QQ Group:`775113798`** | **Discord:`https://discord.com/invite/QrRpR8XMHs`** — bugs, feedback, discussion welcome / 欢迎反馈问题、交流想法
 
@@ -113,6 +113,26 @@ and a basin with several liquids uses the largest stored amount. Water, lava, ho
 and chocolate have distinct effects. No fluid is placed in the world by the effect.
 Update both sides for machine motion and contents. The original fragment packet remains
 available to older peers. Create is optional.
+
+A single redstone line raises at most two small puffs. They start at the height of the
+wire and use the vanilla colour for its last signal level. The core stays bright as
+the edges darken. Within a six-block radius in the same batch, larger clouds need
+at least three redstone breaks and 2,700 J. The largest need five and 5,400 J.
+Each source contributes at most 1,800 J. Sparks, fragments and dust share the existing limits.
+
+Create seats shed cloth, dyed fibres, stuffing and small crops from the seat top.
+Fabric tablecloths shed thread in their own colour. Wooden fences and gates follow the
+wood species. Open gates and trapdoors shed more grain-textured pieces. Wood, wool, brick and several
+other materials also mix original block textures with shaped fragments. Lava drops
+cool from orange to a dark crust, including splashes spread across a floor.
+
+Devices use the state captured before removal. Extended pistons eject parts along the
+piston axis. An open chest sheds more lid pieces, and a brewing stand produces bubbles
+only during brewing. For selected containers the server checks whether they hold anything
+without opening an ungenerated loot table or sending item stacks. Simulated engines
+distinguish idle, burning and superheated states. Spinning parts follow shaft motion.
+The velocity sensor uses the server's target speed and the wheel uses spruce colours.
+Update both sides for the extra device data. Create and Simulated remain optional.
 
 Ore fragments reflect both the mineral and its host. For example, diamond ore releases
 blue facets with stone chips, while deepslate diamond ore sheds darker flakes. Create
@@ -442,6 +462,12 @@ TI 会合并自己造成的破坏声，并替换这类破坏的原版碎屑事�
 机械动力的设备破坏前，服务端会读取带正负号的转速和转轴。钻头、锯齿等旋转零件叠加断裂处的切向速度，外壳只受整体运动和破碎冲量影响。鼓风机和搅拌器读取扇叶或搅拌头的速度。传送带的橡胶碎片沿带面方向飞出，包括上坡和下坡。每个方块取一根代表轴，齿轮箱取输入轴，锯片按驱动转速和刀盘平面计算。Sable 移动结构上的方向会转换到世界坐标。
 
 管道和泵只有内部存在有效流动才会喷液，外部含水不算。储罐按破裂层和液位判断，注液器、工作盆、排液器和软管滑轮读取本地存液。分支管优先取压力最强的出口，混合工作盆取存量最多的一种液体。水、熔岩、蜂蜜和巧克力有各自的液滴，特效不会在世界里放置液体。联机时两端都更新才能同步机械运动和存液。旧版仍可接收基础碎屑包，机械动力保持可选。
+
+单格红石线断裂时，最多两小团红尘从线面扬起。颜色按断裂前的 0～15 级信号取自原版，云团边缘先暗下来。同一批反馈中，半径 6 格内至少有 3 格红石线或红石块破坏，且总能量达到 2,700 J，才会出现较大的尘云。最大一档需要 5 格和 5,400 J，每格最多计入 1,800 J。粉尘、碎块和火花共用原有粒子上限。
+
+机械动力的坐垫散出布片、同色线头、填充物和坐垫顶面原图切片，布制桌布的缝线和散线也跟随布面颜色。木栅栏、栅栏门和活板门按木种取色，打开时门板会散出更多原图切片。木板、原木、羊毛、砖块等也会混入原方块的小块纹理。熔滴以橙红为主，落地摊开后逐渐冷却结壳。
+
+设备按破坏前的状态掉出碎片。伸出的活塞沿朝向甩出推杆，打开的箱子有更多箱盖碎片，酿造台只在酿造时冒泡。部分容器只判断有无物品，既不提前生成战利品，也不传输物品列表。Simulated 便携引擎区分熄火、燃烧和超级加热，旋转件跟随实际转轴。速度传感器按服务端目标转速处理，舵轮按默认云杉色处理。联机请双端更新以同步额外状态，机械动力和 Simulated 均为可选依赖。
 
 矿石同时带出矿物和母岩。钻石矿飞出蓝色晶片和石屑，深层钻石矿则夹杂深板岩薄片。机械动力的锌矿、深层锌矿以及粗锌、粗铁、粗铜和粗金块也有对应的碎屑。
 

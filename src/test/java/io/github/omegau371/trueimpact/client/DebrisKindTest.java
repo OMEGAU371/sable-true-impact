@@ -28,6 +28,18 @@ class DebrisKindTest {
    }
 
    @Test
+   void opaqueMaterialsKeepSmallBlockCropsAlongsideDistinctivePieces() {
+      for (String block : new String[]{"dark_oak_log", "spruce_planks", "stripped_oak_log", "red_wool",
+            "bricks", "hay_block", "blue_terracotta"}) {
+         Family family = Family.identify(block);
+         assertNotNull(family.piece(block, 0), block);
+         int crops = 0;
+         for (int i = 0; i < 20; i++) if (family.piece(block, i) == null) crops++;
+         assertTrue(crops == 4 || crops == 5, block);
+      }
+   }
+
+   @Test
    void brickGlassAndWoolHaveDistinctSilhouettes() {
       for (String block : new String[]{"bricks", "stone_bricks", "nether_brick_stairs"}) {
          assertEquals(EnumSet.of(BRICK, RUBBLE), pieces(block));

@@ -43,6 +43,22 @@ public final class MachineBurstGameTest {
             helper.assertTrue(MachineBurstPacket.CODEC.decode(buffer).batch().equals(batch) && !buffer.isReadable(),
                 "Machine metadata crossed source boundaries or left unread bytes");
             buffer.clear();
+            var devices = new ArrayList<>(items);
+            for (int i : new int[]{0, 3, 11}) {
+                var b = items.get(i);
+                var m = b.machine().withDevice(i == 11 ? 2047 : (1 << i), i == 0 ? Vec3.ZERO : new Vec3(-1, 0, 0));
+                devices.set(i, new ImpactBurst(b.state(), b.x(), b.y(), b.z(), b.vx(), b.vy(), b.vz(),
+                    b.nx(), b.ny(), b.nz(), b.energy(), b.flags(), m));
+            }
+            var updated = new DeviceBurstPacket(new BurstPacket(batch.dimension(), devices));
+            DeviceBurstPacket.CODEC.encode(buffer, updated);
+            helper.assertTrue(DeviceBurstPacket.CODEC.decode(buffer).equals(updated) && !buffer.isReadable(),
+                "State and world directions must follow the correct device");
+            buffer.clear();
+            MachineBurstPacket.CODEC.encode(buffer, new MachineBurstPacket(updated.batch()));
+            helper.assertTrue(MachineBurstPacket.CODEC.decode(buffer).batch().equals(batch) && !buffer.isReadable(),
+                "The 0.5.33 machine channel keeps the prior wire format");
+            buffer.clear();
             BurstPacket.CODEC.encode(buffer, batch);
             var legacy = BurstPacket.CODEC.decode(buffer);
             helper.assertTrue(!buffer.isReadable() && legacy.bursts().size() == items.size()

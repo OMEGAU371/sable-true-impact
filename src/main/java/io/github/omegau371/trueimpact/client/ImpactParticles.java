@@ -157,8 +157,10 @@ public final class ImpactParticles {
       boolean moving = (b.flags() & ImpactBurst.MOVING) != 0;
       double distance = camera.distanceToSqr(b.x(), b.y(), b.z());
       double power = Math.min(1.0, Math.sqrt(b.energy() / 1800.0));
+      boolean wire = broken && state.is(Blocks.REDSTONE_WIRE);
       int count = budget.takeImpact(level.getGameTime(), System.nanoTime(), limit, mc.getFps(),
-         distance, power, broken, scrape, broken || b.energy() >= 500, events.size());
+         distance, power, broken, scrape, broken || b.energy() >= 500, events.size(),
+         wire ? RedstonePowder.wireLimit(b.energy()) : ImpactParticleBudget.FULL);
       if (count == 0) {
          skipped++;
          return;
@@ -167,6 +169,7 @@ public final class ImpactParticles {
       ResourceLocation id = BuiltInRegistries.BLOCK.getKey(state.getBlock());
       MaterialClass material = MaterialThresholdProfile.classify(id.toString());
       boolean metal = material == MaterialClass.METAL || state.is(Blocks.NETHERITE_BLOCK);
+      var device = DeviceFragments.at(id, b);
       var family = DebrisKind.Family.identify(id.getNamespace(), id.getPath())
          .withRope(broken && (b.flags() & ImpactBurst.ROPE) != 0);
       if (family == DebrisKind.Family.TANK) {
@@ -185,22 +188,27 @@ public final class ImpactParticles {
       var machine = b.machine();
       var rotor = machine.wx() == 0 && machine.wy() == 0 && machine.wz() == 0 ? RotorMotion.STOPPED : new RotorMotion(
          new FragmentMotion(machine.wx(), machine.wy(), machine.wz()), new FragmentMotion(camera.x - b.x(), camera.y - b.y(), camera.z - b.z()));
-      var normal = new FragmentMotion(b.nx(), b.ny(), b.nz()).unitOrUp();
+      boolean redstone = wire || broken && state.is(Blocks.REDSTONE_BLOCK);
+      var normal = wire ? new FragmentMotion(machine.direction().x, machine.direction().y, machine.direction().z).unitOrUp()
+         : new FragmentMotion(b.nx(), b.ny(), b.nz()).unitOrUp();
       var basis = new FragmentMotion.Spray(normal);
-      DustProfile profile = metal ? null : ImpactDust.profile(state);
+      var dir = machine.direction();
+      var ejection = dir.lengthSqr() > 0 ? new FragmentMotion.Spray(new FragmentMotion(dir.x, dir.y, dir.z).unitOrUp()) : null;
+      DustProfile profile = redstone ? DustProfile.REDSTONE : metal ? null : ImpactDust.profile(state);
       if (profile == null && broken && family.shedsRockDust(material == MaterialClass.STONE
          || material == MaterialClass.GENERIC && state.getSoundType() == net.minecraft.world.level.block.SoundType.STONE,
          id.getPath())) {
          profile = DustProfile.ROCK;
       }
-      double scale = profile == null ? 0 : ImpactCloud.scale(b, events);
+      double scale = profile == null ? 0 : ImpactCloud.scale(b, events, redstone);
       FractureDust plan = profile == null ? null : FractureDust.plan(profile, family, id.getPath(), material,
          state.getBlock().defaultDestroyTime(), state.getBlock().getExplosionResistance(), b.energy(), scale);
       if (plan == null) profile = null;
+      var lineOffset = wire ? normal.scaled(-0.5 + 1.0 / 32) : FragmentMotion.STILL;
       FragmentMotion face = FragmentMotion.STILL;
       if (profile != null) {
          // Terrain feedback uses the block centre. Moving and scrape contacts are already in world space.
-         if (!moving && !scrape) {
+         if (!wire && !moving && !scrape) {
             face = DustProfile.toSurface(b.x(), b.y(), b.z(), normal);
             if (face.y() == 0.5 && (state.is(Blocks.FARMLAND) || state.is(Blocks.DIRT_PATH))) {
                face = face.scaled(0.875);
@@ -222,6 +230,7 @@ public final class ImpactParticles {
       int effects = 0;
       if (splash != null) effects = Math.max(1, count / 4);
       else if (spark) effects = Math.max(1, secondary / 3);
+      else if (profile == DustProfile.REDSTONE) effects = RedstonePowder.amount(count, plan.fraction());
       else if (profile == DustProfile.ROCK) effects = rockBudget.take(count, plan.fraction());
       else if (profile != null) {
          int loose = profile.looseAmount(secondary, scale);
@@ -234,7 +243,9 @@ public final class ImpactParticles {
          default -> 1.0;
       };
 
-      int waterTint = family == DebrisKind.Family.WATER || (splash != null && splash.family() == DebrisKind.Family.WATER)
+      if (wire) spray *= 0.38 + scale * 0.34;
+
+      int waterTint = state.is(Blocks.WATER_CAULDRON) || family == DebrisKind.Family.WATER || (splash != null && splash.family() == DebrisKind.Family.WATER)
          ? BiomeColors.getAverageWaterColor(level, BlockPos.containing(b.x(), b.y(), b.z())) : 0xffffff;
       FragmentPhysics physics = FragmentPhysics.of(family, material, state.getBlock().getExplosionResistance());
       if (!liquid && DistInfo.isSableLoaded()) physics = SableFragmentProperties.read(state, physics);
@@ -244,21 +255,24 @@ public final class ImpactParticles {
       var flow = internal ? new FragmentMotion(machine.fx(), machine.fy(), machine.fz()) : FragmentMotion.STILL;
       var splashBasis = splash == null ? null : new FragmentMotion.Spray(flow.unitOrUp());
       // A reduced budget can leave just one dust sprite and no chip to sample.
-      int color = profile != null && count == effects
+      int signal = wire ? state.getValue(BlockStateProperties.POWER) : redstone ? 15 : 0;
+      int color = !redstone && profile != null && count == effects
          ? dustColor(mc.getBlockRenderer().getBlockModelShaper().getParticleIcon(state)) : 0;
       for (int i = 0; i < count; i++) {
          // The first dust frame lies on the tangent plane. Only chips get an outward offset.
          boolean plume = profile != null && i >= count - effects;
-         DebrisKind kind = i < count - effects ? family.piece(id.getPath(), i) : null;
-         boolean rotaryPart = broken && RotorMotion.turns(family, kind);
-         FragmentMotion offset = rotaryPart ? rotor.offset(random) : basis.sample(FragmentMotion.STILL, 0.14, plume ? 0 : 0.14, random);
+         DebrisKind kind = i >= count - effects ? null : device == null ? family.piece(id.getPath(), i) : device.piece(i);
+         boolean rotaryPart = broken && (device == null ? RotorMotion.turns(family, kind) : device.turns(kind));
+         var launch = ejection != null && DeviceFragments.directed(kind) ? ejection : basis;
+         FragmentMotion offset = wire ? basis.sample(lineOffset, 0.10, plume ? 0 : 0.04, random)
+            : rotaryPart ? rotor.offset(random) : launch.sample(FragmentMotion.STILL, 0.14, plume ? 0 : 0.14, random);
          double x = b.x() + offset.x(), y = b.y() + offset.y(), z = b.z() + offset.z();
          if (i < count - effects) {
             var origin = source;
             if (family == DebrisKind.Family.BELT && kind == DebrisKind.RUBBER_STRIP) {
                origin = new FragmentMotion(source.x() + machine.belt().x, source.y() + machine.belt().y, source.z() + machine.belt().z);
             }
-            FragmentMotion velocity = rotaryPart ? rotor.launch(origin, offset, spray, random) : basis.sample(origin, spray, random);
+            FragmentMotion velocity = rotaryPart ? rotor.launch(origin, offset, spray, random) : launch.sample(origin, spray, random);
             if (!rotaryPart && material == MaterialClass.WOOD && !moving && state.hasProperty(BlockStateProperties.AXIS)) {
                // A terrain log has a known world grain. Do not interpret a rotating plot's local axis as world space.
                double split = random.nextDouble(-spray, spray);
@@ -266,7 +280,8 @@ public final class ImpactParticles {
                velocity = new FragmentMotion(velocity.x() + axis.choose(split, 0, 0),
                   velocity.y() + axis.choose(0, split, 0), velocity.z() + axis.choose(0, 0, split));
             }
-            Chip chip = new Chip(level, state, x, y, z, velocity, acceleration, physics);
+            var piecePhysics = WallFilm.of(kind) != null ? FragmentPhysics.LIQUID : physics;
+            Chip chip = new Chip(level, state, x, y, z, velocity, acceleration, piecePhysics);
             // Sample the block before changing the UVs to a fragment silhouette.
             if (i == 0 && (family != DebrisKind.Family.DEFAULT || profile != null)) {
                if (family == DebrisKind.Family.FOLIAGE) {
@@ -303,13 +318,22 @@ public final class ImpactParticles {
             }
             if (kind != null && pieces[kind.ordinal()] != null) {
                boolean pane = (kind == DebrisKind.SHARD || kind == DebrisKind.SLIVER) && family != DebrisKind.Family.GLASS;
-               chip.shape(kind, kind == DebrisKind.WATER_DROP ? waterTint : pane ? 0xaad1d7 : color);
+               int rgb = kind == DebrisKind.WATER_DROP ? waterTint : pane ? 0xaad1d7 : color;
+               if (kind.devicePart && device != null) rgb = device.tint(kind, color);
+               if (kind == DebrisKind.HONEY_DROP || kind == DebrisKind.HONEY_BEAD) rgb = WallFilm.HONEY.rgb;
+               chip.shape(kind, rgb);
+               if (wire) chip.wirePower = signal;
+               if (family == DebrisKind.Family.LOG && kind == DebrisKind.TWIG) chip.setTint(color);
+               if (device != null && (kind == DebrisKind.FIBRE || kind == DebrisKind.SAIL_CORNER || kind == DebrisKind.CANVAS_STRIP)) {
+                  chip.setTint(device.tint(kind, color));
+               }
                if (rotaryPart) chip.spin = rotor.roll;
                if ((family == DebrisKind.Family.WINCH || family == DebrisKind.Family.DRUM)
                   && (kind == DebrisKind.STEEL_CHIP || kind == DebrisKind.SHAFT_PIN)) {
                   chip.setColor(0.64F, 0.61F, 0.62F);
                }
-               if (broken && (kind == DebrisKind.CORD_END || kind == DebrisKind.RUBBER_STRIP || kind == DebrisKind.SPRING_COIL)) {
+               if (broken && (kind == DebrisKind.CORD_END || kind == DebrisKind.RUBBER_STRIP
+                  || kind == DebrisKind.SPRING_COIL || kind == DebrisKind.SIM_SMALL_COIL || kind == DebrisKind.SIM_WIDE_COIL)) {
                   chip.delayRelease(origin);
                }
             }
@@ -326,12 +350,20 @@ public final class ImpactParticles {
             mc.particleEngine.add(chip);
             chips++;
          } else if (profile != null) {
-            var size = profile == DustProfile.ROCK ? plan.layer(count - i - 1) : plan.size();
+            int layer = count - i - 1;
+            var size = switch (profile) {
+               case ROCK -> plan.layer(layer);
+               case REDSTONE -> layer % 4 == 0 ? plan.size() : DustProfile.Size.MEDIUM;
+               default -> plan.size();
+            };
             if (!ImpactDust.ready(profile, size)) size = plan.size();
             boolean high = profile != DustProfile.ROCK && (i & 1) == 0;
-            var velocity = profile.launch(basis, source, spray, scale, high, random);
+            // Keep a slower, dense core behind the faster front. The core retains the source signal.
+            if (profile == DustProfile.REDSTONE) high = layer % 4 == 0;
+            var velocity = profile.launch(basis, source, spray, redstone ? scale * 0.25 : scale, high, random);
             mc.particleEngine.add(new ImpactDust(level, profile, x + face.x(), y + face.y(), z + face.z(),
-               color, velocity, acceleration, size, moving ? null : normal));
+               color, velocity, acceleration, size, moving ? null : normal,
+               profile == DustProfile.REDSTONE ? RedstonePowder.charge(signal, layer) : 0));
             dust++;
          } else if (spark) {
             var velocity = basis.sample(source, spray * 1.4, random);
@@ -456,6 +488,7 @@ public final class ImpactParticles {
       private double restitution;
       private int gelBounces;
       private DebrisKind kind;
+      private int wirePower = -1;
       private float spin;
       private FragmentMotion release;
       private WallStreak wall;
@@ -493,7 +526,7 @@ public final class ImpactParticles {
       }
 
       private int filmColor(WallFilm film) {
-         if (film == WallFilm.LAVA) return LavaCooling.tint(age);
+         if (film == WallFilm.LAVA) return LavaCooling.filmColor(age);
          if (film == WallFilm.WATER) {
             return (Math.round(rCol * 255) << 16) | (Math.round(gCol * 255) << 8) | Math.round(bCol * 255);
          }
@@ -515,6 +548,10 @@ public final class ImpactParticles {
          quadSize = kind.halfWidth();
          roll = oRoll = kind == DebrisKind.SOUL ? 0 : random.nextFloat() * 6.2831855F;
          spin = (random.nextBoolean() ? 1 : -1) * kind.spin * (0.7F + random.nextFloat() * 0.6F);
+         if (kind.devicePart) {
+            setTint(rgb);
+            return;
+         }
          switch (kind) {
             case DIAMOND, DIAMOND_CHIP, EMERALD, EMERALD_CHIP, GOLD_CURL, GOLD_FLAKE, GOLD_NUGGET, GOLD_GRIT,
                ROSE_POINT, ROSE_CHIP, LEVITITE_TIP, PEARL_TIP, GEL_CUBE, GEL_BIT, HONEY_DROP, HONEY_BEAD -> {
@@ -562,7 +599,7 @@ public final class ImpactParticles {
             default -> rgb;
          };
          float light = switch (kind) {
-            case SPLINTER -> 1.28F;
+            case SPLINTER -> 0.94F;
             case BARK -> 0.82F;
             case SOUL -> 1.0F;
             case SHARD, SLIVER -> 1.03F;
@@ -608,6 +645,10 @@ public final class ImpactParticles {
          int packed = level.hasChunkAt(pos) ? LevelRenderer.getLightColor(level, pos) : 0;
          if (kind == DebrisKind.LAVA_DROP || kind == DebrisKind.LAVA_BEAD) {
             return LightTexture.pack(Math.max(LavaCooling.light(age), LightTexture.block(packed)), LightTexture.sky(packed));
+         }
+         if (kind != null && kind.devicePart) {
+            int glow = wirePower >= 0 ? RedstonePowder.remaining(wirePower, age) : kind.emittedLight(age);
+            if (glow > LightTexture.block(packed)) return LightTexture.pack(glow, LightTexture.sky(packed));
          }
          if (kind != DebrisKind.SOUL) return packed;
          return LightTexture.pack(Math.max(9, LightTexture.block(packed)), LightTexture.sky(packed));
@@ -834,6 +875,9 @@ public final class ImpactParticles {
          landed = age;
          landingY = y;
          int rest = kind == null ? FragmentFlight.REST : kind.rest;
+         if (kind == DebrisKind.LAVA_DROP || kind == DebrisKind.LAVA_BEAD) {
+            rest = Math.max(rest, LavaCooling.SOLID - age);
+         }
          lifetime = age + rest + random.nextInt(10) + FragmentFlight.SINK;
          xd = yd = zd = 0;
       }

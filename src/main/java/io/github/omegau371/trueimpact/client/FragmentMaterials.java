@@ -29,6 +29,7 @@ final class FragmentMaterials {
       for (String material : new String[]{"oak", "spruce", "birch", "jungle", "acacia", "dark_oak", "mangrove",
             "cherry", "bamboo", "crimson", "warped", "industrial_iron", "ornate_iron", "weathered_iron"}) {
          Family frame = material.endsWith("_iron") ? Family.IRON_WINDOW : Family.WOOD_WINDOW;
+         if (frame == Family.WOOD_WINDOW) vanilla.put(material + "_fence", Family.BOARD);
          create.put(material + "_window", frame);
          create.put(material + "_window_pane", frame);
       }

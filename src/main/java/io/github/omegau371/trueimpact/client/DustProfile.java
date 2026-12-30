@@ -9,6 +9,8 @@ enum DustProfile {
    SAND("sand",          3, 1.53, 0.43, 0.88, 0.04),
    GRAVEL("gravel",      0, 1.09, 0.75, 0.83, 0.13),
    POWDER("powder",      5, 0.96, 0.96, 0.88, 0.02),
+   // Use the powder cloud's shaded billows at their native resolutions, with a separate charge ramp.
+   REDSTONE("powder",    2, 0.97, 0.79, 0.87, 0.025),
    ROCK("rock",          0, 0.54, 0.23, 0.76, 0.15);
 
    static final int FRAMES = 12;
@@ -48,10 +50,15 @@ enum DustProfile {
    }
 
    boolean supports(Size size) {
+      if (this == REDSTONE) return size == Size.MEDIUM || size == Size.LARGE || size == Size.WIDE;
       return this != ROCK || size != Size.HEAVY;
    }
 
    Size size(double energy, double scale) {
+      if (this == REDSTONE) {
+         if (scale >= 1) return Size.WIDE;
+         return scale >= 0.5 ? Size.LARGE : Size.MEDIUM;
+      }
       Size requested = Size.choose(energy, scale);
       return supports(requested) ? requested : Size.WIDE;
    }
