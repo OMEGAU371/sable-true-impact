@@ -85,6 +85,8 @@ class TerrainCompressionTest {
       assertTrue(StrikerTerrainProtection.canCrushOuterCell(WOOD, BRITTLE, iron, glass));
       double share = StrikerTerrainProtection.computeShare(METAL, BRITTLE);
       var path = new Penetration.Path(1, 0, 0, 24);
-      assertEquals(34560 * share, path.budget(120, 34560 * share, 40000), 1e-8);
+      assertTrue(share < .25);
+      assertEquals(34560, path.energy(120, 34560), 1e-8);
+      assertEquals(32560, Penetration.residual(path.energy(120, 34560), 34560, 1000, 2, true), 1e-8);
    }
 }

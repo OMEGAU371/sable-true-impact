@@ -2,7 +2,7 @@
 
 **Physics-based structural damage for [Sable](https://github.com/ryanhcode/sable) — damage thresholds derived from real block data, mutual structure-vs-structure damage, and energy-driven terrain penetration.**
 
-NeoForge 1.21.1 · Java 21 · Mod ID: `true_impact` · Current: `0.6.0-delta`
+NeoForge 1.21.1 · Java 21 · Mod ID: `true_impact` · Current: `0.6.1-delta`
 
 💬 **QQ 交流群 / QQ Group:`775113798`** | **Discord:`https://discord.com/invite/QrRpR8XMHs`** — bugs, feedback, discussion welcome / 欢迎反馈问题、交流想法
 
@@ -42,6 +42,19 @@ terrain, with a scan limit of 2,048 cells per footprint and at most 64 samples p
 Work outside the damage budget is discarded. Flat compression does not drill a penetration
 column. A spinning beam uses its rotational inertia at the contact, and penetration can restore
 speed only along the incoming normal.
+
+For a direct hit on terrain, the server projects the moving face onto the struck layer.
+A brittle wall also takes into account the wider part behind a tapered tip, up to three
+blocks deep over the next two ticks. Overlapping cells pay for the same break once.
+Speed recovery requires a clear sampled path and a successful terrain break. Air ends
+the probe. Each separate wall needs another contact.
+
+The material share limits damage to the striker. The remaining speed depends on the
+normal kinetic energy and the work spent on breakage. The default 40,000 J budget limits
+excavation and speed recovery through thick terrain. A single layer with air behind it
+only costs the work spent, including the loss multiplier. Recovery still respects the
+30 m/s default speed cap. A fast body that Sable never reports as hitting terrain cannot
+trigger this calculation.
 
 When a plate hits the floor, the reaction loads the blocks behind its striking face.
 Iron blocks and stone both have vanilla blast resistance 6. For normal terrain impacts,
@@ -513,6 +526,10 @@ True Impact 为 Sable 物理结构和地形加入结构性伤害。材料阈值�
 ### 平面冲击、旋转和碎屑惯性
 
 开启默认的驾驶保护后，重板水平落地时，服务端会核对板底和地面的完整碰撞面。各格按重叠面积和到质心投影的距离分摊冲击，再按相对面的材料结算。双轨之间的空隙不承重。斜着落地、单点支撑和擦碰沿用实际触点。旋转长梁撞击会计入转动惯量，穿透后只沿入射法线恢复速度。
+
+直接撞击地形时，服务端将旋转后的撞击面投影到受撞层。面对玻璃等脆性材料，还会检查接下来两刻内可能进入洞口的较宽部分，最多向锤头后方检查三格。重叠投影中的同一格只结算一次。实际打碎地形且采样通道畅通，才会恢复速度。遇到空气便停止探测，下一面墙必须另有真实接触。
+
+材料分摊限制撞击物自身的损伤。剩余速度按法向动能扣除破坏消耗计算。默认 40,000 J 预算限制单次开孔和厚地形中的速度恢复。单层后方是空气时，只扣除计入损耗倍率的破坏功，恢复速度仍受默认 30 格/秒上限约束。若 Sable 未报告高速接触，这套计算不会触发。
 
 这套近似适用于水平地形。单个底面最多扫描 2048 格，每侧最多选取 64 格。超出预算的能量不会转给剩余方块。大平面受压时不会沿某个角点向下钻孔。
 

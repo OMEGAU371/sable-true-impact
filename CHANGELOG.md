@@ -6,6 +6,14 @@ Version scheme: `MAJOR.MINOR.PATCH-PHASE[-build]`
 
 ---
 
+## [0.6.1-delta] — 2026-12-31
+
+### Fixed
+
+- Direct terrain hits now keep the striker's damage share separate from the kinetic energy available after breaking a wall. A single perforated layer no longer discards all energy above the excavation budget.
+- Project rotated faces and their short sideways travel onto the actual terrain grid. Include the near shoulder of a tapered striker against brittle material. Charge overlapping cells once and require a clear sampled opening before restoring forward speed.
+- Stop penetration at air gaps and keep grazing contacts from starting another drill along the wall. Hard backing, low-speed contacts, the speed cap and flat compression retain their safeguards.
+
 ## [0.6.0-delta] — 2026-12-31
 
 ### Particle milestone

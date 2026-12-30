@@ -307,13 +307,10 @@ public final class TrueImpactConfig {
          .defineInRange("penetrationFootprintRadius", 8, 0, 16);
       PENETRATION_BUDGET_CAP_J = b.comment(
             new String[]{
-               "Cap on the total energy (J) available for re-injection in ONE",
-               "penetration episode. A heavy body's budget 0.5·m·v² is millions of J,",
-               "while its per-layer crush cost is tiny by comparison — without this",
-               "cap the budget never drains and the body is re-accelerated to the",
-               "speed cap every tick forever (a crashed plane keeps trenching",
-               "'crazily'). The cap bounds total drill depth regardless of mass.",
-               "Default 40000 J (about a second of heavy-body trenching)."
+               "Work budget per terrain hit in joules, including penetrationLossFactor.",
+               "Also caps restored energy for continuous drilling through thick terrain.",
+               "A perforated single layer with air behind it only costs the actual work.",
+               "The configured speed limit still applies. Default 40000 J."
             }
          )
          .defineInRange("penetrationBudgetCap", 40000.0, 5000.0, 1000000.0);

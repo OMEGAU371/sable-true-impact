@@ -100,6 +100,7 @@ dependencies {
 
     testImplementation platform("org.junit:junit-bom:5.11.0")
     testImplementation "org.junit.jupiter:junit-jupiter"
+    testImplementation "org.joml:joml:1.10.5"
     testRuntimeOnly "org.junit.platform:junit-platform-launcher"
     // Minecraft supplies fastutil in game. The standalone JUnit worker needs it too.
     testRuntimeOnly "it.unimi.dsi:fastutil:8.5.12"

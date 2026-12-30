@@ -24,7 +24,27 @@ public final class Penetration {
       return speed > 0 && Double.isFinite(speed) ? new Path(nx, ny, nz, speed) : null;
    }
 
+   /** The excavation cap limits work, not the kinetic energy travelling through a thin wall.
+    * Keep the existing reinjection ceiling for continuous drilling into bulk terrain. */
+   public static double residual(double normalEnergy, double excavation, double spent, double loss, boolean thin) {
+      if (!(spent >= 0 && loss >= 1 && excavation > 0 && normalEnergy > 0)
+            || !Double.isFinite(normalEnergy) || !Double.isFinite(excavation) || !Double.isFinite(loss)) return 0;
+      double cost = spent * loss;
+      if (cost > excavation) return 0;
+      return Math.max(0, (thin ? normalEnergy : Math.min(normalEnergy, excavation)) - cost);
+   }
+
    public record Path(double nx, double ny, double nz, double incoming) {
+      /** A high-speed scrape along a pierced wall must not start a second drill down its edge. */
+      public boolean direct(RigidMotion motion) {
+         double speedSquared = motion.vx()*motion.vx() + motion.vy()*motion.vy() + motion.vz()*motion.vz();
+         return 4 * incoming * incoming >= speedSquared;
+      }
+
+      public double energy(double mass, double available) {
+         return budget(mass, available, Double.MAX_VALUE);
+      }
+
       public double budget(double mass, double available, double cap) {
          if (!(mass > 0 && available > 0 && cap > 0) || !Double.isFinite(mass)
                || !Double.isFinite(available) || !Double.isFinite(cap)) return 0;

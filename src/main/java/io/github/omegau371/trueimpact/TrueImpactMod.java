@@ -52,6 +52,7 @@ import io.github.omegau371.trueimpact.observation.DiagnosticConfig;
 import io.github.omegau371.trueimpact.observation.DiagnosticStateManager;
 import io.github.omegau371.trueimpact.platform.DistInfo;
 import io.github.omegau371.trueimpact.physics.Penetration;
+import io.github.omegau371.trueimpact.physics.ProjectedFace;
 import io.github.omegau371.trueimpact.sable.SableEventBridge;
 import io.github.omegau371.trueimpact.sable.SableImpactCapture;
 import io.github.omegau371.trueimpact.stress.SubLevelFractureHelper;
@@ -749,30 +750,11 @@ public class TrueImpactMod {
 
          // Keep penetration's face-level budget independent of the reaction on each of the
          // up to nine cells sharing a point contact. A thin pane yields long before the iron.
-         double faceWork = effectiveKImpact;
          TerrainVictim terrainVictim = null;
          if (event.surface().isEmpty() && event.otherRuntimeId() < 0 && ImpactRuntimeConfig.ENABLE_STRUCTURE_VS_TERRAIN_YIELD) {
-            terrainVictim = findTerrainVictim(level, event, true);
+            terrainVictim = findTerrainVictim(level, event);
             // Do not turn a hole from an earlier strike into a full-strength reaction.
             if (terrainVictim == null && Double.isFinite(event.visX())) return;
-            if (terrainVictim != null) {
-               String strikerId = BuiltInRegistries.BLOCK.getKey(contactState.getBlock()).toString();
-               MaterialThresholdProfile.MaterialClass strikerClass = MaterialThresholdProfile.classify(strikerId);
-               double terrainShare = StrikerTerrainProtection.computeShare(strikerClass, terrainVictim.matClass());
-               effectiveKImpact *= terrainShare;
-               if (ImpactRuntimeConfig.LOG_PHASE3A) {
-                  LOGGER.info(
-                     "[TI3A-TS] terrain split: striker={} victim={} share={} eff={} sl={}",
-                     new Object[]{
-                        strikerClass,
-                        terrainVictim.matClass(),
-                        String.format("%.2f", terrainShare),
-                        String.format("%.1f", effectiveKImpact),
-                        sl.getRuntimeId()
-                     }
-                  );
-               }
-            }
          }
 
          if (!event.surface().isEmpty()) {
@@ -871,7 +853,7 @@ public class TrueImpactMod {
          if (ImpactRuntimeConfig.LOG_PHASE3A_VERBOSE) {
             LOGGER.info(
                "[TI3A-V] faceSpread: center=({},{},{}) solidCells={} totalW={} kTotal={}",
-               new Object[]{localX, localY, localZ, cellCount, String.format("%.2f", totalW), String.format("%.2f", faceWork)}
+               new Object[]{localX, localY, localZ, cellCount, String.format("%.2f", totalW), String.format("%.2f", effectiveKImpact)}
             );
          }
 
@@ -879,7 +861,7 @@ public class TrueImpactMod {
 
          for (int c = 0; c < cellCount; c++) {
             absorbedJ += applySublevelCellDamage(
-               level, sl, plot, accessor, event, cells[c][0], cells[c][1], cells[c][2], cellStates[c], faceWork * (cellWeights[c] / totalW), null, terrainVictim
+               level, sl, plot, accessor, event, cells[c][0], cells[c][1], cells[c][2], cellStates[c], effectiveKImpact * (cellWeights[c] / totalW), null, terrainVictim
             );
          }
 
@@ -888,14 +870,16 @@ public class TrueImpactMod {
             && event.otherRuntimeId() < 0 && Double.isFinite(event.visX())
             && effectiveKImpact >= ImpactRuntimeConfig.PENETRATION_TRIGGER_J
             && event.massKpg() > 0.0
-            && effectiveKImpact >= 0.5 * event.massKpg() * ImpactRuntimeConfig.PENETRATION_MIN_SPEED_MS * ImpactRuntimeConfig.PENETRATION_MIN_SPEED_MS
             && Double.isFinite(event.impactDirX())
             && Double.isFinite(event.impactDirY())
             && Double.isFinite(event.impactDirZ())) {
             var path = Penetration.approach(event.motion(), event.impactDirX(), event.impactDirY(), event.impactDirZ());
             if (path == null || path.incoming() < ImpactRuntimeConfig.PENETRATION_MIN_SPEED_MS
-                  || !isTerrainYieldableInFront(level, event, contactStrikerBreakJ)) return;
-            double penBudget = path.budget(event.massKpg(), effectiveKImpact, ImpactRuntimeConfig.PENETRATION_BUDGET_CAP_J);
+                  || !path.direct(event.motion())) return;
+            if (terrainVictim == null) terrainVictim = findTerrainVictim(level, event);
+            if (!isTerrainYieldableInFront(level, event, terrainVictim, contactStrikerBreakJ)) return;
+            double normalEnergy = path.energy(event.massKpg(), effectiveKImpact);
+            double penBudget = Math.min(normalEnergy, ImpactRuntimeConfig.PENETRATION_BUDGET_CAP_J);
             if (penBudget < ImpactRuntimeConfig.PENETRATION_TRIGGER_J) return;
             var footprint = crushPenetrationFootprint(
                level,
@@ -907,10 +891,14 @@ public class TrueImpactMod {
                localY,
                localZ,
                contactStrikerBreakJ,
-               penBudget / ImpactRuntimeConfig.PENETRATION_LOSS_FACTOR - absorbedJ
+               terrainVictim,
+               penBudget / ImpactRuntimeConfig.PENETRATION_LOSS_FACTOR - absorbedJ,
+               path.incoming()
             );
             absorbedJ += footprint.work();
-            double eRem = penBudget - absorbedJ * ImpactRuntimeConfig.PENETRATION_LOSS_FACTOR;
+            if (sl.isRemoved()) return;
+            double eRem = Penetration.residual(normalEnergy, penBudget, absorbedJ, ImpactRuntimeConfig.PENETRATION_LOSS_FACTOR,
+               footprint.thin());
             if (eRem > 50.0) {
                try {
                   RigidBodyHandle handle = RigidBodyHandle.of(sl);
@@ -947,198 +935,157 @@ public class TrueImpactMod {
       }
    }
 
-   private record PenetrationResult(double work, boolean open) {
-      private static final PenetrationResult BLOCKED = new PenetrationResult(0, false);
+   private record PenetrationResult(double work, boolean open, boolean thin) {
+      private static final PenetrationResult BLOCKED = new PenetrationResult(0, false, false);
    }
 
+   private record StrikerCell(BlockPos local, BlockState state, BlockState material,
+         MaterialThresholdProfile.MaterialClass type, double strength, boolean shoulder) {}
+
+   /** Visit the actual face in plot space, then charge each overlapping world cell only once.
+    * Never guess that unvisited columns, unloaded chunks or a failed break are clear. */
    private static PenetrationResult crushPenetrationFootprint(
-      ServerLevel level,
-      ServerSubLevel sl,
-      ServerLevelPlot plot,
-      EmbeddedPlotLevelAccessor accessor,
-      DeferredSublevelDamageEvent event,
-      int cx,
-      int cy,
-      int cz,
-      double contactStrikerBreakJ,
-      double budgetJ
+      ServerLevel level, ServerSubLevel sl, ServerLevelPlot plot, EmbeddedPlotLevelAccessor accessor,
+      DeferredSublevelDamageEvent event, int cx, int cy, int cz, double contactStrikerBreakJ,
+      TerrainVictim target, double budgetJ, double speed
    ) {
       int radius = ImpactRuntimeConfig.PENETRATION_FOOTPRINT_RADIUS;
-      if (radius <= 0 || !(budgetJ > 0) || !Double.isFinite(budgetJ)) {
+      if (radius <= 0 || !(budgetJ > 0) || !Double.isFinite(budgetJ) || sl.isRemoved()) return PenetrationResult.BLOCKED;
+      var hit = target.pos();
+      var grid = new Vector3d(event.gridDirX(), event.gridDirY(), event.gridDirZ());
+      var normal = new Vector3d(event.impactDirX(), event.impactDirY(), event.impactDirZ());
+      int localAxis = grid.maxComponent(), axis = normal.maxComponent();
+      if (!grid.isFinite() || Math.abs(grid.get(localAxis)) < .9 || Math.abs(normal.get(axis)) < .9)
          return PenetrationResult.BLOCKED;
-      } else if (Double.isFinite(event.gridDirX()) && Double.isFinite(event.visX())) {
-         double align = event.gridDirX() * event.impactDirX() + event.gridDirY() * event.impactDirY() + event.gridDirZ() * event.impactDirZ();
-         if (align < 0.9) {
-            return PenetrationResult.BLOCKED;
-         } else {
-            double ax = Math.abs(event.gridDirX());
-            double ay = Math.abs(event.gridDirY());
-            double az = Math.abs(event.gridDirZ());
-            int f1x = 0;
-            int f1y = 0;
-            int f1z = 0;
-            int f2x = 0;
-            int f2y = 0;
-            int f2z = 0;
-            if (ay >= ax && ay >= az) {
-               f1x = 1;
-               f2z = 1;
-            } else if (ax >= az) {
-               f1y = 1;
-               f2z = 1;
-            } else {
-               f1x = 1;
-               f2y = 1;
-            }
-
-            BlockPos plotCenter = plot.getCenterBlock();
-            int wbx = Penetration.struckCell(event.visX(), event.impactDirX());
-            int wby = Penetration.struckCell(event.visY(), event.impactDirY());
-            int wbz = Penetration.struckCell(event.visZ(), event.impactDirZ());
-            ItemStack dropTool = resolveDropTool(event.kImpact());
-            double wax = Math.abs(event.impactDirX());
-            double way = Math.abs(event.impactDirY());
-            double waz = Math.abs(event.impactDirZ());
-            int dwx = 0;
-            int dwy = 0;
-            int dwz = 0;
-            if (way >= wax && way >= waz) {
-               dwy = event.impactDirY() > 0.0 ? 1 : -1;
-            } else if (wax >= waz) {
-               dwx = event.impactDirX() > 0.0 ? 1 : -1;
-            } else {
-               dwz = event.impactDirZ() > 0.0 ? 1 : -1;
-            }
-
-            int undisturbedSurfaceY = sampleUndisturbedSurfaceY(level, wbx, wbz, dwy != 0);
-            double ownCharged = 0.0;
-            double worldCharged = 0.0;
-            int processed = 0;
-            int ownBroken = 0;
-            int worldBroken = 0;
-            boolean open = false;
-
-            label189:
-            for (int r = 0; r <= radius; r++) {
-               for (int u = -r; u <= r; u++) {
-                  for (int v = -r; v <= r; v++) {
-                     if (Math.max(Math.abs(u), Math.abs(v)) == r) {
-                        if (ownCharged + worldCharged >= budgetJ || ++processed > 512) {
-                           break label189;
-                        }
-
-                        int gx = cx + u * f1x + v * f2x;
-                        int gy = cy + u * f1y + v * f2y;
-                        int gz = cz + u * f1z + v * f2z;
-                        double columnStrikerBreakJ = contactStrikerBreakJ;
-                        BlockPos localPos = new BlockPos(gx, gy, gz);
-
-                        BlockState os;
-                        try {
-                           os = accessor.getBlockState(localPos);
-                        } catch (Throwable var83) {
-                           os = null;
-                        }
-
-                        BlockState outerMaterial = null;
-                        MaterialThresholdProfile.MaterialClass outerClass = null;
-                        if (r >= 2 && os != null && !os.isAir()) {
-                           BlockPos hostPos = plotCenter.offset(localPos);
-                           outerMaterial = DisguisedMaterialResolver.resolve(level, hostPos, os);
-                           float oh = outerMaterial.getDestroySpeed(level, hostPos);
-                           float ob = outerMaterial.getBlock().getExplosionResistance();
-                           String ownId = BuiltInRegistries.BLOCK.getKey(outerMaterial.getBlock()).toString();
-                           columnStrikerBreakJ = BlockHardnessProfile.breakThresholdJ(oh, ob, ownId);
-                           outerClass = MaterialThresholdProfile.classify(ownId);
-                        }
-
-                        boolean columnLoaded = r == 0 || os != null && !os.isAir();
-                        if (columnLoaded && ownCharged + worldCharged < budgetJ) {
-                           for (int step = 0; step <= 32 && ownCharged + worldCharged < budgetJ; step++) {
-                              BlockPos wp = new BlockPos(
-                                 wbx + u * f1x + v * f2x + step * dwx, wby + u * f1y + v * f2y + step * dwy, wbz + u * f1z + v * f2z + step * dwz
-                              );
-                              if (!level.hasChunkAt(wp)) {
-                                 break;
-                              }
-
-                              BlockState ws = level.getBlockState(wp);
-                              // A second wall across an air gap needs a new physical contact.
-                              if (ws.isAir()) {
-                                 if (r == 0 && step > 0) open = true;
-                                 break;
-                              } else {
-                                 BlockState worldMaterial = DisguisedMaterialResolver.resolve(level, wp, ws);
-                                 float wh = worldMaterial.getDestroySpeed(level, wp);
-                                 float wb = worldMaterial.getBlock().getExplosionResistance();
-                                 String wId = BuiltInRegistries.BLOCK.getKey(worldMaterial.getBlock()).toString();
-                                 double victimBreakJ = BlockHardnessProfile.breakThresholdJ(wh, wb, wId);
-                                 MaterialThresholdProfile.MaterialClass victimClass = MaterialThresholdProfile.classify(wId);
-                                 // Drilling can discover a backing layer, but that is not a measured
-                                 // contact. A subsequent hit on that layer can damage the striker.
-                                 if (step == 0 && outerMaterial != null && columnStrikerBreakJ < INDESTRUCTIBLE_BREAK_J
-                                    && Penetration.affordable(budgetJ, ownCharged, worldCharged, columnStrikerBreakJ)
-                                    && StrikerTerrainProtection.canCrushOuterCell(outerClass, victimClass, columnStrikerBreakJ, victimBreakJ)
-                                    && !ws.getCollisionShape(level, wp).isEmpty()) {
-                                    if (destroyOuterCell(level, sl, accessor, event, plotCenter, localPos, os,
-                                          outerMaterial, dropTool, columnStrikerBreakJ)) {
-                                       ownCharged += columnStrikerBreakJ;
-                                       ownBroken++;
-                                    }
-                                 }
-                                 if (wh < 0 || !Double.isFinite(victimBreakJ) || victimBreakJ == Double.MAX_VALUE) {
-                                    break;
-                                 }
-
-                                 double victimCrackJ = BlockHardnessProfile.crackThresholdJ(wh, wb, wId);
-                                 double[] nCracks = ImpactMaterials.neighborCracks(level, wp, 1);
-                                 double conf = ConfinementFactor.compute(nCracks, victimCrackJ, event.impactDirX(), event.impactDirY(), event.impactDirZ());
-                                 double overburdenDepth = (double)(undisturbedSurfaceY - wp.getY());
-                                 double victimDensity = MaterialPropertiesProfile.of(wh, wb, victimClass).densityKgM3();
-                                 double overburdenJ = ConfinementFactor.overburdenEnergyJ(overburdenDepth, victimDensity);
-                                 double effectiveBreakJ = victimBreakJ * (1.0 + conf) + overburdenJ;
-                                 if (!(effectiveBreakJ <= columnStrikerBreakJ * ImpactRuntimeConfig.STRIKER_YIELD_TOLERANCE)
-                                       || !Penetration.affordable(budgetJ, ownCharged, worldCharged, effectiveBreakJ)) {
-                                    break;
-                                 }
-
-                                 BlockEntity be = dropTool != null && ws.hasBlockEntity() ? level.getBlockEntity(wp) : null;
-                                 if (!ImpactBreak.destroy(level, wp, worldMaterial, Vec3.atCenterOf(wp), null,
-                                       -event.impactDirX(), -event.impactDirY(), -event.impactDirZ(), effectiveBreakJ,
-                                       event.fastImpact() ? ImpactBurst.FAST_IMPACT : 0)) break;
-                                 if (dropTool != null) Block.dropResources(ws, level, wp, be, null, dropTool);
-
-                                 worldCharged += effectiveBreakJ;
-                                 worldBroken++;
-                              }
-                           }
-                        }
-                     }
+      int dir = normal.get(axis) > 0 ? 1 : -1;
+      int dx = axis == 0 ? dir : 0, dy = axis == 1 ? dir : 0, dz = axis == 2 ? dir : 0;
+      BlockPos plotCenter = plot.getCenterBlock();
+      var pose = sl.logicalPose();
+      var face = new ProjectedFace(
+         pose.transformPosition(new Vector3d(plotCenter.getX(), plotCenter.getY(), plotCenter.getZ())),
+         pose.transformNormal(new Vector3d(1, 0, 0)), pose.transformNormal(new Vector3d(0, 1, 0)),
+         pose.transformNormal(new Vector3d(0, 0, 1)), axis);
+      if (!face.valid()) return PenetrationResult.BLOCKED;
+      Map<BlockPos, StrikerCell> columns = new LinkedHashMap<>();
+      var bounds = plot.getBoundingBox();
+      // Tapered strikers have a wider shoulder immediately behind the nose. A brittle sheet
+      // must make room for the cross-sections arriving in the next two ticks. This never
+      // reaches through an air gap or advances a probe into a second layer.
+      int reach = target.matClass() == MaterialThresholdProfile.MaterialClass.BRITTLE
+         ? Math.min(3, (int)Math.floor(speed * .1)) : 0;
+      for (int depth = 0; depth <= reach; depth++) {
+         int back = grid.get(localAxis) > 0 ? -depth : depth;
+         double horizon = Math.min(.05, (1 + depth) / speed);
+         for (int r = 0; r <= radius; r++) {
+            for (int u = -r; u <= r; u++) {
+               for (int v = -r; v <= r; v++) {
+                  if (Math.max(Math.abs(u), Math.abs(v)) != r) continue;
+                  int x = cx + (localAxis == 0 ? back : u);
+                  int y = cy + (localAxis == 0 ? u : localAxis == 1 ? back : v);
+                  int z = cz + (localAxis == 2 ? back : v);
+                  boolean contact = depth == 0 && r == 0;
+                  if (!contact && (x < bounds.minX() - plotCenter.getX() || x > bounds.maxX() - plotCenter.getX()
+                        || y < bounds.minY() - plotCenter.getY() || y > bounds.maxY() - plotCenter.getY()
+                        || z < bounds.minZ() - plotCenter.getZ() || z > bounds.maxZ() - plotCenter.getZ())) continue;
+                  BlockPos local = new BlockPos(x, y, z);
+                  BlockState state = accessor.getBlockState(local);
+                  if (!contact && state.isAir()) continue;
+                  BlockPos host = plotCenter.offset(local);
+                  if (!contact && state.getCollisionShape(level, host).isEmpty()) continue;
+                  StrikerCell cell;
+                  if (depth == 0 && r < 2) {
+                     // These nine cells already paid their own reaction in the point damage pass.
+                     cell = new StrikerCell(local, state, null, null, contactStrikerBreakJ, false);
+                  } else {
+                     BlockState material = DisguisedMaterialResolver.resolve(level, host, state);
+                     String id = BuiltInRegistries.BLOCK.getKey(material.getBlock()).toString();
+                     double strength = BlockHardnessProfile.breakThresholdJ(material.getDestroySpeed(level, host),
+                        material.getBlock().getExplosionResistance(), id);
+                     // Only measured contacts can damage the striker. A shoulder may widen a
+                     // brittle aperture but never punch harder than the original tip.
+                     cell = depth == 0
+                        ? new StrikerCell(local, state, material, MaterialThresholdProfile.classify(id), strength, false)
+                        : new StrikerCell(local, state, null, null, Math.min(contactStrikerBreakJ, strength), true);
                   }
+                  face.project(x, y, z, event.motion(), horizon, (a, b) -> {
+                     BlockPos pos = switch (axis) {
+                        case 0 -> new BlockPos(hit.getX(), a, b);
+                        case 1 -> new BlockPos(b, hit.getY(), a);
+                        default -> new BlockPos(a, b, hit.getZ());
+                     };
+                     columns.putIfAbsent(pos, cell);
+                  });
+                  if (columns.size() > 512) return PenetrationResult.BLOCKED;
                }
             }
-
-            if (ImpactRuntimeConfig.LOG_PHASE3A && (ownBroken > 0 || worldBroken > 0)) {
-               LOGGER.info(
-                  "[TI3C] footprint: sl={} radius={} ownBroken={} worldBroken={} ownCharged={} worldCharged={} budget={}",
-                  new Object[]{
-                     sl.getRuntimeId(),
-                     radius,
-                     ownBroken,
-                     worldBroken,
-                     String.format("%.1f", ownCharged),
-                     String.format("%.1f", worldCharged),
-                     String.format("%.1f", budgetJ)
-                  }
-               );
-            }
-
-            return new PenetrationResult(ownCharged + worldCharged, open);
          }
-      } else {
-         return PenetrationResult.BLOCKED;
       }
+      if (!columns.containsKey(hit)) return PenetrationResult.BLOCKED;
+
+      ItemStack dropTool = resolveDropTool(event.kImpact());
+      int surfaceY = sampleUndisturbedSurfaceY(level, hit.getX(), hit.getZ(), dy != 0);
+      double ownCharged = 0, worldCharged = 0;
+      int ownBroken = 0, worldBroken = 0;
+      boolean open = true, thin = true;
+      for (var column : columns.entrySet()) {
+         var cell = column.getValue();
+         boolean clear = false;
+         for (int step = 0; step <= 32; step++) {
+            BlockPos wp = column.getKey().offset(step * dx, step * dy, step * dz);
+            if (!level.hasChunkAt(wp)) break;
+            BlockState ws = level.getBlockState(wp);
+            // Never drill across air. A second wall needs a new, measured collision.
+            if (ws.isAir() || ws.getCollisionShape(level, wp).isEmpty()) {
+               clear = true;
+               break;
+            }
+            if (step > 0) thin = false;
+            BlockState worldMaterial = DisguisedMaterialResolver.resolve(level, wp, ws);
+            float wh = worldMaterial.getDestroySpeed(level, wp);
+            float wb = worldMaterial.getBlock().getExplosionResistance();
+            String wId = BuiltInRegistries.BLOCK.getKey(worldMaterial.getBlock()).toString();
+            double victimBreakJ = BlockHardnessProfile.breakThresholdJ(wh, wb, wId);
+            var victimClass = MaterialThresholdProfile.classify(wId);
+            if (cell.shoulder() && (step > 0 || victimClass != MaterialThresholdProfile.MaterialClass.BRITTLE)) break;
+            // A backing layer is not a measured contact with the outer striker.
+            if (step == 0 && cell.material() != null && cell.strength() < INDESTRUCTIBLE_BREAK_J
+                  && Penetration.affordable(budgetJ, ownCharged, worldCharged, cell.strength())
+                  && StrikerTerrainProtection.canCrushOuterCell(cell.type(), victimClass, cell.strength(), victimBreakJ)
+                  && destroyOuterCell(level, sl, accessor, event, plotCenter, cell.local(), cell.state(),
+                        cell.material(), dropTool, cell.strength())) {
+               ownCharged += cell.strength();
+               ownBroken++;
+            }
+            if (wh < 0 || !Double.isFinite(victimBreakJ) || victimBreakJ == Double.MAX_VALUE) break;
+            double victimCrackJ = BlockHardnessProfile.crackThresholdJ(wh, wb, wId);
+            double conf = ConfinementFactor.compute(ImpactMaterials.neighborCracks(level, wp, 1), victimCrackJ,
+               event.impactDirX(), event.impactDirY(), event.impactDirZ());
+            double density = MaterialPropertiesProfile.of(wh, wb, victimClass).densityKgM3();
+            double effectiveBreakJ = victimBreakJ * (1 + conf) + ConfinementFactor.overburdenEnergyJ(surfaceY - wp.getY(), density);
+            if (!(effectiveBreakJ <= cell.strength() * ImpactRuntimeConfig.STRIKER_YIELD_TOLERANCE)
+                  || !Penetration.affordable(budgetJ, ownCharged, worldCharged, effectiveBreakJ)) break;
+            BlockEntity be = dropTool != null && ws.hasBlockEntity() ? level.getBlockEntity(wp) : null;
+            if (!ImpactBreak.destroy(level, wp, worldMaterial, Vec3.atCenterOf(wp), null,
+                  -event.impactDirX(), -event.impactDirY(), -event.impactDirZ(), effectiveBreakJ,
+                  event.fastImpact() ? ImpactBurst.FAST_IMPACT : 0)) break;
+            if (dropTool != null) Block.dropResources(ws, level, wp, be, null, dropTool);
+            worldCharged += effectiveBreakJ;
+            worldBroken++;
+         }
+         open &= clear;
+         if (sl.isRemoved() || ownCharged + worldCharged >= budgetJ) {
+            open = false;
+            break;
+         }
+      }
+      if (ImpactRuntimeConfig.LOG_PHASE3A) {
+         LOGGER.info("[TI3C] footprint: sl={} columns={} open={} thin={} ownBroken={} worldBroken={} ownCharged={} worldCharged={} budget={}",
+            sl.getRuntimeId(), columns.size(), open, thin, ownBroken, worldBroken, ownCharged, worldCharged, budgetJ);
+      }
+      return new PenetrationResult(ownCharged + worldCharged, open && worldBroken > 0, thin);
    }
+
+
 
    private static boolean destroyOuterCell(ServerLevel level, ServerSubLevel sl, EmbeddedPlotLevelAccessor accessor,
       DeferredSublevelDamageEvent event, BlockPos plotCenter, BlockPos local, BlockState state, BlockState material,
@@ -1352,7 +1299,7 @@ public class TrueImpactMod {
       MaterialThresholdProfile.MaterialClass matClass
    ) {}
 
-   private static TerrainVictim findTerrainVictim(ServerLevel level, DeferredSublevelDamageEvent event, boolean allowSeam) {
+   private static TerrainVictim findTerrainVictim(ServerLevel level, DeferredSublevelDamageEvent event) {
       double vx = event.visX();
       double vy = event.visY();
       double vz = event.visZ();
@@ -1371,7 +1318,6 @@ public class TrueImpactMod {
       if (!level.hasChunkAt(wp)) return null;
       BlockState ws = level.getBlockState(wp);
       if (ws.isAir() || ws.getCollisionShape(level, wp).isEmpty()) {
-         if (!allowSeam) return null;
          var hit = DeferredDamageQueue.contactAtSeam(event);
          if (hit == null) return null;
          wp = new BlockPos(hit.posX(), hit.posY(), hit.posZ());
@@ -1390,8 +1336,7 @@ public class TrueImpactMod {
       return new TerrainVictim(wp, ws, wh, wb, victimBreakJ, victimCrackJ, MaterialThresholdProfile.classify(wId));
    }
 
-   private static boolean isTerrainYieldableInFront(ServerLevel level, DeferredSublevelDamageEvent event, double strikerBreakJ) {
-      TerrainVictim victim = findTerrainVictim(level, event, false);
+   private static boolean isTerrainYieldableInFront(ServerLevel level, DeferredSublevelDamageEvent event, TerrainVictim victim, double strikerBreakJ) {
       if (victim == null) {
          return false;
       }

@@ -27,6 +27,47 @@ class PenetrationTest {
       assertFalse(Penetration.affordable(Double.POSITIVE_INFINITY, 0, 0, 1));
    }
 
+   @Test void perforatingSeparatedWallsChargesEachBreakOnce() {
+      double mass = 222, speed = 29.77;
+      double initial = .5 * mass * speed * speed;
+      for (int i = 1; i <= 4; i++) {
+         var path = Penetration.approach(motion(speed, 0, 0), 1, 0, 0);
+         double energy = path.energy(mass, .5 * mass * speed * speed);
+         double residual = Penetration.residual(energy, 40000, 732.2, 2, true);
+         var change = path.restore(true, mass, residual, 30, -.71, 0, 0);
+         assertNotNull(change);
+         assertEquals(change.target(), -.71 + change.x(), 1e-9);
+         speed = change.target();
+         assertEquals(initial - i * 1464.4, .5 * mass * speed * speed, 1e-7);
+      }
+      assertTrue(speed > 28);
+   }
+
+   @Test void heavyDropKeepsItsNormalEnergyOnlyThroughAnOpenThinLayer() {
+      var path = Penetration.approach(motion(0, -31.816, 0), 0, -1, 0);
+      double energy = path.energy(492, 249022);
+      assertEquals(energy - 1298, Penetration.residual(energy, 40000, 649, 2, true), 1e-6);
+      assertEquals(38702, Penetration.residual(energy, 40000, 649, 2, false), 1e-6);
+      assertNull(path.restore(false, 492, energy, 30, 0, 2, 0));
+      assertEquals(30, path.restore(true, 492, energy, 30, 0, 2, 0).target(), 1e-8);
+   }
+
+   @Test void invalidOrUnaffordableWorkCannotBecomeThrust() {
+      assertEquals(0, Penetration.residual(80000, 40000, 20001, 2, true));
+      assertEquals(0, Penetration.residual(80000, 40000, -5, 2, true));
+      assertEquals(0, Penetration.residual(80000, 40000, Double.NaN, 2, true));
+      assertEquals(0, Penetration.residual(80000, 40000, 5, Double.NaN, true));
+      assertEquals(0, Penetration.residual(Double.POSITIVE_INFINITY, 40000, 5, 2, true));
+   }
+
+   @Test void aSideScrapeCannotDrillAlongTheWallJustPierced() {
+      var graze = motion(29, 0, 9);
+      assertFalse(Penetration.approach(graze, 0, 0, 1).direct(graze));
+      assertTrue(Penetration.approach(graze, 1, 0, 0).direct(graze));
+      var diagonal = motion(12, -12, 0);
+      assertTrue(Penetration.approach(diagonal, 0, -1, 0).direct(diagonal));
+   }
+
    @Test void obliqueStrikePreservesAllOfTheSolversTangent() {
       var path = Penetration.approach(motion(6, 8, 0), 3, 4, 0);
       assertNotNull(path);
