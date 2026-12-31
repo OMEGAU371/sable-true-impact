@@ -403,7 +403,7 @@ class DebrisKindTest {
       for (var leaf : foliage) {
          assertTrue(leaf.leaf);
          assertEquals(12, leaf.rest);
-         assertEquals(0.125F, leaf.halfWidth() * 2);
+         assertEquals(leaf == LEAF_CHERRY ? 3F / 16 : 2F / 16, leaf.halfWidth() * 2);
       }
       assertFalse(TWIG.leaf);
       assertEquals(0.375F, SHARD.halfWidth() * 2);
@@ -490,7 +490,10 @@ class DebrisKindTest {
                }
             }
             assertTrue(pixels > 0 && pixels <= size * size, path);
-            if (kind.name().startsWith("LEAF")) {
+            if (kind == LEAF_CHERRY) {
+               assertEquals(3, size);
+               assertEquals(5, pixels);
+            } else if (kind.name().startsWith("LEAF")) {
                assertEquals(2, size);
                assertTrue(pixels >= 1 && pixels <= 4, path);
             }

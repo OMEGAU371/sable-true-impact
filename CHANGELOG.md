@@ -6,6 +6,15 @@ Version scheme: `MAJOR.MINOR.PATCH-PHASE[-build]`
 
 ---
 
+## [0.6.3-delta] — 2026-12-31
+
+### Changed
+
+- Cherry petals now use five visible pixels on a 3 × 3 grid. Green leaves stay small.
+- Full cubes scatter fragments from their whole volume. Shaped blocks, mining contact points and special cases such as cake retain their own placement rules.
+- Sculk effects use the vanilla soul particle provider, with the existing wisp as a fallback. The cap remains two per packet.
+- 樱花花瓣改为五个可见像素，保留小绿叶。完整方块从整个体积内散出碎屑，异形模型、挖掘接触点和蛋糕等特例保留各自的取样规则。幽匿优先调用原版灵魂粒子，每包最多两个。
+
 ## [0.6.2-delta] — 2026-12-31
 
 ### Changed

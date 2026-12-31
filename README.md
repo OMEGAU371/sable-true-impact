@@ -2,7 +2,7 @@
 
 **Structural damage for [Sable](https://github.com/ryanhcode/sable) · 为 Sable 物理结构与地形加入碰撞破坏**
 
-[![Download 0.6.2-delta](https://img.shields.io/badge/Download-0.6.2--delta-26834a)](https://github.com/OMEGAU371/sable-true-impact/releases/latest)
+[![Download 0.6.3-delta](https://img.shields.io/badge/Download-0.6.3--delta-26834a)](https://github.com/OMEGAU371/sable-true-impact/releases/latest)
 [![Discord](https://img.shields.io/badge/Discord-Join-5865F2)](https://discord.com/invite/QrRpR8XMHs)
 **QQ 交流群 / QQ Group** · `775113798` · [Changelog / 更新日志](CHANGELOG.md)
 
@@ -34,9 +34,13 @@ Each colour of concrete powder kicks up its own dust. Break a cake and watch the
 
 ![Pink petals and small green leaves drifting from a row of cherry leaves / 樱花方块破碎后落下粉色花瓣和少量绿叶](docs/gameplay/blossoms.webp)
 
-**0.6.2-delta** · Look for the tiny green leaves among the petals. Each fragment picks a visible pixel from the cherry leaf texture. A resource pack can change both the colours and their proportions.
+**0.6.3-delta** · Each pink petal uses five visible pixels on a 3 × 3 grid. Watch for the smaller green leaves. Each fragment picks a visible pixel from the cherry leaf texture. A resource pack can change both the colours and their proportions.
 
-仔细看花瓣之间飘过的小绿叶。每片碎屑都从樱花树叶贴图中抽取一个可见像素。原版贴图大约每九个像素里有一个绿色，换资源包后颜色和比例也会跟着变。
+每片粉色花瓣在 3×3 网格内占五个像素，其间夹着更小的绿叶。每片碎屑都从樱花树叶贴图中抽取一个可见像素。原版贴图大约每九个像素里有一个绿色，换资源包后颜色和比例也会跟着变。
+
+With full blocks, fragments can start anywhere inside the broken cube. Fences and other shaped blocks still use the occupied parts of their models.
+
+完整方块破碎时，碎片从整个方块内部散开。栅栏等异形方块仍按模型实际占据的位置生成碎片。
 
 ### A closer look · 粒子特写
 
@@ -180,7 +184,7 @@ light gray. Deepslate splits into thin plates. Cobblestone throws heavier, bounc
 Diamond blocks shed icy blue fragments with a broad top and a pointed tip. Emerald blocks
 break into green pieces with bevelled corners. Both mix larger facets with small chips.
 Amethyst and quartz keep their slender crystal splinters. Breaking sculk can release up to
-two small glowing wisps per packet. Each type has its own drag, weight, spin and rebound.
+two vanilla soul particles per packet. Each type has its own drag, weight, spin and rebound.
 These particles appear only on the client and never become item drops.
 
 Gold strips and flecks of foil fall under full gravity. Thin foil slows down more in the air.
@@ -303,7 +307,7 @@ Wet particles spread into flat patches on landing and fade over their last 18 ti
 Slime can bounce up to three times with diminishing height. Once settled, it keeps its
 shape for two ticks and melts into a puddle over the next 14 ticks.
 
-The ten vanilla leaf types use tiny masks on a 2 × 2 grid. The client samples the leaf texture
+Leaf masks use a 2 × 2 grid, except for the five-pixel cherry petal. The client samples the leaf texture
 and applies the block tint at the impact site. Cherry petals and small leaves sample distinct texels instead of sharing a single average colour. Flowering azalea
 uses separate shades for blossoms and leaves. A vanilla texture pixel and a bundled TI particle
 pixel both span 1/16 of a block during normal flight.
@@ -614,7 +618,7 @@ modParticles = ["create=generic"]
 
 ### 碎片与落叶
 
-砖块会掉出小砖和碎块，木板会飞出木屑，未去皮原木还会剥落树皮和细枝。羊毛散出纤维和线团，玻璃碎成两种薄片。染色玻璃和对应玻璃板从纹理取色。深板岩剥成薄片，圆石带出更重、回弹更明显的小块。钻石块飞出宽顶尖底的冰蓝色碎片，绿宝石块飞出削角的绿色长方片，两种宝石各有自己的小碎角。紫水晶和石英块保留细长的晶体棱片。幽匿方块碎裂时，每包至多出现两个先上浮再落下的青色光灵。各类碎片的重量、阻力、旋转和回弹各不相同。它们只在客户端显示，不生成掉落物。
+砖块会掉出小砖和碎块，木板会飞出木屑，未去皮原木还会剥落树皮和细枝。羊毛散出纤维和线团，玻璃碎成两种薄片。染色玻璃和对应玻璃板从纹理取色。深板岩剥成薄片，圆石带出更重、回弹更明显的小块。钻石块飞出宽顶尖底的冰蓝色碎片，绿宝石块飞出削角的绿色长方片，两种宝石各有自己的小碎角。紫水晶和石英块保留细长的晶体棱片。幽匿方块碎裂时，每包至多出现两个原版灵魂粒子。各类碎片的重量、阻力、旋转和回弹各不相同。它们只在客户端显示，不生成掉落物。
 
 金卷和金箔都按完整重力下落，薄箔在空中受到的阻力更大。粗金块掉出金粒和金砂。两种金块都不会冒出铁火星。金矿石和深层金矿石仍使用原有效果。
 
@@ -650,7 +654,7 @@ modParticles = ["create=generic"]
 
 固体碎片撞墙会按材质回弹。蜂蜜、黏液、水和熔岩会黏在竖直表面，沿墙下滑，留下逐渐淡出的痕迹。墙面消失后液滴会继续下落。TI 在含水方块或露出的液面附近收到足够强的撞击反馈时，会把部分碎片名额留给飞溅的水珠或熔岩滴。水珠为单像素半透明粒子，颜色取自当地群系。蜂蜜能透出背景，熔岩会逐渐变暗冷却。这四种粒子在最后一次落地后会铺成平面，最后 18 刻逐渐淡出。效果不改变地形，也不永久保存在世界里。
 
-十种原版树叶各有一张 2×2 像素的小贴图。客户端从树叶纹理取色，再应用撞击位置的方块染色。樱花花瓣和少量绿叶分别取色，盛开的杜鹃叶分别绘制花瓣和叶面。正常飞行时，内置粒子与原版方块的每个像素都占 1/16 格。
+除五像素樱花花瓣外，树叶使用 2×2 像素网格。客户端从树叶纹理取色，再应用撞击位置的方块染色。樱花花瓣和少量绿叶分别取色，盛开的杜鹃叶分别绘制花瓣和叶面。正常飞行时，内置粒子与原版方块的每个像素都占 1/16 格。
 
 固体碎片和火花在弹跳结束后停留一段时间，再错开下沉，各用 18 刻沉入地面。支撑被拆掉时可以继续下落。默认持续悬空 600 刻后，浮空石碎片会用 80 刻缩小消失，其他碎片用 24 刻。客户端最多保留 2,048 个非尘埃碎片。重载资源或退出世界可能提前清除粒子。
 

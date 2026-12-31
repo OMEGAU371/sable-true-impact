@@ -94,7 +94,8 @@ final class BlockVolume {
       return new FragmentMotion(((top & 15) - 7.5) / 16, (((top >> 4) & 15) - 7.0) / 16, ((top >> 8) - 7.5) / 16);
    }
 
-   boolean shaped() { return solid != null || surface != null || boxes != null; }
+   // Cubes sample their entire interior. Unknown models still use the contact fallback.
+   boolean canSample() { return this != UNKNOWN; }
 
    private static BlockVolume bake(BlockState state) {
       var renderer = Minecraft.getInstance().getBlockRenderer();

@@ -16,6 +16,7 @@ import java.util.concurrent.ThreadLocalRandom;
 import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.client.particle.ParticleRenderType;
 import net.minecraft.client.particle.TerrainParticle;
 import net.minecraft.client.renderer.BiomeColors;
@@ -348,7 +349,7 @@ public final class ImpactParticles {
          else if (cake && broken && kind != null) {
             offset = b.pose().rotate(CakeFragments.offset(kind, bites, !state.is(Blocks.CAKE), random));
          }
-         else if (geometry != null && geometry.shaped() && !plume && (splash == null || i < count - effects)) {
+         else if (geometry != null && geometry.canSample() && !plume && (splash == null || i < count - effects)) {
             boolean contents = fill > 0 && (kind == DebrisKind.UTIL_COMPOST || kind == DebrisKind.UTIL_MEAL);
             offset = b.pose().rotate(contents ? ModelGrid.compostSample(fill, random) : shell.sample(random));
             if (shift != Vec3.ZERO) offset = new FragmentMotion(offset.x() + shift.x, offset.y() + shift.y, offset.z() + shift.z);
@@ -419,7 +420,17 @@ public final class ImpactParticles {
             }
             if (kind == DebrisKind.SOUL) {
                if (!broken || souls >= 2) kind = null;
-               else souls++;
+               else {
+                  souls++;
+                  // Use the registered soul animation, including resource pack overrides.
+                  // Keep the TI mask as a fallback when a custom provider declines the spawn.
+                  if (mc.particleEngine.createParticle(ParticleTypes.SOUL, x, y, z,
+                        velocity.x(), velocity.y(), velocity.z()) != null) {
+                     lastChip = velocity;
+                     chips++;
+                     continue;
+                  }
+               }
             }
             if (kind != null && pieces[kind.ordinal()] != null) {
                boolean pane = (kind == DebrisKind.SHARD || kind == DebrisKind.SLIVER) && family != DebrisKind.Family.GLASS;
@@ -430,7 +441,7 @@ public final class ImpactParticles {
                if (blossom) {
                   int texel = cherry.color(random.nextInt(cherry.size()));
                   rgb = DebrisKind.foliageColor(texel, color);
-                  // The diagonal two-pixel mask reads as a small leaf beside single petals.
+                  // The diagonal two-pixel mask reads as a small leaf beside the broader petal mask.
                   if (CherryPalette.green(texel) && pieces[DebrisKind.LEAF_BIRCH.ordinal()] != null) {
                      kind = DebrisKind.LEAF_BIRCH;
                   }

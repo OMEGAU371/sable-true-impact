@@ -427,7 +427,7 @@ enum DebrisKind {
    }
 
    int pixels() {
-      return leaf ? 2 : this == TWIG ? 3 : this == SPARK || this == WATER_DROP ? 1 : 6;
+      return this == LEAF_CHERRY ? 3 : leaf ? 2 : this == TWIG ? 3 : this == SPARK || this == WATER_DROP ? 1 : 6;
    }
 
    float halfWidth() {
