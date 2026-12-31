@@ -1,17 +1,48 @@
 # True Impact
 
-**Physics-based structural damage for [Sable](https://github.com/ryanhcode/sable) — damage thresholds derived from real block data, mutual structure-vs-structure damage, and energy-driven terrain penetration.**
+**Structural damage for [Sable](https://github.com/ryanhcode/sable) · 为 Sable 物理结构与地形加入碰撞破坏**
 
-NeoForge 1.21.1 · Java 21 · Mod ID: `true_impact` · Current: `0.6.1-delta`
+[![Download 0.6.1-delta](https://img.shields.io/badge/Download-0.6.1--delta-26834a)](https://github.com/OMEGAU371/sable-true-impact/releases/latest)
+[![Discord](https://img.shields.io/badge/Discord-Join-5865F2)](https://discord.com/invite/QrRpR8XMHs)
+**QQ 交流群 / QQ Group** · `775113798` · [Changelog / 更新日志](CHANGELOG.md)
 
-💬 **QQ 交流群 / QQ Group:`775113798`** | **Discord:`https://discord.com/invite/QrRpR8XMHs`** — bugs, feedback, discussion welcome / 欢迎反馈问题、交流想法
+Minecraft 1.21.1 · NeoForge 21.1.228+ · Java 21 · Sable 2.0.7 (tested / 实测) · Mod ID `true_impact`
 
-<img width="2672" height="1024" alt="TICOVER" src="https://github.com/user-attachments/assets/99aa9a21-0592-42d1-9043-d6e72821609a" />
+<img width="2672" height="1024" alt="True Impact" src="https://github.com/user-attachments/assets/99aa9a21-0592-42d1-9043-d6e72821609a" />
 
----
+## In game · 实机展示
 
-<details open>
-<summary><b>English</b> (click to collapse)</summary>
+![Three moving structures punching through stained glass / 三组物理结构击穿彩色玻璃](docs/gameplay/glass.gif)
+
+**0.6.1-delta · Slow motion / 慢放**
+
+Watch the blocks after they clear the glass. Breaking the wall costs energy. If the opening is wide enough, the remaining energy carries the structure forward.
+
+看重物穿过玻璃后的轨迹。击碎玻璃会消耗能量，缺口足够大时，重物还能靠剩余动能继续前进。
+
+| Concrete powder · 混凝土粉末 | Cake · 蛋糕 |
+|:---:|:---:|
+| ![Coloured dust plumes / 彩色粉尘翻涌](docs/gameplay/powder.gif) | ![Crumbs, icing and cherries / 蛋糕屑、奶油和樱桃](docs/gameplay/cake.gif) |
+
+**0.6 particle showcase · 粒子实拍**
+
+Each colour of concrete powder kicks up its own dust. Break a cake and watch the crumbs bounce while the icing sticks to surfaces.
+
+不同颜色的混凝土粉末扬起各自的尘云。敲碎蛋糕，能看见碎屑弹起，奶油则会黏在表面上。
+
+## Quick start · 快速上手
+
+1. Install NeoForge and Sable, then put the [True Impact JAR](https://github.com/OMEGAU371/sable-true-impact/releases/latest) in `mods/`. Replace older copies. For multiplayer, use the same version on the server and clients. Create is optional.<br>
+   安装 NeoForge 和 Sable，将 [True Impact 发布包](https://github.com/OMEGAU371/sable-true-impact/releases/latest)中的 JAR 放进 `mods/`，移除旧版。联机时服务端与客户端使用同一版本。机械动力为可选依赖。
+2. In a test world, drop a Sable structure onto glass, then try the same drop onto stone. Change the angle to see how the first point of contact affects the break.<br>
+   在测试世界里，让同一个 Sable 结构从相同高度分别砸向玻璃和石头。再让它倾斜着地，观察裂口从哪里开始。
+3. Tune particles locally in `config/true_impact-client.toml` under `[particles]`. Server damage settings live in `config/true_impact-server.toml`.<br>
+   在客户端配置的 `[particles]` 中调节粒子效果。要修改破坏强度，请调整服务端配置。
+
+## Guide · 使用指南
+
+<details>
+<summary><b>English · Physics, materials, commands and configuration</b></summary>
 
 ## Features
 
@@ -507,7 +538,7 @@ reviewed and released only after multiple rounds of testing.
 </details>
 
 <details>
-<summary><b>中文</b>(点击展开)</summary>
+<summary><b>中文 · 物理机制、材料特效、命令与配置</b></summary>
 
 ## 功能
 
