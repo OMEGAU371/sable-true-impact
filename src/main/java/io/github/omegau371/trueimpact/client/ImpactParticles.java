@@ -81,6 +81,8 @@ public final class ImpactParticles {
    private int lastColor;
    private TextureAtlasSprite lastLeaves;
    private int leafColor;
+   private TextureAtlasSprite cherrySprite;
+   private final CherryPalette cherry = new CherryPalette();
    private final FractureDust.Budget rockBudget = new FractureDust.Budget();
    private int souls;
    private TextureAtlasSprite lastGlass;
@@ -380,6 +382,13 @@ public final class ImpactParticles {
                if (natural || masonry || hardware || composter || family == DebrisKind.Family.DEFAULT) {
                   color = sampleColor(chip.dustSprite(), 16);
                   biome = mc.getBlockColors().getColor(state, level, position, 0);
+               } else if (kind == DebrisKind.LEAF_CHERRY) {
+                  if (cherrySprite != chip.dustSprite()) {
+                     cherrySprite = chip.dustSprite();
+                     cherry.read(cherrySprite.contents().width(), cherrySprite.contents().height(),
+                        (x0, y0) -> cherrySprite.getPixelRGBA(0, x0, y0));
+                  }
+                  color = mc.getBlockColors().getColor(state, level, position, 0);
                } else if (family == DebrisKind.Family.FOLIAGE) {
                   if (lastLeaves != chip.dustSprite()) {
                      lastLeaves = chip.dustSprite();
@@ -417,7 +426,17 @@ public final class ImpactParticles {
                int rgb = kind == DebrisKind.WATER_DROP ? waterTint : pane ? 0xaad1d7 : color;
                if (kind.devicePart && device != null) rgb = device.tint(kind, color);
                if (kind == DebrisKind.HONEY_DROP || kind == DebrisKind.HONEY_BEAD) rgb = WallFilm.HONEY.rgb;
+               boolean blossom = kind == DebrisKind.LEAF_CHERRY;
+               if (blossom) {
+                  int texel = cherry.color(random.nextInt(cherry.size()));
+                  rgb = DebrisKind.foliageColor(texel, color);
+                  // The diagonal two-pixel mask reads as a small leaf beside single petals.
+                  if (CherryPalette.green(texel) && pieces[DebrisKind.LEAF_BIRCH.ordinal()] != null) {
+                     kind = DebrisKind.LEAF_BIRCH;
+                  }
+               }
                chip.shape(kind, rgb);
+               if (blossom) chip.setTint(rgb);
                if (GenericFragments.isGeneric(kind)) chip.setTint(GenericFragments.tint(color, biome));
                if (natural && kind != DebrisKind.WATER_DROP) chip.setTint(NaturalFragments.tint(id.getPath(), properties, kind, color, biome));
                if (hardware) chip.setTint(HardwareFragments.tint(id.getPath(), properties, kind, color));

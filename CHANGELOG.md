@@ -6,6 +6,13 @@ Version scheme: `MAJOR.MINOR.PATCH-PHASE[-build]`
 
 ---
 
+## [0.6.2-delta] — 2026-12-31
+
+### Changed
+
+- Cherry leaves now shed petals and occasional green leaves instead of regularly spawning twigs. The client samples individual visible texels from the active leaf texture, retaining its colour variation and adapting to resource packs.
+- 樱花树叶破碎时飘出深浅不同的花瓣和少量绿叶，取消固定出现的树枝。客户端从当前资源包的树叶贴图逐点取色，保留花叶的颜色和比例。
+
 ## [0.6.1-delta] — 2026-12-31
 
 ### Fixed

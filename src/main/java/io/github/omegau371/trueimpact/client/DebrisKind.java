@@ -589,7 +589,7 @@ enum DebrisKind {
             case MASONRY, SEDIMENT, BAMBOO -> MasonryFragments.piece(path, DeviceState.EMPTY, index);
             // A null slot retains the original TerrainParticle, including the active pack and its tint.
             case BRICKWORK -> index % 5 == 4 ? null : index % 3 == 0 ? BRICK : RUBBLE;
-            case FOLIAGE -> index % 5 == 3 ? TWIG : leaf(path);
+            case FOLIAGE -> index % 5 == 3 && !path.equals("cherry_leaves") ? TWIG : leaf(path);
             case BOARD -> index % 4 == 3 ? null : SPLINTER;
             case LOG -> switch (index % 5) {
                case 1 -> BARK;

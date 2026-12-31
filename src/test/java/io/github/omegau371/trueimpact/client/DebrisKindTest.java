@@ -9,6 +9,26 @@ import static io.github.omegau371.trueimpact.client.DebrisKind.*;
 import static org.junit.jupiter.api.Assertions.*;
 
 class DebrisKindTest {
+   @Test void cherryKeepsIndividualTexelsAndReplacesPaletteOnReload() {
+      CherryPalette palette = new CherryPalette();
+      int[] abgr = {0xffe7cbfc, 0xff2d9984, 0x00ffffff, 0xffe7cbfc};
+      palette.read(4, 1, (x, y) -> abgr[x]);
+      assertEquals(3, palette.size());
+      assertEquals(0xfccbe7, palette.color(0));
+      assertEquals(0x84992d, palette.color(1));
+      assertEquals(palette.color(0), palette.color(2));
+      assertTrue(CherryPalette.green(palette.color(1)));
+      assertFalse(CherryPalette.green(palette.color(0)));
+      palette.read(64, 64, (x, y) -> 0xff123456);
+      assertEquals(256, palette.size());
+      assertEquals(0x563412, palette.color(255));
+      palette.read(1, 1, (x, y) -> 0);
+      assertEquals(1, palette.size());
+      assertEquals(0xf7b9dc, palette.color(0));
+      assertEquals(LEAF_CHERRY, Family.FOLIAGE.piece("cherry_leaves", 3));
+      assertEquals(TWIG, Family.FOLIAGE.piece("oak_leaves", 3));
+   }
+
    private static EnumSet<DebrisKind> pieces(String block) {
       var kinds = EnumSet.noneOf(DebrisKind.class);
       var family = Family.identify(block);

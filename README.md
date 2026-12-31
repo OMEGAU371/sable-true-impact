@@ -2,7 +2,7 @@
 
 **Structural damage for [Sable](https://github.com/ryanhcode/sable) · 为 Sable 物理结构与地形加入碰撞破坏**
 
-[![Download 0.6.1-delta](https://img.shields.io/badge/Download-0.6.1--delta-26834a)](https://github.com/OMEGAU371/sable-true-impact/releases/latest)
+[![Download 0.6.2-delta](https://img.shields.io/badge/Download-0.6.2--delta-26834a)](https://github.com/OMEGAU371/sable-true-impact/releases/latest)
 [![Discord](https://img.shields.io/badge/Discord-Join-5865F2)](https://discord.com/invite/QrRpR8XMHs)
 **QQ 交流群 / QQ Group** · `775113798` · [Changelog / 更新日志](CHANGELOG.md)
 
@@ -29,6 +29,26 @@ Watch the blocks after they clear the glass. Breaking the wall costs energy. If 
 Each colour of concrete powder kicks up its own dust. Break a cake and watch the crumbs bounce while the icing sticks to surfaces.
 
 不同颜色的混凝土粉末扬起各自的尘云。敲碎蛋糕，能看见碎屑弹起，奶油则会黏在表面上。
+
+### Cherry leaves · 樱花树叶
+
+![Pink petals and small green leaves drifting from a row of cherry leaves / 樱花方块破碎后落下粉色花瓣和少量绿叶](docs/gameplay/blossoms.webp)
+
+**0.6.2-delta** · Look for the tiny green leaves among the petals. Each fragment picks a visible pixel from the cherry leaf texture. A resource pack can change both the colours and their proportions.
+
+仔细看花瓣之间飘过的小绿叶。每片碎屑都从樱花树叶贴图中抽取一个可见像素。原版贴图大约每九个像素里有一个绿色，换资源包后颜色和比例也会跟着变。
+
+### A closer look · 粒子特写
+
+| Campfire · 篝火 | Soul campfire · 灵魂篝火 |
+|:---:|:---:|
+| ![Burning embers / 炭屑和余火](docs/gameplay/ember.webp) | ![Blue soul fire / 青蓝色灵魂余焰](docs/gameplay/soulfury.webp) |
+| **Create gears · 机械动力齿轮** | **Amethyst and diamond · 紫水晶与钻石** |
+| ![Gear teeth and casing fragments / 齿牙和机壳碎片](docs/gameplay/cogs.webp) | ![Purple and blue shards / 紫色晶片和蓝色宝石碎屑](docs/gameplay/geode.webp) |
+
+Watch the last sparks fade above the campfires, then compare the chunky gear teeth with the thin crystal shards. These four clips come from the 0.6 particle tests.
+
+看两种篝火上方最后几粒火星慢慢变暗，再对比齿轮崩出的厚齿牙和晶体飞出的薄碎片。这四段取自 0.6 粒子实测。
 
 ## Quick start · 快速上手
 
@@ -284,7 +304,7 @@ Slime can bounce up to three times with diminishing height. Once settled, it kee
 shape for two ticks and melts into a puddle over the next 14 ticks.
 
 The ten vanilla leaf types use tiny masks on a 2 × 2 grid. The client samples the leaf texture
-and applies the block tint at the impact site. Cherry petals keep their pink. Flowering azalea
+and applies the block tint at the impact site. Cherry petals and small leaves sample distinct texels instead of sharing a single average colour. Flowering azalea
 uses separate shades for blossoms and leaves. A vanilla texture pixel and a bundled TI particle
 pixel both span 1/16 of a block during normal flight.
 
@@ -630,7 +650,7 @@ modParticles = ["create=generic"]
 
 固体碎片撞墙会按材质回弹。蜂蜜、黏液、水和熔岩会黏在竖直表面，沿墙下滑，留下逐渐淡出的痕迹。墙面消失后液滴会继续下落。TI 在含水方块或露出的液面附近收到足够强的撞击反馈时，会把部分碎片名额留给飞溅的水珠或熔岩滴。水珠为单像素半透明粒子，颜色取自当地群系。蜂蜜能透出背景，熔岩会逐渐变暗冷却。这四种粒子在最后一次落地后会铺成平面，最后 18 刻逐渐淡出。效果不改变地形，也不永久保存在世界里。
 
-十种原版树叶各有一张 2×2 像素的小贴图。客户端从树叶纹理取色，再应用撞击位置的方块染色。樱花保留粉色，盛开的杜鹃叶分别绘制花瓣和叶面。正常飞行时，内置粒子与原版方块的每个像素都占 1/16 格。
+十种原版树叶各有一张 2×2 像素的小贴图。客户端从树叶纹理取色，再应用撞击位置的方块染色。樱花花瓣和少量绿叶分别取色，盛开的杜鹃叶分别绘制花瓣和叶面。正常飞行时，内置粒子与原版方块的每个像素都占 1/16 格。
 
 固体碎片和火花在弹跳结束后停留一段时间，再错开下沉，各用 18 刻沉入地面。支撑被拆掉时可以继续下落。默认持续悬空 600 刻后，浮空石碎片会用 80 刻缩小消失，其他碎片用 24 刻。客户端最多保留 2,048 个非尘埃碎片。重载资源或退出世界可能提前清除粒子。
 
