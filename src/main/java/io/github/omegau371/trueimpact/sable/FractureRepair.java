@@ -48,10 +48,32 @@ public final class FractureRepair {
         return mask == 3 || mask == 12 || mask == 48;
     }
 
+    private static final java.lang.reflect.Field HEAT_STATE = resolveHeatState();
+
+    private static java.lang.reflect.Field resolveHeatState() {
+        try {
+            var f = dev.ryanhcode.sable.sublevel.plot.heat.SubLevelHeatMapManager.class.getDeclaredField("state");
+            f.setAccessible(true);
+            return f;
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
+    private static boolean isHeatMapBusy(ServerSubLevel body) {
+        if (HEAT_STATE == null || body == null || body.isRemoved()) return false;
+        try {
+            Object st = HEAT_STATE.get(body.getHeatMapManager());
+            return st != null && st != dev.ryanhcode.sable.sublevel.plot.heat.HeatMapPropagationState.IDLE;
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
     private static boolean detach(Loose hit) {
         var level = hit.level;
         var body = DamageBodies.byId(level,hit.id);
-        if (body == null || DamageBodies.state(body,hit.pos) != hit.state) return false;
+        if (body == null || isHeatMapBusy(body) || DamageBodies.state(body,hit.pos) != hit.state) return false;
         var material = DisguisedMaterialResolver.resolve(level,hit.pos,hit.state).getBlock();
         int faces = 0, matching = 0, mask = 0;
         for (Direction side : SIDES) {
@@ -73,7 +95,8 @@ public final class FractureRepair {
     public static void changed(ServerLevel level, ServerSubLevel body) {
         if (!enabled() || body.isRemoved() || pending.size() >= 512) return;
         UUID id = DamageBodies.id(body);
-        pending.putIfAbsent(id, new Job(level,id,level.getGameTime()+3));
+        // Give Sable's native SubLevelHeatMapManager time to finish its own splits before repairing.
+        pending.put(id, new Job(level, id, level.getGameTime() + 8));
     }
 
     private static boolean enabled() {
@@ -95,6 +118,10 @@ public final class FractureRepair {
             pending.remove(job.id);
             ServerSubLevel body = DamageBodies.byId(job.level, job.id);
             if (body == null) continue;
+            if (isHeatMapBusy(body)) {
+                pending.put(job.id, new Job(job.level, job.id, job.level.getGameTime() + 4));
+                continue;
+            }
             moves -= repair(job.level, body, moves);
             if (++scans >= 4 || moves == 0) break;
         }
@@ -141,6 +168,7 @@ public final class FractureRepair {
     }
 
     private static boolean move(ServerLevel level, ServerSubLevel body, List<BlockPos> group) {
+        if (body.isRemoved()) return false;
         for (var pos : group) if (!solid(DamageBodies.state(body,pos))) return false;
         try {
             var child = SubLevelAssemblyHelper.assembleBlocks(level,group.getFirst(),group,BoundingBox3i.from(group));

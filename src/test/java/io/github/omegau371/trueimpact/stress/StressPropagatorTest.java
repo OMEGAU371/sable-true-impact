@@ -183,7 +183,7 @@ class StressPropagatorTest {
     }
 
     @Test
-    void fracture_point_does_not_propagate_further() {
+    void workRemainingAfterStoneFractureCannotBreakAnotherStone() {
         // Layout: stone at (1,0,0) fractures; stone at (2,0,0) should NOT be visited
         // (fracture stops propagation)
         // 300J: (1,0,0) gets 300*0.60=180J > 100J limit → FRACTURE, stops here
@@ -196,7 +196,7 @@ class StressPropagatorTest {
 
         Set<String> pos = positions(result);
         assertTrue(pos.contains("1,0,0"), "immediate stone should fracture");
-        assertFalse(pos.contains("2,0,0"), "block behind fracture should be unreachable");
+        assertFalse(pos.contains("2,0,0"), "remaining 37 J attenuates below the second stone threshold");
     }
 
     // ── Radius limit ─────────────────────────────────────────────────────────
@@ -428,24 +428,16 @@ class StressPropagatorTest {
     }
 
     @Test
-    void firstRouteSetsStressAndLaterRoutesSkipOnlyThePropagationProbe() {
-        // Both routes reach the glass. Its two supports give a 6 J limit.
-        // The +X path arrives first with 4.8 J through stone or 6.8 J through obsidian.
+    void equalLengthRoutesMergeWithoutDuplicatingWorkOrDependingOnTraversalOrder() {
+        // At 10 J: (5 * .60 + 5 * .85) * .80 = 5.8 J, below the 6 J limit.
+        // At 11 J both contributions are necessary to exceed it.
         for (boolean stoneFirst : List.of(true, false)) {
             var layout = map(Map.of(
                     "1,0,0", stoneFirst ? MaterialClass.STONE : MaterialClass.HIGH_STRENGTH,
                     "0,1,0", stoneFirst ? MaterialClass.HIGH_STRENGTH : MaterialClass.STONE,
                     "1,1,0", MaterialClass.BRITTLE));
-            var probes = new ArrayList<FractureCandidate>();
-            var result = StressPropagator.propagate(0, 0, 0, 10, (x, y, z) -> {
-                probes.add(new FractureCandidate(x, y, z));
-                return layout.classify(x, y, z);
-            }, 5);
-            var glass = new FractureCandidate(1, 1, 0);
-            assertEquals(stoneFirst ? List.of() : List.of(glass), result);
-            // Two support probes, the first propagation probe and the actual visit.
-            assertEquals(4, Collections.frequency(probes, glass));
-            assertEquals(stoneFirst ? 42 : 38, probes.size());
+            assertTrue(StressPropagator.propagate(0,0,0,10,layout,5).isEmpty());
+            assertEquals(List.of(new FractureCandidate(1,1,0)),StressPropagator.propagate(0,0,0,11,layout,5));
         }
     }
 
@@ -454,7 +446,7 @@ class StressPropagatorTest {
         int x = (1 << 20) - 1, y = -(1 << 20);
         assertEquals(0L, StressPropagator.pack(x + 1, y, 0));
         var result = StressPropagator.propagate(x, y, 0, 100,
-                (a, b, c) -> MaterialClass.BRITTLE, 5, 1, 0, 0);
+                (a, b, c) -> MaterialClass.BRITTLE, 1, 1, 0, 0);
         // The backward face gets no stress. All other faces fracture immediately.
         assertEquals(List.of(
                 new FractureCandidate(x + 1, y, 0),

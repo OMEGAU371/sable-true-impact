@@ -37,11 +37,11 @@ public final class SubLevelShockHelper {
 
    public static double execute(ServerLevel level, ServerSubLevel sl, ServerLevelPlot plot,
                              DeferredSublevelDamageEvent event,
-                             int originX, int originY, int originZ, double speedMs, double damageScale,
+                             int originX, int originY, int originZ, double speedMs,
                              double work, List<LoadCell> supports) {
       if (!ImpactRuntimeConfig.ENABLE_BLOCK_BREAKING || !ImpactRuntimeConfig.ENABLE_STRESS_FRACTURE
             || !ImpactRuntimeConfig.ENABLE_PHYSICS_STRUCTURE_DAMAGE || sl.isRemoved()) return 0;
-      if (!(damageScale > 0) || !StructuralShock.qualifies(speedMs, work)) return 0;
+      if (!StructuralShock.qualifies(speedMs, work)) return 0;
 
       int id = sl.getRuntimeId();
       long now = level.getGameTime();
@@ -86,11 +86,16 @@ public final class SubLevelShockHelper {
       }
 
       if (cells.size() < StructuralShock.MIN_STRUCTURE_BLOCKS) return 0;
-      List<StructuralShock.Cell> victims = StructuralShock.selectFailures(
-         cells, originX, originY, originZ, speedMs, work, damageScale, supports);
-      if (victims.isEmpty()) return 0;
-
-
+      // Grid direction points out of the striking face. Propagation travels inward.
+      var wave = ImpactWave.solve(cells,originX,originY,originZ,-event.gridDirX(),-event.gridDirY(),
+         -event.gridDirZ(),speedMs,work,1.0,supports);
+      double spent = ImpactBudget.consumed(work,wave.fractureJ(),wave.dissipatedJ(),wave.residualJ());
+      List<StructuralShock.Cell> victims = wave.failures();
+      if (ImpactRuntimeConfig.LOG_PHASE3A) {
+         TrueImpactMod.LOGGER.info("[TI-WAVE] body={} cells={} rounds={} input={} fracture={} loss={} residual={} failures={}",
+            id,cells.size(),wave.rounds(),work,wave.fractureJ(),wave.dissipatedJ(),wave.residualJ(),victims.size());
+      }
+      if (victims.isEmpty()) return spent;
 
       var dropTool = TrueImpactMod.resolveDropTool(event.kImpact());
       int broken = 0;
@@ -103,7 +108,7 @@ public final class SubLevelShockHelper {
          BlockState orig = stateMap.get(key);
          if (current.isAir() || current != orig) continue;
          var be = dropTool != null && orig.hasBlockEntity() ? level.getBlockEntity(abs) : null;
-         if (!SableFeedback.destroy(level, sl, abs, coverMap.get(key), event, work / victims.size(), ImpactBurst.FAST_IMPACT)) {
+         if (!SableFeedback.destroy(level, sl, abs, coverMap.get(key), event, wave.fractureJ() / victims.size(), ImpactBurst.FAST_IMPACT)) {
             continue;
          }
          SublevelDamageAccumulator.resetChangedCover(levelKey, id, v.lx(), v.ly(), v.lz(), null,
@@ -116,6 +121,6 @@ public final class SubLevelShockHelper {
          TrueImpactMod.LOGGER.debug("[TI-SHOCK] sl={} speed={}m/s kImpact={}J shattered={}/{} cells",
             id, String.format("%.1f", speedMs), String.format("%.0f", event.kImpact()), broken, cells.size());
       }
-      return broken > 0 ? work : 0;
+      return spent;
    }
 }

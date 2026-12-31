@@ -22,6 +22,8 @@ import io.github.omegau371.trueimpact.damage.BlockDamageAccumulator;
 import dev.ryanhcode.sable.physics.config.block_properties.PhysicsBlockPropertyHelper;
 import io.github.omegau371.trueimpact.sable.ShearContacts;
 import io.github.omegau371.trueimpact.stress.SectionShear;
+import io.github.omegau371.trueimpact.stress.ImpactBudget;
+import io.github.omegau371.trueimpact.sable.SplitMotion;
 import io.github.omegau371.trueimpact.damage.BlockHardnessProfile;
 import io.github.omegau371.trueimpact.damage.BlockStrengthOverride;
 import io.github.omegau371.trueimpact.damage.BlockView;
@@ -245,7 +247,7 @@ public class TrueImpactMod {
          if (DistInfo.isSableLoaded()) StaticStressSystem.tick(event.getServer());
          if (DistInfo.isSableLoaded()) {
             FractureRepair.tick();
-            io.github.omegau371.trueimpact.sable.SplitMotion.tick(event.getServer().getTickCount());
+            SplitMotion.tick(event.getServer().getTickCount());
          }
          DamageSession.tick();
          if (DistInfo.isSableLoaded()) SableFeedback.emitSlides(event.getServer());
@@ -564,7 +566,7 @@ public class TrueImpactMod {
          BuiltInRegistries.BLOCK.getKey(material.getBlock()).toString()));
    }
 
-   private static double applyImpactShear(ServerLevel level, ServerSubLevel sl, DeferredSublevelDamageEvent event) {
+   private static double applyImpactShear(ServerLevel level, ServerSubLevel sl, DeferredSublevelDamageEvent event, double available) {
       if (!ImpactRuntimeConfig.ENABLE_IMPACT_SHEAR || !ImpactRuntimeConfig.ENABLE_STRESS_FRACTURE
             || !ImpactRuntimeConfig.ENABLE_BLOCK_BREAKING || !ImpactRuntimeConfig.ENABLE_PHYSICS_STRUCTURE_DAMAGE) return 0;
       SectionShear.Load hit = ShearContacts.take(event);
@@ -590,7 +592,7 @@ public class TrueImpactMod {
       }
       var scaled = new SectionShear.Load(hit.force() * TrueImpactConfig.effectivePhysicsStructureMultiplier(),
          hit.normal(), hit.low(), hit.high());
-      SectionShear.Cut cut = SectionShear.select(cells, scaled, event.kImpact());
+      SectionShear.Cut cut = SectionShear.select(cells, scaled, available);
       if (ImpactRuntimeConfig.LOG_PHASE3A) {
          LOGGER.info("[TI-SHEAR] sl={} cells={} force={} low={} high={} cut={}", sl.getRuntimeId(), cells.size(),
             scaled.force(), java.util.Arrays.toString(hit.low()), java.util.Arrays.toString(hit.high()), cut);
@@ -628,7 +630,17 @@ public class TrueImpactMod {
          }
 
          // Reject phantom contacts before spending any energy on a section cut.
-         double shearWork = applyImpactShear(level, sl, event);
+         if (!(event.kImpact() > 0) || !Double.isFinite(event.kImpact())) return;
+         // A single voxel cannot leave both a parent and a child. Withholding
+         // split work here would change the material's calibrated crushing threshold.
+         var bounds = sl.getPlot().getBoundingBox();
+         boolean canSplit = bounds.maxX() > bounds.minX() || bounds.maxY() > bounds.minY() || bounds.maxZ() > bounds.minZ();
+         double reserve = canSplit && event.motion() != null && ImpactRuntimeConfig.ENABLE_STRESS_FRACTURE
+            && ImpactRuntimeConfig.ENABLE_PHYSICS_STRUCTURE_DAMAGE && ImpactRuntimeConfig.ENABLE_BLOCK_BREAKING
+            ? ImpactBudget.reserve(event.kImpact(), TrueImpactConfig.effectivePhysicsStructureMultiplier()) : 0;
+         if (reserve > 0) SplitMotion.reserve(level, sl, event, reserve);
+         double available = event.kImpact() - reserve;
+         double shearWork = applyImpactShear(level, sl, event, available);
          if (sl.isRemoved()) return;
          ServerLevelPlot plot = sl.getPlot();
          EmbeddedPlotLevelAccessor accessor = plot.getEmbeddedLevelAccessor();
@@ -637,7 +649,7 @@ public class TrueImpactMod {
          int localZ = Phase3ADamage.faceAwareRound(event.cpZ());
          BlockState state = accessor.getBlockState(new BlockPos(localX, localY, localZ));
          BlockState contactState = state;
-         double effectiveKImpact = event.kImpact() - shearWork;
+         double effectiveKImpact = Math.max(0, available - shearWork);
          if (state.isAir()) {
             long ghostKey = (long)sl.getRuntimeId() << 36 ^ (long)(localX & 4095) << 24 ^ (long)(localY & 4095) << 12 ^ (long)(localZ & 4095);
             Long lastHandled = GHOST_CONTACT_LAST_HANDLED.get(ghostKey);
@@ -739,7 +751,7 @@ public class TrueImpactMod {
                      return;
                   }
 
-                  double share = ImpactRuntimeConfig.STRUCTURE_VS_STRUCTURE_SPLIT_COEFFICIENT * otherBreakJ / (myBreakJ + otherBreakJ);
+                  double share = Math.min(1, ImpactRuntimeConfig.STRUCTURE_VS_STRUCTURE_SPLIT_COEFFICIENT * otherBreakJ / (myBreakJ + otherBreakJ));
                   effectiveKImpact *= share;
                   if (ImpactRuntimeConfig.LOG_PHASE3A) {
                      LOGGER.info(
@@ -768,11 +780,13 @@ public class TrueImpactMod {
 
          // Only spend the work actually resisted by terrain, after shear and contact validation.
          double speed = StructuralShock.effectiveCrashSpeed(event);
-         if (event.otherRuntimeId() < 0 && StructuralShock.qualifies(speed, effectiveKImpact)) {
-            double scale = TrueImpactConfig.effectivePhysicsStructureMultiplier();
+         if (StructuralShock.qualifies(speed, effectiveKImpact)) {
             var supports = new ArrayList<io.github.omegau371.trueimpact.physics.LoadCell>();
             double reaction = 0;
-            if (event.surface().isEmpty()) {
+            if (event.otherRuntimeId() >= 0) {
+               // The other face has already taken its share above.
+               reaction = effectiveKImpact;
+            } else if (event.surface().isEmpty()) {
                if (terrainVictim == null) terrainVictim = findTerrainVictim(level, event);
                if (terrainVictim != null) reaction = shockReaction(level, terrainVictim.pos(), effectiveKImpact, event);
             } else {
@@ -780,14 +794,20 @@ public class TrueImpactMod {
                   BlockPos ground = new BlockPos(cell.otherX(), cell.otherY(), cell.otherZ());
                   double resisted = shockReaction(level, ground, effectiveKImpact * cell.fraction(), event);
                   if (resisted > 0) {
-                     supports.add(cell);
+                     supports.add(new io.github.omegau371.trueimpact.physics.LoadCell(cell.x(),cell.y(),cell.z(),
+                        resisted / effectiveKImpact,cell.otherX(),cell.otherY(),cell.otherZ()));
                      reaction += resisted;
                   }
                }
             }
             double spent = SubLevelShockHelper.execute(level, sl, plot, event, localX, localY, localZ,
-               speed, scale, Math.min(reaction, effectiveKImpact) * 0.65, supports);
+               speed, Math.min(reaction, effectiveKImpact) * 0.65, supports);
             effectiveKImpact -= spent;
+            if (ImpactRuntimeConfig.LOG_PHASE3A && spent > 0) {
+               LOGGER.info("[TI-BALANCE] body={} input={} splitReserve={} shear={} yield={} wave={} contact={}",
+                  sl.getRuntimeId(), event.kImpact(), reserve, shearWork, available-shearWork-spent-effectiveKImpact,
+                  spent, effectiveKImpact);
+            }
             if (sl.isRemoved() || (spent > 0 && event.surface().isEmpty() &&
                   accessor.getBlockState(new BlockPos(localX, localY, localZ)).isAir())) return;
          }
@@ -1253,7 +1273,10 @@ public class TrueImpactMod {
          if (!shear && snap.damageState() != DamageState.CRITICAL && cellK < adjustedBreakJ) {
             FractureRepair.consider(level, sl, target, state, cellK / adjustedBreakJ, event);
          }
-         return finishCellDamage(level, sl, plot, accessor, state, cellK, snap, event, shear) ? adjustedBreakJ : 0;
+         // A primary failure passes only its excess into the local wave. Neither part
+         // can subsequently restore the striker's penetration velocity.
+         boolean broken = finishCellDamage(level, sl, plot, accessor, state, cellK, snap, event, shear);
+         return broken && ImpactRuntimeConfig.ENABLE_STRESS_FRACTURE ? cellK : Math.min(cellK, adjustedBreakJ);
       }
    }
 
@@ -1292,7 +1315,8 @@ public class TrueImpactMod {
                // Opposite rails have independent contact normals. A shared representative
                // point would turn the other rail's vertical compression into lateral tearing.
                boolean floor = !event.surface().isEmpty();
-               SubLevelFractureHelper.execute(sl, accessor, level, center, localX, localY, localZ, cellK,
+               SubLevelFractureHelper.execute(sl, accessor, level, center, localX, localY, localZ,
+                  ImpactBudget.excess(cellK, snap.breakThresholdJ()),
                   floor ? localX + .5 : event.cpX() + offset, floor ? localY : event.cpY() + offset,
                   floor ? localZ + .5 : event.cpZ() + offset, event);
             }

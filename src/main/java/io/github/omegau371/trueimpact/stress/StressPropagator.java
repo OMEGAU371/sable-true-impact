@@ -2,7 +2,7 @@ package io.github.omegau371.trueimpact.stress;
 
 import io.github.omegau371.trueimpact.damage.MaterialThresholdProfile;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
-import java.util.ArrayDeque;
+import it.unimi.dsi.fastutil.longs.Long2ObjectLinkedOpenHashMap;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -17,7 +17,13 @@ public final class StressPropagator {
    private StressPropagator() {
    }
 
-   private record Pending(int x, int y, int z, double stress) {}
+   private static final class Pending {
+      final int x, y, z;
+      double stress;
+      Pending(int x, int y, int z, double stress) {
+         this.x=x; this.y=y; this.z=z; this.stress=stress;
+      }
+   }
 
    static double transmissionFactor(MaterialThresholdProfile.MaterialClass mc) {
       return switch (mc) {
@@ -77,82 +83,67 @@ public final class StressPropagator {
    public static List<StressPropagator.FractureCandidate> propagate(
       int lx, int ly, int lz, double kImpactJ, StressPropagator.BlockSampler sampler, int maxRadius, double impactDx, double impactDy, double impactDz
    ) {
+      if (!(kImpactJ > 0) || !Double.isFinite(kImpactJ) || maxRadius <= 0) return List.of();
       boolean crash = isCrashImpact(kImpactJ);
-      kImpactJ = effectiveSeed(kImpactJ);
-      if (!(kImpactJ <= 0.0) && maxRadius > 0) {
-         boolean hasDir = impactDx * impactDx + impactDy * impactDy + impactDz * impactDz > 0.001;
-         // The first admitted path owns the stress for each packed key. Keep that
-         // value with the full coordinates so the queue never has to unpack them.
-         var visited = new LongOpenHashSet();
-         var queue = new ArrayDeque<Pending>();
-
-         for (int[] d : DIRS) {
-            int nx = lx + d[0];
-            int ny = ly + d[1];
-            int nz = lz + d[2];
-            MaterialThresholdProfile.MaterialClass mc = sampler.classify(nx, ny, nz);
-            if (mc != null) {
-               double dirW = hasDir ? directionWeight(d, impactDx, impactDy, impactDz) : 1.0;
-               double s = kImpactJ * transmissionFactor(mc) * dirW;
-               if (!(s < MIN_STRESS_J) && visited.add(pack(nx, ny, nz))) {
-                  queue.add(new Pending(nx, ny, nz, s));
-               }
-            }
-         }
-
-         List<StressPropagator.FractureCandidate> candidates = new ArrayList<>();
-
-         while (!queue.isEmpty()) {
-            Pending cur = queue.remove();
-            int cx = cur.x;
-            int cy = cur.y;
-            int cz = cur.z;
-            double stress = cur.stress;
-            MaterialThresholdProfile.MaterialClass mc = sampler.classify(cx, cy, cz);
-            if (mc != null) {
-               int solidNeighbors = 0;
-
-               for (int[] nd : DIRS) {
-                  if (sampler.classify(cx + nd[0], cy + nd[1], cz + nd[2]) != null) {
-                     solidNeighbors++;
-                  }
-               }
-
-               double effectiveLimit = MaterialThresholdProfile.threshold(mc) * stressLimitMultiplier(mc) * vulnerabilityMultiplier(solidNeighbors);
-               boolean fractureEligible = mc == MaterialThresholdProfile.MaterialClass.BRITTLE || solidNeighbors <= 1 || crash && solidNeighbors <= 4;
-               if (fractureEligible && stress > effectiveLimit) {
-                  candidates.add(new StressPropagator.FractureCandidate(cx, cy, cz));
-               } else {
-                  int dx = cx - lx;
-                  int dy = cy - ly;
-                  int dz = cz - lz;
-                  if (dx * dx + dy * dy + dz * dz < maxRadius * maxRadius) {
-                     for (int[] dxx : DIRS) {
-                        int nx = cx + dxx[0];
-                        int ny = cy + dxx[1];
-                        int nz = cz + dxx[2];
-                        long nKey = pack(nx, ny, nz);
-                        if (!visited.contains(nKey)) {
-                           MaterialThresholdProfile.MaterialClass nmc = sampler.classify(nx, ny, nz);
-                           if (nmc != null) {
-                              double dirW = hasDir ? directionWeight(dxx, impactDx, impactDy, impactDz) : 1.0;
-                              double nStress = stress * transmissionFactor(nmc) * dirW;
-                              if (!(nStress < MIN_STRESS_J)) {
-                                 visited.add(nKey);
-                                 queue.add(new Pending(nx, ny, nz, nStress));
-                              }
-                           }
-                        }
-                     }
-                  }
-               }
-            }
-         }
-
-         return candidates;
-      } else {
-         return List.of();
+      double length = Math.hypot(Math.hypot(impactDx,impactDy),impactDz);
+      double[] direction = new double[6], weights = new double[6];
+      for (int i=0;i<6;i++) {
+         direction[i] = length > 0.001 && Double.isFinite(length)
+            ? directionWeight(DIRS[i],impactDx/length,impactDy/length,impactDz/length) : 1;
       }
+      var visited = new LongOpenHashSet();
+      var front = new Long2ObjectLinkedOpenHashMap<Pending>();
+      var next = new Long2ObjectLinkedOpenHashMap<Pending>();
+      List<FractureCandidate> candidates = new ArrayList<>();
+      long seed = pack(lx,ly,lz);
+      front.put(seed,new Pending(lx,ly,lz,effectiveSeed(kImpactJ)));
+      // Each frontier receives a complete round before testing thresholds. A cell can
+      // receive work from two parents but never send the same work down two branches.
+      for (int depth=0; !front.isEmpty() && depth<=maxRadius; depth++) {
+         visited.addAll(front.keySet());
+         for (Pending cur : front.values()) {
+            double work = cur.stress;
+            if (work < MIN_STRESS_J) continue;
+            int faces = 0;
+            double sum = 0;
+            for (int i=0;i<6;i++) {
+               int[] d = DIRS[i];
+               int x = cur.x+d[0], y = cur.y+d[1], z = cur.z+d[2];
+               var material = sampler.classify(x,y,z);
+               weights[i] = 0;
+               if (material == null) continue;
+               faces++;
+               if (visited.contains(pack(x,y,z))) continue;
+               weights[i] = direction[i] * transmissionFactor(material);
+               sum += direction[i];
+            }
+            if (depth > 0) {
+               var material = sampler.classify(cur.x,cur.y,cur.z);
+               if (material == null) continue;
+               double cost = MaterialThresholdProfile.threshold(material) * stressLimitMultiplier(material)
+                  * vulnerabilityMultiplier(faces);
+               if (cost > 0 && work > cost && (material == MaterialThresholdProfile.MaterialClass.BRITTLE
+                     || faces <= 1 || crash && faces <= 4)) {
+                  candidates.add(new FractureCandidate(cur.x,cur.y,cur.z));
+                  work -= cost;
+               }
+            }
+            if (depth == maxRadius || sum <= 0) continue;
+            for (int i=0;i<6;i++) {
+               double transmitted = work * weights[i] / Math.max(1,sum);
+               if (!(transmitted > 0)) continue;
+               int[] d = DIRS[i];
+               int x = cur.x+d[0], y = cur.y+d[1], z = cur.z+d[2];
+               long key = pack(x,y,z);
+               Pending target = next.get(key);
+               if (target == null) next.put(key,new Pending(x,y,z,transmitted));
+               else target.stress += transmitted;
+            }
+         }
+         front.clear();
+         var swap = front; front = next; next = swap;
+      }
+      return candidates;
    }
 
    static long pack(int x, int y, int z) {

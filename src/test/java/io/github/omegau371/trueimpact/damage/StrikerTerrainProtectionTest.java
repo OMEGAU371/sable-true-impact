@@ -76,10 +76,9 @@ class StrikerTerrainProtectionTest {
         }
     }
 
-    // ── 保留原诊断:crash cascade(根因3)────────────────────────────
-    // kImpact≥800J 时 StressPropagator crash seed cap 480J,3x3 铁板边缘块碎裂。
+    // A 480 J seed divides across the four edges. No edge can spend the whole seed.
     @Test
-    void crash_impact_shatters_connected_iron_plate() {
+    void plateSharesCrashEnergyWhileSingleIronNeckCanStillFail() {
         Map<String, MaterialClass> plate = new HashMap<>();
         for (int x = 0; x <= 2; x++) {
             for (int z = 0; z <= 2; z++) {
@@ -88,6 +87,9 @@ class StrikerTerrainProtectionTest {
         }
         List<FractureCandidate> crash = StressPropagator.propagate(
                 1, 1, 1, 1000.0, (lx, ly, lz) -> plate.get(lx + "," + ly + "," + lz), 5);
-        assertFalse(crash.isEmpty(), "crash 撞击 3x3 铁板 → 边缘块次级碎裂");
+        assertTrue(crash.isEmpty(), "90 J per edge is below the iron threshold");
+        var neck = StressPropagator.propagate(0,0,0,1000,
+            (x,y,z) -> x >= 1 && x <= 2 && y == 0 && z == 0 ? MaterialClass.METAL : null,5);
+        assertTrue(neck.contains(new FractureCandidate(1,0,0)), "A single neck carries all the work");
     }
 }

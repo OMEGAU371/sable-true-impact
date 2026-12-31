@@ -2,7 +2,7 @@
 
 **Structural damage for [Sable](https://github.com/ryanhcode/sable) · 为 Sable 物理结构与地形加入碰撞破坏**
 
-[![Download 0.6.4-delta](https://img.shields.io/badge/Download-0.6.4--delta-26834a)](https://github.com/OMEGAU371/sable-true-impact/releases/latest)
+[![Download 0.6.5-delta](https://img.shields.io/badge/Download-0.6.5--delta-26834a)](https://github.com/OMEGAU371/sable-true-impact/releases/latest)
 [![Discord](https://img.shields.io/badge/Discord-Join-5865F2)](https://discord.com/invite/QrRpR8XMHs)
 **QQ 交流群 / QQ Group** · `775113798` · [Changelog / 更新日志](CHANGELOG.md)
 
@@ -70,13 +70,19 @@ Watch the last sparks fade above the campfires, then compare the chunky gear tee
 
 ## Features
 
+### How an impact travels
+
+A severe collision sends a pulse through face-connected blocks. Walls and columns share the available work. A junction combines arrivals from the same round. Material changes reflect part of the pulse, and a free end can send an echo back through the surviving structure. Fracture and damping consume work along the way. Only the remainder can continue.
+
+The server evaluates up to 48 outward steps and one return sweep within a tick. A smaller local fracture can pass excess work up to five steps. Two colliding bodies share the relative collision budget. Separated parts share a reserve for translation and spin, including the tangential velocity at each part’s centre. These balances cover True Impact’s damage model. They do not measure the full energy of the world or replace Sable’s collision solver.
+
 ### Hard landings and loose blocks
 
 A sharp landing can break joints far from the impact. Matching blocks hold together better than mixed joints. An exposed block below its crush threshold can come loose as a physical block. This skips block entities, waterlogged blocks and straight members supported on opposite faces.
 
 When a collision record is available, newly separated bodies retain part of the lost motion at their centres, including spin. The correction is limited to 32% of the missing velocity and shares an energy cap of 8% of the recorded impact work between pieces. These are gameplay settings in the model, not measured material constants.
 
-After TI breaks a block on a body, the server gives Sable three ticks to split it, then checks the remaining plot for face-connected groups. An air gap separates groups even when Sable kept them on the same body. Diagonal contact alone does not count. The check is limited to 32,768 bounding cells, four plots and eight transfers per tick. It requires structure damage, block breaking and the stress system.
+After TI breaks a block on a body, the server waits eight ticks after the last break for Sable to split it, then checks the remaining plot for face-connected groups. An air gap separates groups even when Sable kept them on the same body. Diagonal contact alone does not count. The check is limited to 32,768 bounding cells, four plots and eight transfers per tick. It requires structure damage, block breaking and the stress system.
 
 ### Overview
 
@@ -573,13 +579,19 @@ reviewed and released only after multiple rounds of testing.
 
 ## 功能
 
+### 冲击如何传过结构
+
+强撞击产生的冲击沿相邻方块的接触面传播。遇到岔路时，墙体和柱子分摊能量。同一轮从多条路径传到接头的能量会合并。材料交界面会反射部分能量，自由端也能产生回波。断裂和阻尼扣除各自消耗，余量才能继续传播。回波不能穿过已断开的部分。
+
+服务端在一刻内完成最多 48 步向外传播和一轮回传。局部破坏的余量最多再传 5 步。两个物理结构相撞时共享相对碰撞能量。分离出的部分共享平移和旋转补偿预算，计算各自质心的切向速度。能量核算范围限于 TI 的结构伤害模型，不覆盖整个世界和 Sable 求解器。
+
 ### 高速着地与单块脱落
 
 高速着地的冲击能传到远处的接头。同种方块之间的连接比异种更牢。连接较少的边缘方块在未达到压碎阈值时也可能整块脱落，成为独立物理方块。单块脱落跳过方块实体、含水方块和两面相对支撑的杆件。
 
 有碰撞记录时，新分离的刚体会按各自质心的位置继承部分损失的平移和旋转速度。最多补回速度差的 32%，同次冲击分出的部分共用碰撞能量 8% 的补偿上限。这两个系数用于游戏调校。
 
-TI 在物理结构上破坏方块后，先留给 Sable 3 刻处理分离，再复查原刚体。隔空的部分按面连接分组，只有棱角接触不算相连。复查限包围盒 32,768 格，每刻最多查 4 个结构、转移 8 组。需开启物理结构伤害、方块破坏与应力系统。
+TI 在物理结构上破坏方块后，从最近一次破坏起留给 Sable 8 刻处理分离，再复查原刚体。隔空的部分按面连接分组，只有棱角接触不算相连。复查限包围盒 32,768 格，每刻最多查 4 个结构、转移 8 组。需开启物理结构伤害、方块破坏与应力系统。
 
 ### 总览
 

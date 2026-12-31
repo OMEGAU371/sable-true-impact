@@ -6,6 +6,17 @@ Version scheme: `MAJOR.MINOR.PATCH-PHASE[-build]`
 
 ---
 
+## [0.6.5-delta] — 2027-01-01
+
+### Changed
+
+- Route impact work through connected supports. Branches divide the pulse and merge at joints. Damping, fracture and returning waves are accounted for separately.
+- Deduct the shared split-motion reserve before damage. Carry spin and tangential velocity into same-tick secondary splits. Single-block bodies keep the full crushing budget.
+- Split one relative collision budget between both bodies. Check for disconnected islands after eight ticks and defer while Sable is still separating parts.
+- 冲击沿连接传播，分叉分流、接头合流。断裂、阻尼和回波分别计量。
+- 先扣除共享的分离动能预算，同刻二次分裂也继承旋转和切向速度。单块刚体保留完整的压碎预算。
+- 两个刚体共享一次相对碰撞的能量。最近一次破坏后等待 8 刻复查分离，Sable 仍在处理时延后。
+
 ## [0.6.4-delta] — 2026-12-31
 
 ### Changed

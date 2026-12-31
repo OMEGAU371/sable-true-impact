@@ -228,6 +228,7 @@ public final class SableImpactCapture {
                      if (hit != null) {
                         if (!sameOrder) hit = hit.reversed();
                         acc.vRelSq = hit.energySpeedSq();
+                        acc.closingSpeed = hit.closingSpeed();
                         acc.fastImpact = hit.fastImpact();
                         acc.impDirAx = hit.dx();
                         acc.impDirAy = hit.dy();
@@ -248,6 +249,7 @@ public final class SableImpactCapture {
                         double relY = vAy - vBy;
                         double relZ = vAz - vBz;
                         acc.vRelSq = relX * relX + relY * relY + relZ * relZ;
+                        acc.closingSpeed = Math.sqrt(acc.vRelSq);
                         double relSpd = Math.sqrt(acc.vRelSq);
                         if (relSpd > 1.0E-9) {
                            acc.impDirAx = relX / relSpd;
@@ -517,8 +519,10 @@ public final class SableImpactCapture {
                   && accx.contactGeomValid
                   && type == ContactType.ACTIVE_IMPACT) {
                   double eDiss = Double.isFinite(effMass) ? 0.5 * effMass * accx.vRelSq : 0.0;
+                  // One reduced-mass collision supplies two callbacks, never two complete budgets.
+                  double closingSpeed = accx.closingSpeed;
                   enqueueActiveVsActiveContact(
-                     eDiss,
+                     0.5 * eDiss,
                      serverTick,
                      levelKey,
                      accx.idA,
@@ -533,10 +537,10 @@ public final class SableImpactCapture {
                      accx.snapBRef,
                      accx.cpBx,
                      accx.cpBy,
-                     accx.cpBz, tickStartVels.get(accx.idA), accx.fastImpact
+                     accx.cpBz, tickStartVels.get(accx.idA), accx.fastImpact, closingSpeed
                   );
                   enqueueActiveVsActiveContact(
-                     eDiss,
+                     0.5 * eDiss,
                      serverTick,
                      levelKey,
                      accx.idB,
@@ -551,7 +555,7 @@ public final class SableImpactCapture {
                      accx.snapARef,
                      accx.cpAx,
                      accx.cpAy,
-                     accx.cpAz, tickStartVels.get(accx.idB), accx.fastImpact
+                     accx.cpAz, tickStartVels.get(accx.idB), accx.fastImpact, closingSpeed
                   );
                }
             }
@@ -1039,7 +1043,8 @@ public final class SableImpactCapture {
       double otherCpY,
       double otherCpZ,
       double[] before,
-      boolean fastImpact
+      boolean fastImpact,
+      double closingSpeed
    ) {
       if (Double.isFinite(kImpact) && !(kImpact <= GLOBAL_DETECTION_THRESHOLD_J)) {
          if (!Double.isNaN(cpX) && snap != null && runtimeId >= 0) {
@@ -1120,7 +1125,7 @@ public final class SableImpactCapture {
                      otherPlotCpX,
                      otherPlotCpY,
                      otherPlotCpZ,
-                     ContactMotion.capture(snap, before), List.of(), fastImpact
+                     ContactMotion.capture(snap, before), List.of(), fastImpact, closingSpeed
                   )
                );
             }
@@ -1456,6 +1461,7 @@ public final class SableImpactCapture {
       double impDirBy = Double.NaN;
       double impDirBz = Double.NaN;
       double vRelSq = 0.0;
+      double closingSpeed;
       boolean fastImpact;
       BodySnapshot snapARef = null;
       BodySnapshot snapBRef = null;

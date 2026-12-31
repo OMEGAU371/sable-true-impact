@@ -258,7 +258,12 @@ class DrivingProtectionTest {
         SableImpactCapture.process(join(side,front),42,4,bodies,before);
         var impacts = DeferredSublevelDamageQueue.drainAll();
         assertEquals(2, impacts.size());
-        assertEquals(250, impacts.getFirst().kImpact(), 1e-6);
+        // 0.5 * 5 kg reduced mass * (10 m/s)^2 is shared by both callbacks.
+        assertEquals(250, impacts.getFirst().kImpact()+impacts.getLast().kImpact(), 1e-6);
+        for (var hit : impacts) {
+            assertEquals(125, hit.kImpact(), 1e-6);
+            assertEquals(10, hit.closingSpeed(), 1e-6);
+        }
         assertEquals(1, impacts.getFirst().impactDirX());
         assertEquals(-1, impacts.getLast().impactDirX());
     }
