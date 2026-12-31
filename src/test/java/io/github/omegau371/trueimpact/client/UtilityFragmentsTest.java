@@ -246,11 +246,11 @@ class UtilityFragmentsTest {
          try (var in = getClass().getResourceAsStream(path)) {
             assertNotNull(in, path);
             var image = ImageIO.read(in);
-            assertEquals(6, image.getWidth(), path);
-            assertEquals(6, image.getHeight(), path);
+            assertEquals(kind.pixels(), image.getWidth(), path);
+            assertEquals(kind.pixels(), image.getHeight(), path);
             int pixels = 0;
-            for (int y = 0; y < 6; y++) {
-               for (int x = 0; x < 6; x++) {
+            for (int y = 0; y < kind.pixels(); y++) {
+               for (int x = 0; x < kind.pixels(); x++) {
                   int alpha = image.getRGB(x, y) >>> 24;
                   if (alpha > 0) {
                      assertEquals(255, alpha, path);

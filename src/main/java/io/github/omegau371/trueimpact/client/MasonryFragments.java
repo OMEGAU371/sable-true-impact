@@ -166,7 +166,7 @@ final class MasonryFragments {
       // A dirt icon has no grass tint and a nylium side has both crust and host in it.
       int colour = switch (kind) {
          case MAS_MOLTEN, MAS_TEAR, LAPIS_CHIP, COAL_CHUNK -> 0xffffff;
-         case FLAKE -> 0xeef7fc;
+         case FLAKE -> 0xffffff;
          case MAS_ROOT -> path.equals("packed_mud") ? 0xc5a162 : 0xb88b63;
          case MAS_TURF -> switch (path) {
             case "grass_block" -> biome == -1 ? 0x709447 : biome;

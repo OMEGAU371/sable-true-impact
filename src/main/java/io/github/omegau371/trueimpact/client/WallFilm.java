@@ -34,7 +34,8 @@ enum WallFilm {
       };
    }
 
-   float coverage() {
+   float coverage(DebrisKind kind) {
+      if (this == GEL && (kind == DebrisKind.GEL_CUBE || kind == DebrisKind.GEL_BIT)) return 0.68F;
       return this == WATER ? 0.65F : this == HONEY ? 0.66F : 1F;
    }
 

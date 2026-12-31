@@ -18,4 +18,11 @@ public abstract class DamageMoveMixin {
                                                Iterable<BlockPos> blocks, CallbackInfo ci) {
         DamageSession.moved(source, transform.getLevel(), blocks, transform::apply);
     }
+
+    @Inject(method = "assembleBlocks", at = @At("RETURN"), require = 1)
+    private static void trueImpact$trackSplit(ServerLevel level, BlockPos anchor, Iterable<BlockPos> blocks,
+            dev.ryanhcode.sable.companion.math.BoundingBox3ic bounds,
+            org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable<dev.ryanhcode.sable.sublevel.ServerSubLevel> result) {
+        io.github.omegau371.trueimpact.sable.SplitMotion.assembled(level,anchor,result.getReturnValue());
+    }
 }

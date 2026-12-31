@@ -6,6 +6,19 @@ Version scheme: `MAJOR.MINOR.PATCH-PHASE[-build]`
 
 ---
 
+## [0.6.4-delta] — 2026-12-31
+
+### Changed
+
+- Carry residual linear and angular motion into separated bodies, accounting for velocity already applied by Sable.
+- 分离的单块和整段结构继承部分平移和旋转运动，计算时扣除 Sable 已有速度。
+- Recheck disconnected islands after native splitting. Exposed blocks can detach whole below the crush threshold. Matching blocks resist separation more strongly.
+- 复查原生分离后仍然隔空相连的部分。未压碎的边缘方块可能整块脱落，同种方块之间的连接更牢。
+- High-speed landings can break connected parts of a Sable structure away from the contact. Ground confinement, glass yield, load paths and continuous timber affect which parts survive. The server limits each shock to 420 breaks and skips oversized structures.
+- Brick, slime, sculk, snow and sand have revised debris. Strong impacts can raise larger powder clouds. Sculk uses blue wisps again.
+- 高速着地时，冲击沿相连的方块传递。土层围压、玻璃承载上限、支撑路径和原木轴向影响断裂位置。单次最多破坏 420 块，超大结构跳过这一步。
+- 更新红砖、黏液、幽匿、雪和沙的碎屑。强撞击能扬起更大的粉尘，幽匿恢复蓝色微光。
+
 ## [0.6.3-delta] — 2026-12-31
 
 ### Changed

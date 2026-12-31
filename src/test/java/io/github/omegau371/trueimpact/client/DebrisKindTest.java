@@ -371,8 +371,8 @@ class DebrisKindTest {
       }
       for (var path : new String[]{"sculk", "sculk_vein", "sculk_sensor", "calibrated_sculk_sensor",
          "sculk_catalyst", "sculk_shrieker"}) {
-         assertEquals(EnumSet.of(SOUL), pieces(path));
-         assertNull(Family.identify(path).piece(path, 1));
+         assertEquals(EnumSet.of(SOUL, SCULK_CHIP), pieces(path));
+         assertNull(Family.identify(path).piece(path, 3));
       }
       for (var path : new String[]{"oak_planks", "spruce_log", "sculk", "amethyst_block", "light_gray_stained_glass"}) {
          assertFalse(Family.identify(path).shedsRockDust(true, path));
@@ -490,7 +490,16 @@ class DebrisKindTest {
                }
             }
             assertTrue(pixels > 0 && pixels <= size * size, path);
-            if (kind == LEAF_CHERRY) {
+            if (kind.snowflake()) {
+               assertEquals(3, size);
+               assertEquals(5, pixels);
+               for (int y = 0; y < 3; y++) {
+                  for (int x = 0; x < 3; x++) {
+                     boolean visible = kind == FLAKE ? x == y || x + y == 2 : x == 1 || y == 1;
+                     assertEquals(visible ? 0xffffffff : 0, image.getRGB(x, y), path);
+                  }
+               }
+            } else if (kind == LEAF_CHERRY) {
                assertEquals(3, size);
                assertEquals(5, pixels);
             } else if (kind.name().startsWith("LEAF")) {

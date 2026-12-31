@@ -2,7 +2,7 @@
 
 **Structural damage for [Sable](https://github.com/ryanhcode/sable) · 为 Sable 物理结构与地形加入碰撞破坏**
 
-[![Download 0.6.3-delta](https://img.shields.io/badge/Download-0.6.3--delta-26834a)](https://github.com/OMEGAU371/sable-true-impact/releases/latest)
+[![Download 0.6.4-delta](https://img.shields.io/badge/Download-0.6.4--delta-26834a)](https://github.com/OMEGAU371/sable-true-impact/releases/latest)
 [![Discord](https://img.shields.io/badge/Discord-Join-5865F2)](https://discord.com/invite/QrRpR8XMHs)
 **QQ 交流群 / QQ Group** · `775113798` · [Changelog / 更新日志](CHANGELOG.md)
 
@@ -69,6 +69,14 @@ Watch the last sparks fade above the campfires, then compare the chunky gear tee
 <summary><b>English · Physics, materials, commands and configuration</b></summary>
 
 ## Features
+
+### Hard landings and loose blocks
+
+A sharp landing can break joints far from the impact. Matching blocks hold together better than mixed joints. An exposed block below its crush threshold can come loose as a physical block. This skips block entities, waterlogged blocks and straight members supported on opposite faces.
+
+When a collision record is available, newly separated bodies retain part of the lost motion at their centres, including spin. The correction is limited to 32% of the missing velocity and shares an energy cap of 8% of the recorded impact work between pieces. These are gameplay settings in the model, not measured material constants.
+
+After TI breaks a block on a body, the server gives Sable three ticks to split it, then checks the remaining plot for face-connected groups. An air gap separates groups even when Sable kept them on the same body. Diagonal contact alone does not count. The check is limited to 32,768 bounding cells, four plots and eight transfers per tick. It requires structure damage, block breaking and the stress system.
 
 ### Overview
 
@@ -183,8 +191,7 @@ two shapes of shards. Stained glass and panes use the same local texture colour,
 light gray. Deepslate splits into thin plates. Cobblestone throws heavier, bouncier pieces.
 Diamond blocks shed icy blue fragments with a broad top and a pointed tip. Emerald blocks
 break into green pieces with bevelled corners. Both mix larger facets with small chips.
-Amethyst and quartz keep their slender crystal splinters. Breaking sculk can release up to
-two vanilla soul particles per packet. Each type has its own drag, weight, spin and rebound.
+Amethyst and quartz keep their slender crystal splinters. Sculk sheds dark chips and blue wisps. Each type has its own drag, weight, spin and rebound.
 These particles appear only on the client and never become item drops.
 
 Gold strips and flecks of foil fall under full gravity. Thin foil slows down more in the air.
@@ -330,7 +337,7 @@ structures. Walking and ordinary mining do not raise impact dust.
 Dust follows a swept path against collision shapes. A nearby wall can also hide a large
 cloud to avoid its edges sticking through. Sunlit dust under a moving plate samples world light.
 
-Nearby breaks in one packet can form a larger dust cloud. Dirt, sand, gravel and concrete
+Fast, energetic impacts can raise larger clouds of loose material. Dirt, sand, gravel and concrete
 powder have five sizes with twelve frames each. Rock dust appears on fracture and has
 four sizes from 8 to 32 pixels. Brittleness, toughness, ductility, block hardness and
 grain determine how easily a material produces fines. Impact energy and nearby breaks
@@ -566,6 +573,14 @@ reviewed and released only after multiple rounds of testing.
 
 ## 功能
 
+### 高速着地与单块脱落
+
+高速着地的冲击能传到远处的接头。同种方块之间的连接比异种更牢。连接较少的边缘方块在未达到压碎阈值时也可能整块脱落，成为独立物理方块。单块脱落跳过方块实体、含水方块和两面相对支撑的杆件。
+
+有碰撞记录时，新分离的刚体会按各自质心的位置继承部分损失的平移和旋转速度。最多补回速度差的 32%，同次冲击分出的部分共用碰撞能量 8% 的补偿上限。这两个系数用于游戏调校。
+
+TI 在物理结构上破坏方块后，先留给 Sable 3 刻处理分离，再复查原刚体。隔空的部分按面连接分组，只有棱角接触不算相连。复查限包围盒 32,768 格，每刻最多查 4 个结构、转移 8 组。需开启物理结构伤害、方块破坏与应力系统。
+
 ### 总览
 
 True Impact 为 Sable 物理结构和地形加入结构性伤害。材料阈值从原版方块属性推导，实际承载能力还取决于撞击方向和受力面背后的支撑。
@@ -618,7 +633,7 @@ modParticles = ["create=generic"]
 
 ### 碎片与落叶
 
-砖块会掉出小砖和碎块，木板会飞出木屑，未去皮原木还会剥落树皮和细枝。羊毛散出纤维和线团，玻璃碎成两种薄片。染色玻璃和对应玻璃板从纹理取色。深板岩剥成薄片，圆石带出更重、回弹更明显的小块。钻石块飞出宽顶尖底的冰蓝色碎片，绿宝石块飞出削角的绿色长方片，两种宝石各有自己的小碎角。紫水晶和石英块保留细长的晶体棱片。幽匿方块碎裂时，每包至多出现两个原版灵魂粒子。各类碎片的重量、阻力、旋转和回弹各不相同。它们只在客户端显示，不生成掉落物。
+砖块会掉出小砖和碎块，木板会飞出木屑，未去皮原木还会剥落树皮和细枝。羊毛散出纤维和线团，玻璃碎成两种薄片。染色玻璃和对应玻璃板从纹理取色。深板岩剥成薄片，圆石带出更重、回弹更明显的小块。钻石块飞出宽顶尖底的冰蓝色碎片，绿宝石块飞出削角的绿色长方片，两种宝石各有自己的小碎角。紫水晶和石英块保留细长的晶体棱片。幽匿方块会迸出深色碎屑和蓝色微光。各类碎片的重量、阻力、旋转和回弹各不相同。它们只在客户端显示，不生成掉落物。
 
 金卷和金箔都按完整重力下落，薄箔在空中受到的阻力更大。粗金块掉出金粒和金砂。两种金块都不会冒出铁火星。金矿石和深层金矿石仍使用原有效果。
 
@@ -662,7 +677,7 @@ modParticles = ["create=generic"]
 
 撞击处先有碎屑和贴地喷出的尘土，后方的尘团再缓慢升起。泥土成团，沙尘从中心隆起，周围散开小尘团，砂砾带出更多碎块，16 色混凝土粉末各自扬起对应颜色的粉雾。颜色取自方块的粒子贴图，随资源包变化。硬化混凝土在破裂时产生岩粉，浸水的松散方块不扬尘。撞击尘云由 TI 撞击和破坏触发，普通行走和挖掘不会扬起这种尘云。尘土沿移动路径检测碰撞，大尘团贴墙时可能提前隐藏，以免画面穿墙。移动重板下的尘土按世界位置采光。
 
-同一包内相邻的破坏会形成更大、停留更久的尘云。泥土、沙子、砂砾和混凝土粉末各有五档尺寸，每档 12 帧。岩粉只在破裂时出现，分 8、16、24、32 像素四档。脆性、韧性、延展性、方块硬度与颗粒结构共同决定材料有多容易起尘，冲击能量和邻近破坏范围也影响尘团数量和大小。相同能量下，砂岩比石头更容易起尘，深板岩更少。玻璃仍以碎片为主，木头保留木屑。烟尘与碎块共用原有的粒子预算。内置贴图的每个像素始终占 1/16 格，动画靠换帧扩散。
+粉末类方块受到高速强撞击时可以扬起更大的尘云。泥土、沙子、砂砾和混凝土粉末各有五档尺寸，每档 12 帧。岩粉只在破裂时出现，分 8、16、24、32 像素四档。脆性、韧性、延展性、方块硬度与颗粒结构共同决定材料有多容易起尘，冲击能量和邻近破坏范围也影响尘团数量和大小。相同能量下，砂岩比石头更容易起尘，深板岩更少。玻璃仍以碎片为主，木头保留木屑。烟尘与碎块共用原有的粒子预算。内置贴图的每个像素始终占 1/16 格，动画靠换帧扩散。
 
 | 贴图宽度（像素） | 8 | 16 | 24 | 32 | 48 |
 | --- | --- | --- | --- | --- | --- |

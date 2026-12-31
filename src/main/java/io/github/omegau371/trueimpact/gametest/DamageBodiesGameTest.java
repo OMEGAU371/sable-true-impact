@@ -11,6 +11,7 @@ import io.github.omegau371.trueimpact.damage.ImpactRuntimeConfig;
 import io.github.omegau371.trueimpact.damage.MaterialThresholdProfile.MaterialClass;
 import io.github.omegau371.trueimpact.damage.SublevelDamageAccumulator;
 import io.github.omegau371.trueimpact.sable.DamageBodies;
+import io.github.omegau371.trueimpact.sable.FractureRepair;
 import java.util.List;
 import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTest;
@@ -179,5 +180,37 @@ public final class DamageBodiesGameTest {
             }
         }
         helper.runAfterDelay(2, new Trial()::split);
+    }
+
+    @GameTest(batch = "ti_air_gap", templateNamespace = "sable", template = "physicstest.gravity")
+    public static void airGapSplitsOnceWithoutLosingBlocks(GameTestHelper helper) {
+        var level = helper.getLevel();
+        var container = SubLevelContainer.getContainer(level);
+        var existing = List.copyOf(container.getAllSubLevels());
+        var parent = SableTestHelper.spawnSubLevel(container,
+            SableTestHelper.absolutePosition(helper, new Vector3d(2.5, 7.5, 2.5)), blocks -> {
+                for (int y : new int[]{0,1,2,4,5}) {
+                    blocks.setBlock(new BlockPos(0,y,0), Blocks.STONE.defaultBlockState(),2);
+                }
+            });
+        try {
+            helper.assertTrue(FractureRepair.repair(level,parent,8) == 1, "Two islands stayed welded");
+            helper.assertTrue(FractureRepair.repair(level,parent,8) == 0, "Duplicate split");
+            int bodies = 0, blocks = 0;
+            for (var raw : container.getAllSubLevels()) {
+                if (existing.contains(raw) || raw.isRemoved()) continue;
+                bodies++;
+                var box = raw.getPlot().getBoundingBox();
+                for (BlockPos pos : BlockPos.betweenClosed(box.minX(),box.minY(),box.minZ(),box.maxX(),box.maxY(),box.maxZ())) {
+                    if (level.getBlockState(pos).is(Blocks.STONE)) blocks++;
+                }
+            }
+            helper.assertTrue(bodies == 2 && blocks == 5, "Expected two bodies and five conserved blocks");
+        } finally {
+            for (var raw : List.copyOf(container.getAllSubLevels())) {
+                if (!existing.contains(raw) && !raw.isRemoved()) container.removeSubLevel(raw,SubLevelRemovalReason.REMOVED);
+            }
+        }
+        helper.succeed();
     }
 }

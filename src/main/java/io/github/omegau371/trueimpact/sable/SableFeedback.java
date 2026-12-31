@@ -38,13 +38,18 @@ public final class SableFeedback {
     public static boolean destroy(ServerLevel level, ServerSubLevel body, BlockPos abs, BlockState material,
                                   DeferredSublevelDamageEvent hit, double energy, int flags) {
         if (hit != null && hit.fastImpact() && (flags & ImpactBurst.SHEAR) == 0) flags |= ImpactBurst.FAST_IMPACT;
-        return io.github.omegau371.trueimpact.network.ImpactBreak.destroy(level, abs, material,
+        boolean removed = io.github.omegau371.trueimpact.network.ImpactBreak.destroy(level, abs, material,
             DamageBodies.worldCenter(body, abs), hit == null ? null : hit.motion(),
             hit == null ? 0 : -hit.impactDirX(), hit == null ? 1 : -hit.impactDirY(),
             hit == null ? 0 : -hit.impactDirZ(), energy, flags, local -> {
                 var v = body.logicalPose().transformNormal(new org.joml.Vector3d(local.x, local.y, local.z));
                 return new Vec3(v.x(), v.y(), v.z());
             });
+        if (removed) {
+            SplitMotion.remember(level,body,hit);
+            FractureRepair.changed(level,body);
+        }
+        return removed;
     }
 
     public static void cell(ServerLevel level, ServerSubLevel body, BlockPos pos, BlockState material,

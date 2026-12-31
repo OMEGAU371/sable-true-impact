@@ -7,17 +7,17 @@ enum DebrisKind {
    //         relative weight per area, drag   bounce spin  base rest time after landing (ticks)
    BRICK(      1.15, 0.98, 0.14, 0.17F, 18),
    RUBBLE(     1.00, 0.96, 0.23, 0.25F, 14),
-   LEAF(       0.19, 0.87, 0.11F),
-   LEAF_BIRCH( 0.14, 0.86, 0.14F),
-   LEAF_SPRUCE(0.36, 0.94, 0.21F),
-   LEAF_CHERRY(0.10, 0.84, 0.09F),
-   LEAF_JUNGLE(0.28, 0.88, 0.08F),
-   LEAF_ACACIA(0.22, 0.90, 0.18F),
-   LEAF_DARK_OAK(0.26, 0.89, 0.10F),
-   LEAF_MANGROVE(0.25, 0.91, 0.13F),
-   LEAF_AZALEA(0.16, 0.86, 0.16F),
-   LEAF_FLOWERING(0.18, 0.86, 0.12F),
-   TWIG(       0.76, 0.94, 0.20, 0.26F, 19),
+   LEAF(       0.19, 0.942, 0.11F),
+   LEAF_BIRCH( 0.14, 0.940, 0.14F),
+   LEAF_SPRUCE(0.36, 0.955, 0.21F),
+   LEAF_CHERRY(0.10, 0.938, 0.09F),
+   LEAF_JUNGLE(0.28, 0.944, 0.08F),
+   LEAF_ACACIA(0.22, 0.946, 0.18F),
+   LEAF_DARK_OAK(0.26, 0.945, 0.10F),
+   LEAF_MANGROVE(0.25, 0.946, 0.13F),
+   LEAF_AZALEA(0.16, 0.940, 0.16F),
+   LEAF_FLOWERING(0.18, 0.941, 0.12F),
+   TWIG(       0.76, 0.96, 0.20, 0.26F, 19),
    SPLINTER(   0.62, 0.92, 0.23, 0.29F, 18),
    BARK(       0.53, 0.91, 0.15, 0.18F, 22),
    FIBRE(      0.15, 0.84, 0.00, 0.15F, 31),
@@ -72,6 +72,7 @@ enum DebrisKind {
    LAVA_DROP(      0.96, 0.96, 0.00, 0.12F, 25),
    LAVA_BEAD(      0.78, 0.95, 0.00, 0.14F, 20),
    LAVA_CRUST(     1.00, 0.97, 0.19, 0.22F, 17),
+   SCULK_CHIP(0.53, 0.91, 0.10, 0.18F, 17),
    SOUL(       0.20, 0.88, 0.00, 0.01F, 13),
    FLINT(      1.08, 0.97, 0.18, 0.23F, 15),
    SHAVING(    0.92, 0.97, 0.38, 0.39F, 16),
@@ -129,7 +130,7 @@ enum DebrisKind {
    QUARTZ_POINT(CRYSTAL),
    ANCIENT_PLATE(GOLD_NUGGET),
    ANCIENT_CHIP(GOLD_GRIT),
-   FLAKE(      0.13, 0.83, 0.00, 0.08F, 30),
+   FLAKE(      0.18, 0.945, 0.00, 0.08F, 30),
    RED_WIRE(FIBRE),
    RED_GRAIN(FLINT),
    RED_WARM(FIBRE),
@@ -426,7 +427,12 @@ enum DebrisKind {
       };
    }
 
+   boolean snowflake() {
+      return this == FLAKE || this == UTIL_SNOW;
+   }
+
    int pixels() {
+      if (snowflake() || this == SCULK_CHIP) return 3;
       return this == LEAF_CHERRY ? 3 : leaf ? 2 : this == TWIG ? 3 : this == SPARK || this == WATER_DROP ? 1 : 6;
    }
 
@@ -616,7 +622,7 @@ enum DebrisKind {
                case 3 -> SHAFT_PIN;
                default -> CANVAS_STRIP;
             };
-            case SCULK -> index == 0 ? SOUL : null;
+            case SCULK -> index == 0 ? SOUL : index % 4 == 3 ? null : SCULK_CHIP;
             case ROCK -> index % 3 == 0 ? FLINT : null;
             case METAL -> index % 4 == 1 ? SHAVING : null;
             case HAY -> index % 4 == 3 ? null : STRAW;

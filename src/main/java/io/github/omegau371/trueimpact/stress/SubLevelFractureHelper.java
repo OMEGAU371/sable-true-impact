@@ -73,8 +73,7 @@ public final class SubLevelFractureHelper {
          var candidates = StressPropagator.propagate(localX, localY, localZ, kImpact, sampler,
             StressPropagator.DEFAULT_MAX_RADIUS, dirX, dirY, dirZ);
 
-         // Sable queues heat-map updates for every change to air. It alone should
-         // reassemble split parts, once, with their block entities and velocities.
+         // Give native splitting the first pass. FractureRepair checks the surviving plot later.
          for (var candidate : candidates) {
             if (parent.isRemoved()) break;
             BlockPos local = new BlockPos(candidate.lx(), candidate.ly(), candidate.lz());

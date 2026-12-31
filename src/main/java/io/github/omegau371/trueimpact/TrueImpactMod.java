@@ -54,8 +54,11 @@ import io.github.omegau371.trueimpact.platform.DistInfo;
 import io.github.omegau371.trueimpact.physics.Penetration;
 import io.github.omegau371.trueimpact.physics.ProjectedFace;
 import io.github.omegau371.trueimpact.sable.SableEventBridge;
+import io.github.omegau371.trueimpact.sable.FractureRepair;
 import io.github.omegau371.trueimpact.sable.SableImpactCapture;
+import io.github.omegau371.trueimpact.stress.StructuralShock;
 import io.github.omegau371.trueimpact.stress.SubLevelFractureHelper;
+import io.github.omegau371.trueimpact.stress.SubLevelShockHelper;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -240,12 +243,18 @@ public class TrueImpactMod {
          processDamage(event);
          // Re-evaluate supports after all terrain, penetration and structure mutations this tick.
          if (DistInfo.isSableLoaded()) StaticStressSystem.tick(event.getServer());
+         if (DistInfo.isSableLoaded()) {
+            FractureRepair.tick();
+            io.github.omegau371.trueimpact.sable.SplitMotion.tick(event.getServer().getTickCount());
+         }
          DamageSession.tick();
          if (DistInfo.isSableLoaded()) SableFeedback.emitSlides(event.getServer());
          ImpactFeedback.flush();
       } finally {
          ImpactFeedback.clear();
-         if (DistInfo.isSableLoaded()) SableFeedback.clear();
+         if (DistInfo.isSableLoaded()) {
+            SableFeedback.clear();
+         }
          ImpactPerformance.finishTick();
       }
    }
@@ -757,6 +766,32 @@ public class TrueImpactMod {
             if (terrainVictim == null && Double.isFinite(event.visX())) return;
          }
 
+         // Only spend the work actually resisted by terrain, after shear and contact validation.
+         double speed = StructuralShock.effectiveCrashSpeed(event);
+         if (event.otherRuntimeId() < 0 && StructuralShock.qualifies(speed, effectiveKImpact)) {
+            double scale = TrueImpactConfig.effectivePhysicsStructureMultiplier();
+            var supports = new ArrayList<io.github.omegau371.trueimpact.physics.LoadCell>();
+            double reaction = 0;
+            if (event.surface().isEmpty()) {
+               if (terrainVictim == null) terrainVictim = findTerrainVictim(level, event);
+               if (terrainVictim != null) reaction = shockReaction(level, terrainVictim.pos(), effectiveKImpact, event);
+            } else {
+               for (var cell : event.surface()) {
+                  BlockPos ground = new BlockPos(cell.otherX(), cell.otherY(), cell.otherZ());
+                  double resisted = shockReaction(level, ground, effectiveKImpact * cell.fraction(), event);
+                  if (resisted > 0) {
+                     supports.add(cell);
+                     reaction += resisted;
+                  }
+               }
+            }
+            double spent = SubLevelShockHelper.execute(level, sl, plot, event, localX, localY, localZ,
+               speed, scale, Math.min(reaction, effectiveKImpact) * 0.65, supports);
+            effectiveKImpact -= spent;
+            if (sl.isRemoved() || (spent > 0 && event.surface().isEmpty() &&
+                  accessor.getBlockState(new BlockPos(localX, localY, localZ)).isAir())) return;
+         }
+
          if (!event.surface().isEmpty()) {
             // Broad, level compression is distributed once, without restarting the
             // point-impact 3x3 spread or drilling a penetration column at a corner.
@@ -1215,6 +1250,9 @@ public class TrueImpactMod {
             );
          }
 
+         if (!shear && snap.damageState() != DamageState.CRITICAL && cellK < adjustedBreakJ) {
+            FractureRepair.consider(level, sl, target, state, cellK / adjustedBreakJ, event);
+         }
          return finishCellDamage(level, sl, plot, accessor, state, cellK, snap, event, shear) ? adjustedBreakJ : 0;
       }
    }
@@ -1287,6 +1325,23 @@ public class TrueImpactMod {
    private static MaterialThresholdProfile.MaterialClass contactMaterial(ServerLevel level, BlockPos pos, BlockState state) {
       var material = DisguisedMaterialResolver.resolve(level, pos, state);
       return MaterialThresholdProfile.classify(BuiltInRegistries.BLOCK.getKey(material.getBlock()).toString());
+   }
+
+   private static double shockReaction(ServerLevel level, BlockPos pos, double work, DeferredSublevelDamageEvent event) {
+      if (!(work > 0) || !level.hasChunkAt(pos)) return 0;
+      BlockState state = level.getBlockState(pos);
+      if (state.isAir() || state.getCollisionShape(level, pos).isEmpty()) return 0;
+      var cover = DisguisedMaterialResolver.resolve(level, pos, state);
+      var id = BuiltInRegistries.BLOCK.getKey(cover.getBlock()).toString();
+      var material = MaterialThresholdProfile.classify(id);
+      if (material == MaterialThresholdProfile.MaterialClass.BRITTLE)
+         return Math.min(work, MaterialThresholdProfile.threshold(material) * MaterialThresholdProfile.breakMultiplier(material));
+      if (material != MaterialThresholdProfile.MaterialClass.SOFT_SOIL) return work;
+      double crack = BlockHardnessProfile.crackThresholdJ(cover.getDestroySpeed(level, pos),
+         cover.getBlock().getExplosionResistance(), id);
+      double[] neighbors = ImpactMaterials.neighborCracks(level, pos, 1);
+      double confinement = ConfinementFactor.compute(neighbors, crack, event.impactDirX(), event.impactDirY(), event.impactDirZ());
+      return StructuralShock.soilReaction(work, confinement);
    }
 
    private record TerrainVictim(
@@ -1632,6 +1687,7 @@ public class TrueImpactMod {
    }
 
    private void onServerStopped(ServerStoppedEvent event) {
+      if (DistInfo.isSableLoaded()) { SubLevelShockHelper.clear(); FractureRepair.clear(); }
       DamageSession.close(event.getServer());
       // A diagnostic reset must not erase persistent gameplay damage.
       BlockDamageAccumulator.clear();

@@ -8,6 +8,16 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class FragmentDynamicsTest {
    @Test
+   void slimeIsTranslucentWithoutChangingGlueOrWater() {
+      for (var kind : new DebrisKind[]{GEL_BIT, GEL_CUBE}) {
+         assertEquals(0.68F, WallFilm.of(kind).coverage(kind));
+      }
+      assertEquals(1F, WallFilm.of(SIM_GLUE).coverage(SIM_GLUE));
+      assertEquals(0.65F, WallFilm.of(WATER_DROP).coverage(WATER_DROP));
+      assertEquals(0.66F, WallFilm.of(HONEY_DROP).coverage(HONEY_DROP));
+   }
+
+   @Test
    void aFullBurstOfWetDropsHasDistinctSubpixelDepths() {
       var heights = new java.util.HashSet<Float>();
       for (int i = 0; i < 72; i++) {

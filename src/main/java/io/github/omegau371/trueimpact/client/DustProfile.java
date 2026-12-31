@@ -9,6 +9,7 @@ enum DustProfile {
    SAND("sand",          3, 1.53, 0.43, 0.88, 0.04),
    GRAVEL("gravel",      0, 1.09, 0.75, 0.83, 0.13),
    POWDER("powder",      5, 0.96, 0.96, 0.88, 0.02),
+   SNOW("powder",        5, 1.08, 0.56, 0.86, 0.018),
    // Use the powder cloud's shaded billows at their native resolutions, with a separate charge ramp.
    REDSTONE("powder",    2, 0.97, 0.79, 0.87, 0.025),
    ROCK("rock",          0, 0.54, 0.23, 0.76, 0.15);
@@ -98,8 +99,8 @@ enum DustProfile {
    }
 
    static float opacity(float t) {
-      // A compact, darker burst under the chips, then a thinning cloud.
-      return 0.74F * Math.min(1, 0.55F + 4 * t) * (1 - t * t);
+      // A compact, denser burst under the chips, then a thinning cloud.
+      return 0.82F * Math.min(1, 0.65F + 3.8F * t) * (1 - t * t);
    }
 
    static FragmentMotion toSurface(double x, double y, double z, FragmentMotion normal) {

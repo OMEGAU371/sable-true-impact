@@ -295,3 +295,40 @@ idea {
         downloadJavadoc = true
     }
 }
+
+// Keep material hue in the sampled block texel. Store the original relief in mask coverage.
+def maskSource = layout.projectDirectory.dir('src/main/resources/assets/true_impact/textures/particle')
+def maskOutput = layout.buildDirectory.dir('generated/resources/materialMasks')
+def makeMaterialMasks = tasks.register('makeMaterialMasks') {
+    def sprites = maskSource.asFileTree.matching {
+        include 'impact/sand_*.png', 'impact/rock_*.png', 'impact/powder_*.png'
+        ['brick', 'rubble', 'gel_cube', 'gel_bit', 'mas_sand', 'mas_fines'].each { name ->
+            include "impact/debris/${name}.png"
+        }
+    }
+    inputs.files(sprites).withPathSensitivity(PathSensitivity.RELATIVE)
+    outputs.dir(maskOutput)
+    doLast {
+        def root = maskOutput.get().dir('assets/true_impact/textures/particle/neutral')
+        sprites.each { file ->
+            def image = javax.imageio.ImageIO.read(file)
+            def mask = new java.awt.image.BufferedImage(image.width, image.height, java.awt.image.BufferedImage.TYPE_INT_ARGB)
+            boolean isPowder = file.name.startsWith('powder_')
+            for (int y = 0; y < image.height; y++) {
+                for (int x = 0; x < image.width; x++) {
+                    int pixel = image.getRGB(x, y)
+                    int a = (pixel >>> 24)
+                    int shade = ((pixel >> 8) & 255)
+                    int alpha = isPowder
+                        ? Math.min(255, Math.max(0, (a * Math.max(0, shade - 75)).intdiv(175)))
+                        : ((a * (128 + (shade >> 1))).intdiv(255))
+                    mask.setRGB(x, y, (alpha << 24) | 0xffffff)
+                }
+            }
+            def out = root.file(maskSource.asFile.toPath().relativize(file.toPath()).toString()).asFile
+            out.parentFile.mkdirs()
+            javax.imageio.ImageIO.write(mask, 'png', out)
+        }
+    }
+}
+sourceSets.main.resources.srcDir makeMaterialMasks

@@ -6,6 +6,25 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 class FractureDustTest {
+   @Test void ordinaryLooseBreaksLeaveMostSlotsForFragments() {
+      assertEquals(0, FractureDust.gentleAmount(false, 30, 12));
+      assertEquals(0, FractureDust.gentleAmount(true, 2, 2));
+      assertEquals(1, FractureDust.gentleAmount(true, 4, 4));
+      assertEquals(1, FractureDust.gentleAmount(true, 24, 1));
+      assertEquals(5, FractureDust.gentleAmount(true, 30, 12));
+   }
+
+   @Test void onlyFastEnergeticBreaksCanProduceLargeLooseClouds() {
+      for (var p : new DustProfile[]{DustProfile.SAND, DustProfile.POWDER, DustProfile.SNOW, DustProfile.GRAVEL, DustProfile.DIRT}) {
+         assertTrue(FractureDust.gentle(p, true, false, 8500));
+         assertTrue(FractureDust.gentle(p, true, true, 1999));
+         assertTrue(FractureDust.gentle(p, false, true, 8500));
+         assertFalse(FractureDust.gentle(p, true, true, 2000));
+      }
+      assertFalse(FractureDust.gentle(DustProfile.ROCK, true, false, 800));
+      assertFalse(FractureDust.gentle(DustProfile.REDSTONE, true, false, 800));
+   }
+
    private static FractureDust sample(String id, float hardness, double energy, double area) {
       return FractureDust.plan(DustProfile.ROCK, Family.identify("minecraft", id), id,
          MaterialClass.STONE, hardness, 6, energy, area);

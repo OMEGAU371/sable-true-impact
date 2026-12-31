@@ -36,9 +36,9 @@ final class WallStreak {
    }
 
    void render(VertexConsumer out, TextureAtlasSprite white, float x, float y, float z, float length,
-               float ticks, int light, int rgb) {
+               float ticks, int light, int rgb, DebrisKind kind) {
       if (white == null || length <= 0.001F) return;
-      float opacity = film.opacity(ticks) * film.coverage();
+      float opacity = film.opacity(ticks) * film.coverage(kind);
       float half = 1 / 32F;
       float u = (white.getU0() + white.getU1()) * 0.5F;
       float v = (white.getV0() + white.getV1()) * 0.5F;

@@ -41,6 +41,16 @@ record FractureDust(DustProfile.Size size, double fraction) {
       return new FractureDust(size, Math.min(0.29, fines * (0.055 + 0.124 * impact + 0.05 * area)));
    }
 
+   static int gentleAmount(boolean broken, int count, int budget) {
+      if (!broken || count <= 2) return 0;
+      return Math.min(Math.min(5, Math.max(1, count / 4)), Math.min(budget, count - 2));
+   }
+
+   static boolean gentle(DustProfile profile, boolean broken, boolean fast, double energy) {
+      return (profile == DustProfile.SAND || profile == DustProfile.POWDER || profile == DustProfile.SNOW
+         || profile == DustProfile.GRAVEL || profile == DustProfile.DIRT) && !(broken && fast && energy >= 2000);
+   }
+
    static double friability(double brittleness, double toughness, double ductility) {
       return brittleness * (1 - toughness) * (1 - 0.5 * ductility);
    }

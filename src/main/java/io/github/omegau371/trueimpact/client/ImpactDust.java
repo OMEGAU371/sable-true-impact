@@ -38,6 +38,9 @@ import net.neoforged.neoforge.common.Tags;
 public final class ImpactDust extends TextureSheetParticle {
    private static final TextureAtlasSprite[][][] sprites =
       new TextureAtlasSprite[DustProfile.values().length][Size.values().length][];
+   private static final TextureAtlasSprite[][][] neutral =
+      new TextureAtlasSprite[DustProfile.values().length][Size.values().length][];
+   private final boolean matched;
    private final Size size;
    private final FragmentMotion surface;
    private boolean escaping;
@@ -54,15 +57,19 @@ public final class ImpactDust extends TextureSheetParticle {
       if (!TextureAtlas.LOCATION_PARTICLES.equals(atlas.location())) return;
       for (DustProfile profile : DustProfile.values()) {
          for (Size size : Size.values()) {
-            if (profile.supports(size)) sprites[profile.ordinal()][size.ordinal()] = loadFrames(atlas, profile, size);
+            if (!profile.supports(size)) continue;
+            sprites[profile.ordinal()][size.ordinal()] = loadFrames(atlas, profile, size, "");
+            if (profile == DustProfile.SAND || profile == DustProfile.ROCK || profile == DustProfile.SNOW) {
+               neutral[profile.ordinal()][size.ordinal()] = loadFrames(atlas, profile, size, "neutral/");
+            }
          }
       }
    }
 
-   private static TextureAtlasSprite[] loadFrames(TextureAtlas atlas, DustProfile profile, Size size) {
+   private static TextureAtlasSprite[] loadFrames(TextureAtlas atlas, DustProfile profile, Size size, String prefix) {
       var frames = new TextureAtlasSprite[DustProfile.FRAMES];
       for (int i = 0; i < frames.length; i++) {
-         var id = ResourceLocation.fromNamespaceAndPath("true_impact", profile.texture(size, i));
+         var id = ResourceLocation.fromNamespaceAndPath("true_impact", prefix + profile.texture(size, i));
          frames[i] = atlas.getSprite(id);
          if (frames[i].contents().name().equals(MissingTextureAtlasSprite.getLocation())) return null;
       }
@@ -71,6 +78,7 @@ public final class ImpactDust extends TextureSheetParticle {
 
    static DustProfile profile(BlockState state) {
       if (state.is(BlockTags.CONCRETE_POWDER) || state.getBlock() instanceof ConcretePowderBlock) return DustProfile.POWDER;
+      if (state.is(Blocks.SNOW_BLOCK) || state.is(Blocks.SNOW) || state.is(Blocks.POWDER_SNOW)) return DustProfile.SNOW;
       if (state.is(BlockTags.SAND) || state.is(Blocks.SOUL_SAND)) return DustProfile.SAND;
       if (state.is(Tags.Blocks.GRAVELS) || state.is(Blocks.SUSPICIOUS_GRAVEL)) return DustProfile.GRAVEL;
       if (state.is(Blocks.DIRT_PATH) || state.is(Blocks.FARMLAND) || state.is(Blocks.SOUL_SOIL)) return DustProfile.DIRT;
@@ -83,11 +91,12 @@ public final class ImpactDust extends TextureSheetParticle {
       return sprites[profile.ordinal()][size.ordinal()] != null;
    }
 
-   ImpactDust(ClientLevel level, DustProfile profile, double x, double y, double z, int color,
+   ImpactDust(ClientLevel level, DustProfile profile, boolean match, double x, double y, double z, int color,
               FragmentMotion velocity, FragmentMotion acceleration, Size size, FragmentMotion surface, int charge,
               io.github.omegau371.trueimpact.ParticleSettings settings) {
       super(level, x, y, z);
       this.profile = profile;
+      matched = (match || profile == DustProfile.SNOW) && neutral[profile.ordinal()][size.ordinal()] != null;
       this.size = size;
       this.surface = surface;
       this.charge = charge;
@@ -102,12 +111,14 @@ public final class ImpactDust extends TextureSheetParticle {
       setParticleSpeed(velocity.x(), velocity.y(), velocity.z());
       if (profile == DustProfile.REDSTONE) {
          updateCharge();
+      } else if (profile == DustProfile.SNOW) {
+         setColor(1F, 1F, 1F);
       } else {
-         float light = (1.06F + random.nextFloat() * 0.18F) / 255;
+         float light = (matched ? 1F : 1.06F + random.nextFloat() * 0.18F) / 255;
          setColor(Math.min(1, (color >> 16 & 255) * light), Math.min(1, (color >> 8 & 255) * light),
             Math.min(1, (color & 255) * light));
       }
-      setSprite(sprites[profile.ordinal()][size.ordinal()][0]);
+      setSprite((matched ? neutral : sprites)[profile.ordinal()][size.ordinal()][0]);
       setAlpha(opacity(0));
    }
 
@@ -116,7 +127,7 @@ public final class ImpactDust extends TextureSheetParticle {
       xo = x;
       yo = y;
       zo = z;
-      var frames = sprites[profile.ordinal()][size.ordinal()];
+      var frames = (matched ? neutral : sprites)[profile.ordinal()][size.ordinal()];
       if (++age >= lifetime || frames == null) {
          remove();
          return;
@@ -143,8 +154,9 @@ public final class ImpactDust extends TextureSheetParticle {
    }
 
    private float opacity(float progress) {
-      if (profile == DustProfile.REDSTONE) return DustProfile.opacity(progress) * 0.68F;
-      return DustProfile.opacity(progress) * (profile == DustProfile.ROCK ? 0.60F : 1F);
+      if (profile == DustProfile.REDSTONE) return DustProfile.opacity(progress) * 0.74F;
+      if (profile == DustProfile.SNOW) return DustProfile.opacity(progress) * 0.86F;
+      return DustProfile.opacity(progress) * (profile == DustProfile.ROCK ? 0.68F : 1F);
    }
 
    // A swept ray also sees Sable plots. A plot hit is in storage coordinates, so never
