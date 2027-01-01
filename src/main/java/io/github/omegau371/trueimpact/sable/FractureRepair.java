@@ -19,8 +19,8 @@ import net.minecraft.world.level.block.LiquidBlock;
 /** Re-read live plots after native splitting. Never recreate a block from a cached snapshot. */
 public final class FractureRepair {
     private FractureRepair() {}
-    private record Job(ServerLevel level, UUID id, long due) {}
-    private static final Map<UUID, Job> pending = new LinkedHashMap<>();
+
+    private static final RepairQueue<ServerLevel> pending = new RepairQueue<>();
     private static final Direction[] SIDES = Direction.values();
     private static final int LIMIT = 32768;
 
@@ -93,10 +93,10 @@ public final class FractureRepair {
     }
 
     public static void changed(ServerLevel level, ServerSubLevel body) {
-        if (!enabled() || body.isRemoved() || pending.size() >= 512) return;
+        if (!enabled() || body.isRemoved()) return;
         UUID id = DamageBodies.id(body);
         // Give Sable's native SubLevelHeatMapManager time to finish its own splits before repairing.
-        pending.put(id, new Job(level, id, level.getGameTime() + 8));
+        pending.changed(id, level, level.getGameTime());
     }
 
     private static boolean enabled() {
@@ -113,16 +113,16 @@ public final class FractureRepair {
             loose.clear();
             for (Loose hit : attempts) if (detach(hit) && --moves == 0) return;
         }
-        for (Job job : List.copyOf(pending.values())) {
-            if (job.due > job.level.getGameTime()) continue;
-            pending.remove(job.id);
-            ServerSubLevel body = DamageBodies.byId(job.level, job.id);
+        for (var job : pending.snapshot()) {
+            ServerLevel level = job.level();
+            if (!pending.take(job,level.getGameTime())) continue;
+            ServerSubLevel body = DamageBodies.byId(level,job.id());
             if (body == null) continue;
             if (isHeatMapBusy(body)) {
-                pending.put(job.id, new Job(job.level, job.id, job.level.getGameTime() + 4));
+                pending.busy(job,level.getGameTime());
                 continue;
             }
-            moves -= repair(job.level, body, moves);
+            moves -= repair(level, body, moves);
             if (++scans >= 4 || moves == 0) break;
         }
     }

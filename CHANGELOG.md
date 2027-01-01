@@ -6,6 +6,13 @@ Version scheme: `MAJOR.MINOR.PATCH-PHASE[-build]`
 
 ---
 
+## [0.6.6-delta] — 2027-01-01
+
+### Fixed
+
+- Repeated breaks no longer postpone the first connectivity check indefinitely. Busy Sable splits still retry after four ticks.
+- 持续掉块不会反复推迟首次连通性复查。Sable 正在拆分时仍会等待 4 刻再试。
+
 ## [0.6.5-delta] — 2027-01-01
 
 ### Changed
