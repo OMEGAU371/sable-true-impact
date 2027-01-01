@@ -10,6 +10,7 @@ import io.github.omegau371.trueimpact.command.DamageCommand;
 import io.github.omegau371.trueimpact.command.GameplayModeCommand;
 import io.github.omegau371.trueimpact.command.PerfCommand;
 import io.github.omegau371.trueimpact.command.StressCommand;
+import io.github.omegau371.trueimpact.glue.GlueContent;
 import io.github.omegau371.trueimpact.sable.StaticStressSystem;
 import io.github.omegau371.trueimpact.storage.DamageSession;
 import io.github.omegau371.trueimpact.damage.GameplayMode;
@@ -168,6 +169,7 @@ public class TrueImpactMod {
    }
 
    public TrueImpactMod(IEventBus modBus, ModContainer container) {
+      GlueContent.register(modBus);
       container.registerConfig(Type.SERVER, TrueImpactConfig.SPEC);
       container.registerConfig(Type.CLIENT, ParticleConfig.SPEC);
       LOGGER.info("True Impact {} initializing", TrueImpactVersion.VERSION);

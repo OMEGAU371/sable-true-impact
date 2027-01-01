@@ -386,7 +386,8 @@ public final class TrueImpactConfig {
          .define("stressPlayerBuiltStructures", false);
       STRESS_CHECK_INTERVAL_TICKS = b.comment("Minimum interval between scans of each body in server ticks.")
          .defineInRange("stressCheckIntervalTicks", 20, 5, 200);
-      STRESS_MAX_BLOCKS_PER_TICK = b.comment("Server-wide bounding-box cell budget per tick. Bodies above 4096 cells are skipped.")
+      STRESS_MAX_BLOCKS_PER_TICK = b.comment("Server-wide bounding-box cell budget per tick for scheduled scans.",
+            "Operator inspections share a separate allowance of the same size. Bodies above 4096 cells are skipped.")
          .defineInRange("stressMaxBlocksPerTick", 8192, 64, 32768);
       STRESS_BRITTLE_MATERIAL_SCALE = b.comment("Static stress multiplier for brittle blocks. Higher values weaken them.")
          .defineInRange("stressBrittleMaterialScale", 1.0, 0.1, 10.0);

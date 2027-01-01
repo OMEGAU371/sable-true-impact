@@ -9,6 +9,7 @@ import io.github.omegau371.trueimpact.damage.DisguisedMaterialResolver;
 import io.github.omegau371.trueimpact.damage.ImpactRuntimeConfig.StaticStress;
 import io.github.omegau371.trueimpact.damage.MaterialThresholdProfile;
 import io.github.omegau371.trueimpact.damage.MaterialThresholdProfile.MaterialClass;
+import io.github.omegau371.trueimpact.stress.JointShape;
 import io.github.omegau371.trueimpact.stress.SupportStress;
 import java.util.ArrayList;
 import net.minecraft.core.BlockPos;
@@ -24,8 +25,9 @@ import org.joml.Vector3d;
 final class StaticStressScan {
    private StaticStressScan() {}
 
-   record Result(String status, int blocks, int supports, long geometry, SupportStress.Peak peak, double ratio) {
-      static Result skipped(String why) { return new Result(why, 0, 0, 0, null, 0); }
+   record Result(String status, int blocks, int supports, long geometry, SupportStress.Peak peak, double ratio,
+                 SupportStress.Snapshot sample) {
+      static Result skipped(String why) { return new Result(why, 0, 0, 0, null, 0, null); }
    }
 
    static int cost(ServerSubLevel body) {
@@ -36,7 +38,7 @@ final class StaticStressScan {
       return (int)(dx * dy * dz);
    }
 
-   static Result read(ServerSubLevel body, StaticStress settings, int volume) {
+   static Result read(ServerSubLevel body, StaticStress settings, int volume, boolean collectJoints) {
       if (SableEventBridge.staffProtected(body)) return Result.skipped("held");
       var handle = RigidBodyHandle.of(body);
       if (handle == null || !handle.isValid()) return Result.skipped("inactive");
@@ -78,11 +80,12 @@ final class StaticStressScan {
                double contact = solidBelow ? 0 : terrain.supportFraction(lx, ly, lz, shape);
                if (!terrain.complete()) return Result.skipped("incomplete");
                solidBelow = shape == Shapes.block();
+               JointShape joint = jointShape(shape);
                var material = DisguisedMaterialResolver.resolve(level, pos, state);
                var mc = MaterialThresholdProfile.classify(BuiltInRegistries.BLOCK.getKey(material.getBlock()).toString());
                double capacity = TrueImpactMod.jointCapacity(level, pos, state, material);
                if (Double.isFinite(capacity)) {
-                  double fraction = occupiedFraction(shape);
+                  double fraction = joint.occupiedFraction();
                   capacity *= fraction * TrueImpactConfig.materialBreakMultiplier(mc);
                   if (mc == MaterialClass.BRITTLE) capacity /= settings.brittleScale();
                   // Never allow a veneer multiplier to strengthen the underlying connection.
@@ -97,31 +100,35 @@ final class StaticStressScan {
                boolean supported = contact > 1e-5;
                if (!supported) contact = 0;
                if (supported) supports++;
-               cells.add(new SupportStress.Cell(lx, ly, lz, mass, capacity, mc, supported, contact));
+               cells.add(new SupportStress.Cell(lx, ly, lz, mass, capacity, mc, supported, contact, joint));
                // Exclude subpixel changes in contact area from the continuity key.
                geometry = 31 * geometry + BlockPos.asLong(lx, ly, lz);
                geometry = 31 * geometry + Block.getId(state);
                geometry = 31 * geometry + Block.getId(material);
+               if (joint != JointShape.FULL) geometry = 31 * geometry + joint.hashCode();
                geometry = 31 * geometry + (supported ? 1 : 0);
             }
          }
       }
-      if (supports == 0) return new Result("unsupported", cells.size(), 0, geometry, null, 0);
+      if (supports == 0) return new Result("unsupported", cells.size(), 0, geometry, null, 0, null);
       var gravity = body.logicalPose().transformNormalInverse(new Vector3d(0, -9.81, 0));
       // Sleeping Rapier bodies can drift by tiny angles. Do not alternate the
       // critical side of a symmetric span for sub-milliradian tilt.
       if (gravity.x * gravity.x + gravity.z * gravity.z < 9.81e-3 * 9.81e-3) gravity.set(0, -9.81, 0);
       double scale = TrueImpactConfig.effectivePhysicsStructureMultiplier();
-      var peak = SupportStress.solve(cells, gravity.x, gravity.y, gravity.z, scale);
+      var sample = collectJoints ? SupportStress.sample(cells, gravity.x, gravity.y, gravity.z, scale) : null;
+      var peak = sample == null ? SupportStress.solve(cells, gravity.x, gravity.y, gravity.z, scale) : sample.peak();
       double ratio = peak == null ? 0 : peak.ratio() * scale;
       if (!Double.isFinite(ratio)) return Result.skipped("incomplete");
-      return new Result(ratio > 1 ? "overload" : "stable", cells.size(), supports, geometry, peak, ratio);
+      String status = ratio > 1 ? "overload" : "stable";
+      if (ratio <= 1 && sample != null && sample.unsupportedCells() > 0) status = "partial";
+      return new Result(status, cells.size(), supports, geometry, peak, ratio, sample);
    }
 
-   private static double occupiedFraction(VoxelShape shape) {
-      if (shape == Shapes.block()) return 1;
-      double volume = 0;
-      for (var part : shape.toAabbs()) volume += part.getXsize() * part.getYsize() * part.getZsize();
-      return Math.clamp(volume, 0.05, 1.0);
+   private static JointShape jointShape(VoxelShape shape) {
+      if (shape == Shapes.block()) return JointShape.FULL;
+      var builder = new JointShape.Builder();
+      shape.forAllBoxes(builder::add);
+      return builder.build();
    }
 }

@@ -1,0 +1,116 @@
+package io.github.omegau371.trueimpact.glue;
+
+import java.util.List;
+import net.minecraft.ChatFormatting;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.network.chat.Component;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.CreativeModeTabs;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Rarity;
+import net.minecraft.world.item.TooltipFlag;
+import net.minecraft.world.level.LevelAccessor;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.LiquidBlock;
+import net.minecraft.world.level.block.state.BlockBehaviour;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.material.FlowingFluid;
+import net.minecraft.world.level.material.Fluid;
+import net.minecraft.world.level.material.MapColor;
+import net.neoforged.bus.api.IEventBus;
+import net.neoforged.neoforge.event.BuildCreativeModeTabContentsEvent;
+import net.neoforged.neoforge.fluids.BaseFlowingFluid;
+import net.neoforged.neoforge.fluids.FluidType;
+import net.neoforged.neoforge.registries.DeferredBlock;
+import net.neoforged.neoforge.registries.DeferredHolder;
+import net.neoforged.neoforge.registries.DeferredItem;
+import net.neoforged.neoforge.registries.DeferredRegister;
+import net.neoforged.neoforge.registries.NeoForgeRegistries;
+
+/** Always register the materials so saves survive changing the optional production recipes. */
+public final class GlueContent {
+    private static final String MOD_ID = "true_impact";
+    private static final DeferredRegister.Items ITEMS = DeferredRegister.createItems(MOD_ID);
+    private static final DeferredRegister.Blocks BLOCKS = DeferredRegister.createBlocks(MOD_ID);
+    private static final DeferredRegister<FluidType> TYPES = DeferredRegister.create(NeoForgeRegistries.Keys.FLUID_TYPES, MOD_ID);
+    private static final DeferredRegister<Fluid> FLUIDS = DeferredRegister.create(Registries.FLUID, MOD_ID);
+
+    private static final DeferredItem<TubeItem> EMPTY = ITEMS.registerItem("empty_glue_tube", TubeItem::new);
+    private static final DeferredItem<TubeItem> STANDARD = ITEMS.registerItem("construction_glue", TubeItem::new,
+            new Item.Properties().durability(64));
+    private static final DeferredItem<TubeItem> TOUGHENED = ITEMS.registerItem("advanced_construction_glue", TubeItem::new,
+            new Item.Properties().durability(128));
+    private static final DeferredItem<TubeItem> CREATIVE = ITEMS.registerItem("creative_construction_glue", TubeItem::new,
+            new Item.Properties().stacksTo(1).rarity(Rarity.EPIC));
+
+    static final Resin BLUE = new Resin("structural_resin", MapColor.TERRACOTTA_LIGHT_BLUE, 1200, 1800, 16);
+    static final Resin BRONZE = new Resin("toughened_resin", MapColor.TERRACOTTA_ORANGE, 1450, 2700, 24);
+
+    private GlueContent() {}
+
+    public static void register(IEventBus bus) {
+        TYPES.register(bus);
+        FLUIDS.register(bus);
+        BLOCKS.register(bus);
+        ITEMS.register(bus);
+        bus.addListener(GlueContent::populateTab);
+    }
+
+    private static void populateTab(BuildCreativeModeTabContentsEvent event) {
+        if (event.getTabKey() != CreativeModeTabs.TOOLS_AND_UTILITIES) return;
+        event.accept(EMPTY.get());
+        event.accept(STANDARD.get());
+        event.accept(TOUGHENED.get());
+        event.accept(CREATIVE.get());
+    }
+
+    private static final class TubeItem extends Item {
+        TubeItem(Properties properties) {
+            super(properties);
+        }
+
+        @Override
+        public void appendHoverText(ItemStack stack, TooltipContext context, List<Component> lines, TooltipFlag flag) {
+            lines.add(Component.translatable(getDescriptionId() + ".tooltip").withStyle(ChatFormatting.GRAY));
+            if (this != EMPTY.get()) {
+                lines.add(Component.translatable("tooltip.true_impact.glue.preview").withStyle(ChatFormatting.DARK_GRAY));
+            }
+        }
+    }
+
+    static final class Resin {
+        final DeferredHolder<FluidType, FluidType> type;
+        private final DeferredHolder<Fluid, BaseFlowingFluid.Source> source;
+        private final DeferredHolder<Fluid, BaseFlowingFluid.Flowing> flowing;
+        private final DeferredBlock<LiquidBlock> block;
+        private final int tickRate;
+
+        Resin(String name, MapColor color, int density, int viscosity, int tickRate) {
+            this.tickRate = tickRate;
+            type = TYPES.register(name, () -> new FluidType(FluidType.Properties.create()
+                    .descriptionId("fluid." + MOD_ID + "." + name).density(density).viscosity(viscosity)));
+            source = FLUIDS.register(name, () -> new BaseFlowingFluid.Source(properties()));
+            flowing = FLUIDS.register("flowing_" + name, () -> new BaseFlowingFluid.Flowing(properties()));
+            block = BLOCKS.register(name, () -> new ResinBlock(source.get(), color));
+        }
+
+        private BaseFlowingFluid.Properties properties() {
+            return new BaseFlowingFluid.Properties(type, source, flowing).block(block)
+                    .tickRate(tickRate).slopeFindDistance(3).levelDecreasePerBlock(2).explosionResistance(100.0F);
+        }
+    }
+
+    private static final class ResinBlock extends LiquidBlock {
+        ResinBlock(FlowingFluid source, MapColor color) {
+            super(source, BlockBehaviour.Properties.ofFullCopy(Blocks.WATER).mapColor(color));
+        }
+
+        // Vanilla removes the source before asking for its bucket. These fluids have no bucket item.
+        @Override
+        public ItemStack pickupBlock(Player player, LevelAccessor level, BlockPos pos, BlockState state) {
+            return ItemStack.EMPTY;
+        }
+    }
+}

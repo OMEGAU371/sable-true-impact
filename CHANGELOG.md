@@ -6,6 +6,23 @@ Version scheme: `MAJOR.MINOR.PATCH-PHASE[-build]`
 
 ---
 
+## [0.7.0-delta] — 2027-01-02
+
+### Added
+
+- Operators can inspect the most heavily loaded joints with `/trueimpact stress joints [id]` or
+  select one block with `/trueimpact stress joints <id> <x> <y> <z>` in local coordinates.
+  Readings include the failure mode, contact area, equivalent demand and capacity, section load and moment.
+- Added four tubes and two animated resins. Create supplies five recipes for crafting tubes,
+  mixing both resins and filling the two survival variants. Creative Structural Glue has no recipe.
+  Applying glue to structures is still in development.
+
+### Changed
+
+- Static loads now depend on the overlap, centroid and distribution of actual collision faces.
+  Gaps carry no load. Sustained overload tracks the joint that is failing.
+- Operator queries have an independent scan budget. They leave crack progression unchanged.
+
 ## [0.6.13-delta] — 2027-01-01
 
 ### Changed

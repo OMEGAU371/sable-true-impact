@@ -54,18 +54,29 @@ public final class StaticStressGameTest {
                     TrueImpactMod.LOGGER.info("[TI-STATIC-TEST] monitor={}", reading);
                     helper.assertTrue(reading.supports() == 1 && reading.ratio() > 1,
                         "Expected a supported overloaded body, got " + reading);
+                    var detailed = StaticStressSystem.inspectJoints(level, Vec3.ZERO, id);
+                    helper.assertTrue(reading.sample() == null && detailed.sample() != null
+                        && detailed.ratio() == reading.ratio() && detailed.peak().equals(reading.peak()),
+                        "Sampling changed the governing load");
+                    var sample = detailed.sample();
+                    helper.assertTrue(sample.unsupportedCells() == 0 && sample.joints().stream().anyMatch(j ->
+                        j.low().x() == 0 && j.low().y() == 0 && j.low().z() == 0 && j.axis() == 1
+                        && j.area() == 1 && j.loadN() > 0 && j.ratio() > 0), "Missing loaded glass joint");
                     boolean[] success = {false};
                     var source = level.getServer().createCommandSourceStack().withPermission(2).withSuppressedOutput()
                         .withCallback((ok, result) -> success[0] = ok && result == 1);
                     level.getServer().getCommands().performPrefixedCommand(source, "trueimpact stress " + id);
                     helper.assertTrue(success[0], "OP2 stress command failed");
+                    success[0] = false;
+                    level.getServer().getCommands().performPrefixedCommand(source, "trueimpact stress joints " + id + " 0 0 0");
+                    helper.assertTrue(success[0], "Expected a single joint at the glass foot");
                     helper.assertTrue(snapshot() == null, "Monitoring or inspection stored a crack");
                     var low = level.getServer().createCommandSourceStack().withPermission(1);
                     var commands = level.getServer().getCommands().getDispatcher().getRoot().getChild("trueimpact");
                     helper.assertTrue(!commands.getChild("stress").canUse(low), "Stress inspection granted to non-operator");
                     ImpactRuntimeConfig.STATIC_STRESS = new StaticStress(true, true, 5, 64, 1.0, 0, false);
-                    var limited = StaticStressSystem.inspect(level, Vec3.ZERO, id);
-                    helper.assertTrue(limited.status().equals("oversize") && limited.peak() == null,
+                    var limited = StaticStressSystem.inspectJoints(level, Vec3.ZERO, id);
+                    helper.assertTrue(limited.status().equals("oversize") && limited.peak() == null && limited.sample() == null,
                         "Incomplete body must not be analysed when budget is smaller than the 81-cell bounds");
                     ImpactRuntimeConfig.STATIC_STRESS = new StaticStress(true, true, 5, 8192, 1.0, 40, false);
                     helper.runAfterDelay(1, this::observe);

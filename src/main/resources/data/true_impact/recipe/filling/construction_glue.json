@@ -1,0 +1,13 @@
+{
+  "neoforge:conditions": [
+    { "type": "neoforge:mod_loaded", "modid": "create" }
+  ],
+  "type": "create:filling",
+  "ingredients": [
+    { "item": "true_impact:empty_glue_tube" },
+    { "type": "neoforge:single", "fluid": "true_impact:structural_resin", "amount": 250 }
+  ],
+  "results": [
+    { "id": "true_impact:construction_glue" }
+  ]
+}

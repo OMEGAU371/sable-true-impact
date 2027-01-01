@@ -2,13 +2,32 @@
 
 **Structural damage for [Sable](https://github.com/ryanhcode/sable) · 为 Sable 物理结构与地形加入碰撞破坏**
 
-[![Download 0.6.13-delta](https://img.shields.io/badge/Download-0.6.13--delta-26834a)](https://github.com/OMEGAU371/sable-true-impact/releases/latest)
+[![Download 0.7.0-delta](https://img.shields.io/badge/Download-0.7.0--delta-26834a)](https://github.com/OMEGAU371/sable-true-impact/releases/latest)
 [![Discord](https://img.shields.io/badge/Discord-Join-5865F2)](https://discord.com/invite/QrRpR8XMHs)
 **QQ 交流群 / QQ Group** · `775113798` · [Changelog / 更新日志](CHANGELOG.md)
 
 Minecraft 1.21.1 · NeoForge 21.1.228+ · Java 21 · Sable 2.0.7 (tested / 实测) · Mod ID `true_impact`
 
 <img width="2672" height="1024" alt="True Impact" src="https://github.com/user-attachments/assets/99aa9a21-0592-42d1-9043-d6e72821609a" />
+
+## Structural glue · 结构胶
+
+**You can make and store glue in this release. Applying it to a structure is still in development.**
+Find all four tubes in Tools & Utilities. Creative Structural Glue has no recipe. Create adds the
+five recipes below. Without Create the tubes and fluids remain registered for existing saves
+and data packs. Transfer resin with pipes and tanks. There are no resin buckets.
+
+**本版可以制胶、灌装和储存，涂胶加固仍在开发。** 四种胶管都在「工具与实用物品」中，创造结构胶没有配方。
+下列五个配方需要机械动力，无需航空学。不装机械动力也保留四种物品和两种胶液，整合包可以自配配方。
+胶液用管道和储罐转运，暂无桶装物品。
+
+| Process · 工序 | Input · 投入 | Output · 产出 |
+| --- | --- | --- |
+| Craft in one row · 同行合成 | Paper, iron sheet, paper · 纸、铁板、纸 | 4 × Empty Glue Tube · 空胶管 |
+| Heated mixing · 加热搅拌 | 750 mB water, 250 mB honey, 2 slimeballs, bone meal, blue dye · 水 750 mB、蜂蜜 250 mB、黏液球 ×2、骨粉、蓝色染料 | 1,000 mB Structural Resin · 结构胶原液 |
+| Heated mixing · 加热搅拌 | 500 mB Structural Resin, copper sheet, 2 string · 原液 500 mB、铜板、线 ×2 | 500 mB Toughened Resin · 增韧结构胶液 |
+| Spout · 注液器 | Empty tube + 250 mB Structural Resin · 空胶管 + 原液 250 mB | Structural Glue · 结构胶 |
+| Spout · 注液器 | Empty tube + 500 mB Toughened Resin · 空胶管 + 增韧胶液 500 mB | Toughened Structural Glue · 增韧结构胶 |
 
 ## In game · 实机展示
 
@@ -436,6 +455,13 @@ dimension or `/trueimpact stress <id>` to select a Sable runtime ID. The command
 automatic scans off and never advances damage. A reading of 1.0 means the most heavily loaded
 section is at capacity. The coordinates refer to the structure's local grid.
 
+`/trueimpact stress joints [id]` lists up to three joints closest to failure.
+Use `/trueimpact stress joints <id> <x> <y> <z>` for up to six joints touching one local block.
+The solver uses the overlap of the two collision faces. A gap between two slabs carries no load.
+Area, equivalent demand and capacity (J) refer to the joint. Force (N) and moment (N·m)
+refer to the whole cross section. The summary can also identify a ground support as the weak point.
+Operator queries share their own per-tick allowance, equal to the automatic scan budget.
+
 To monitor without breaking blocks, edit the existing section in `config/true_impact-server.toml`.
 
 ```toml
@@ -791,6 +817,12 @@ True Impact 会按 Create、Copycats+ 和 FramedBlocks 支持的覆面材料计�
 `/trueimpact stress` 只读检查当前维度质心最近的已加载刚体，或用
 `/trueimpact stress <运行时ID>` 指定刚体。关闭自动扫描也能检查，手动检查不会加快损伤。
 结果中的坐标是刚体局部坐标，倍率为 1 表示最危险的截面刚好达到承载上限。
+
+`/trueimpact stress joints [运行时ID]` 列出承载率最高的三条接缝。要定位单块，用
+`/trueimpact stress joints <运行时ID> <x> <y> <z>` 查看其周围最多六条接缝。
+按两侧碰撞面的实际重叠计算接触面积，相邻但侧面错开的上下半砖之间不传力。
+面积、等效需求与承载上限（J）对应单条接缝，力（N）和弯矩（N·m）对应整个截面。总览也会检查接地支点。
+手动查询共用一份独立的每刻预算，额度与自动扫描相同。
 
 只监测时，在 `config/true_impact-server.toml` 已有的配置段中修改这些值。
 

@@ -1,0 +1,16 @@
+{
+  "neoforge:conditions": [
+    { "type": "neoforge:mod_loaded", "modid": "create" }
+  ],
+  "type": "create:mixing",
+  "heat_requirement": "heated",
+  "ingredients": [
+    { "tag": "c:plates/copper" },
+    { "item": "minecraft:string" },
+    { "item": "minecraft:string" },
+    { "type": "neoforge:single", "fluid": "true_impact:structural_resin", "amount": 500 }
+  ],
+  "results": [
+    { "id": "true_impact:toughened_resin", "amount": 500 }
+  ]
+}

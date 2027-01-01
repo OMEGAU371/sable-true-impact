@@ -1,0 +1,18 @@
+{
+  "neoforge:conditions": [
+    { "type": "neoforge:mod_loaded", "modid": "create" }
+  ],
+  "type": "create:mixing",
+  "heat_requirement": "heated",
+  "ingredients": [
+    { "item": "minecraft:slime_ball" },
+    { "item": "minecraft:slime_ball" },
+    { "item": "minecraft:bone_meal" },
+    { "item": "minecraft:blue_dye" },
+    { "type": "neoforge:single", "fluid": "minecraft:water", "amount": 750 },
+    { "type": "neoforge:tag", "tag": "c:honey", "amount": 250 }
+  ],
+  "results": [
+    { "id": "true_impact:structural_resin", "amount": 1000 }
+  ]
+}

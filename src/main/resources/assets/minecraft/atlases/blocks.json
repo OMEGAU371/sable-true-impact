@@ -1,0 +1,8 @@
+{
+  "sources": [
+    { "type": "minecraft:single", "resource": "true_impact:fluid/structural_resin_still" },
+    { "type": "minecraft:single", "resource": "true_impact:fluid/structural_resin_flow" },
+    { "type": "minecraft:single", "resource": "true_impact:fluid/toughened_resin_still" },
+    { "type": "minecraft:single", "resource": "true_impact:fluid/toughened_resin_flow" }
+  ]
+}

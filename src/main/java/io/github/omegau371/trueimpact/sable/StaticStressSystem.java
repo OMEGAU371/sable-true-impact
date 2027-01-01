@@ -25,8 +25,20 @@ import net.minecraft.world.phys.Vec3;
 public final class StaticStressSystem {
    private StaticStressSystem() {}
 
-   private record Section(long geometry, AccKey key, SupportStress.Mode mode) {}
-   public record Reading(int id, String status, int blocks, int supports, double ratio, SupportStress.Peak peak) {}
+   // A weak cell can share several loaded faces. Overload time belongs to one seam only.
+   private record Section(long geometry, AccKey key, SupportStress.Mode mode, int face) {
+      static int face(SupportStress.Peak peak) {
+         var a = peak.cell();
+         var b = peak.other();
+         return b == null ? 0 : b.x() - a.x() + 2 * (b.y() - a.y()) + 3 * (b.z() - a.z());
+      }
+   }
+   public record Reading(int id, String status, int blocks, int supports, double ratio, SupportStress.Peak peak,
+                         SupportStress.Snapshot sample) {
+      public Reading(int id, String status, int blocks, int supports, double ratio, SupportStress.Peak peak) {
+         this(id, status, blocks, supports, ratio, peak, null);
+      }
+   }
 
    private static final class History {
       final long firstSeen;
@@ -53,7 +65,7 @@ public final class StaticStressSystem {
    private static final Map<ServerSubLevel, History> history = new IdentityHashMap<>();
    private static final ArrayDeque<ServerSubLevel> queue = new ArrayDeque<>();
    private static long round, nextRound, budgetTick = Long.MIN_VALUE;
-   private static int spent;
+   private static int spent, inspectionSpent;
    private static StaticStress previousSettings;
    private static GameplayMode previousMode;
 
@@ -67,13 +79,15 @@ public final class StaticStressSystem {
       budgetTick = Long.MIN_VALUE;
    }
 
-   private static boolean reserve(long now, int cost, StaticStress settings) {
+   private static boolean reserve(long now, int cost, StaticStress settings, boolean inspection) {
       if (budgetTick != now) {
          budgetTick = now;
-         spent = 0;
+         spent = inspectionSpent = 0;
       }
-      if (cost > settings.maxCells() - spent) return false;
-      spent += cost;
+      // Operators share a bounded allowance. Their queries cannot postpone a scheduled scan.
+      if (cost > settings.maxCells() - (inspection ? inspectionSpent : spent)) return false;
+      if (inspection) inspectionSpent += cost;
+      else spent += cost;
       ImpactPerformance.staticScan(cost);
       return true;
    }
@@ -140,11 +154,11 @@ public final class StaticStressSystem {
          // A previous round may have spanned more than one tick. Keep postponed
          // bodies in order instead of discarding a scan and breaking continuity.
          if (h.lastScan != Long.MIN_VALUE && now - h.lastScan < settings.intervalTicks()) break;
-         if (!reserve(now, cost, settings)) break; // keep this body at the head for the next tick
+         if (!reserve(now, cost, settings, false)) break; // keep this body at the head for the next tick
          queue.removeFirst();
          h.lastScan = now;
          try {
-            var result = StaticStressScan.read(body, settings, cost);
+            var result = StaticStressScan.read(body, settings, cost, false);
             boolean allowed = damageAllowed() && now - h.firstSeen >= settings.graceTicks();
             double progress = update(body, h, result, now, settings, allowed);
             if (settings.log()) TrueImpactMod.LOGGER.info(
@@ -170,7 +184,7 @@ public final class StaticStressSystem {
       var key = new AccKey(level.dimension().location().toString(), body.getRuntimeId(),
          cell.x(), cell.y(), cell.z(), cell.material());
       if (h.crack != null && !key.equals(h.crack)) h.release(body);
-      var section = new Section(result.geometry(), key, peak.mode());
+      var section = new Section(result.geometry(), key, peak.mode(), Section.face(peak));
       double progress = h.load.sample(section, result.ratio(), now, settings.intervalTicks());
       if (progress <= 0 || (!ImpactRuntimeConfig.ENABLE_DAMAGE_ACCUMULATION && progress < 1)) {
          h.release(body);
@@ -203,6 +217,15 @@ public final class StaticStressSystem {
 
    /** Inspect once, even when automatic scans are off. Never advances the damage clock. */
    public static Reading inspect(ServerLevel level, Vec3 position, int id) {
+      return inspect(level, position, id, false);
+   }
+
+   /** On-demand face details from one server-thread scan. A skipped reading has no sample. */
+   public static Reading inspectJoints(ServerLevel level, Vec3 position, int id) {
+      return inspect(level, position, id, true);
+   }
+
+   private static Reading inspect(ServerLevel level, Vec3 position, int id, boolean collectJoints) {
       var container = SubLevelContainer.getContainer(level);
       ServerSubLevel chosen = null;
       double closest = Double.POSITIVE_INFINITY;
@@ -221,9 +244,10 @@ public final class StaticStressSystem {
       int cost = StaticStressScan.cost(chosen);
       var settings = ImpactRuntimeConfig.STATIC_STRESS;
       if (cost == 0 || cost > settings.maxCells()) return new Reading(chosen.getRuntimeId(), "oversize", 0, 0, 0, null);
-      if (!reserve(level.getServer().getTickCount(), cost, settings))
+      if (!reserve(level.getServer().getTickCount(), cost, settings, true))
          return new Reading(chosen.getRuntimeId(), "budget", 0, 0, 0, null);
-      var result = StaticStressScan.read(chosen, settings, cost);
-      return new Reading(chosen.getRuntimeId(), result.status(), result.blocks(), result.supports(), result.ratio(), result.peak());
+      var result = StaticStressScan.read(chosen, settings, cost, collectJoints);
+      return new Reading(chosen.getRuntimeId(), result.status(), result.blocks(), result.supports(), result.ratio(),
+         result.peak(), result.sample());
    }
 }
