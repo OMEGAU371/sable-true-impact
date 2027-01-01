@@ -176,4 +176,4 @@ Goal: Create contraption integration.
 
 ## Future
 
-See `C:\Users\l\Desktop\Projects\TI\archived\TIPlan.md` for the full community-sourced feature roadmap (material inheritance, stress system, denting, friction damage, world physics, etc.).
+Community suggestions include material inheritance, structural stress, denting, friction damage and world physics.

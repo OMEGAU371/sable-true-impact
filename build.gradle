@@ -178,7 +178,7 @@ tasks.named('jar') {
 // Sources/javadoc JARs are NEVER copied to mods directories.
 def deployTargets = [
     file("D:\\.minecraft\\versions\\1.21.1-NeoForge_21.1.228\\mods"),
-    file("C:\\Users\\l\\Desktop"),
+    new File(System.getProperty("user.home"), "Desktop"),
 ]
 
 // The isOwnJar closure mirrors the logic tested in DeployFilterTest.java.

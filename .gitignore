@@ -26,3 +26,16 @@ client-run.log
 
 # Local flat-dir JARs (not redistributed)
 /libs/*.jar
+
+# Local game diagnostics, launcher data and private project notes
+/error_analysis*/
+crash-reports/
+.minecraft/
+logs/
+*.log.gz
+*.hprof
+hs_err_pid*
+replay_pid*
+launcher_accounts*.json
+/HANDOFF.md
+/TIPlan.md
