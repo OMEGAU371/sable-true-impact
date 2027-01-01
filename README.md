@@ -2,7 +2,7 @@
 
 **Structural damage for [Sable](https://github.com/ryanhcode/sable) · 为 Sable 物理结构与地形加入碰撞破坏**
 
-[![Download 0.6.12-delta](https://img.shields.io/badge/Download-0.6.12--delta-26834a)](https://github.com/OMEGAU371/sable-true-impact/releases/latest)
+[![Download 0.6.13-delta](https://img.shields.io/badge/Download-0.6.13--delta-26834a)](https://github.com/OMEGAU371/sable-true-impact/releases/latest)
 [![Discord](https://img.shields.io/badge/Discord-Join-5865F2)](https://discord.com/invite/QrRpR8XMHs)
 **QQ 交流群 / QQ Group** · `775113798` · [Changelog / 更新日志](CHANGELOG.md)
 
@@ -370,6 +370,13 @@ logarithmically to complete pulverization at 32 times the onset energy. The
 largest clouds combine a 48-pixel core with smaller puffs. One isolated block
 can produce up to 24 puffs. Secondary stress fractures use the work consumed
 at each point. The effect does not change damage, drops or the solver.
+
+Between ordinary fracture and complete pulverization, a spray of one-pixel grains
+overtakes the cloud. Each grain samples a visible texel of the block and measures
+1/16 of a block across. Grains inherit the motion of the break point, including
+rotation. The energy of the break drives a separate outward kick that air resistance
+quickly slows. Stationary terrain gets only the kick. As the block approaches
+complete pulverization, the spray thins out until only dust remains.
 
 A low spray moves along the contact while a slower cloud rises behind it. Dirt lifts in
 clumps, sand rises in a central plume with smaller puffs around it, gravel throws more
@@ -749,6 +756,8 @@ modParticles = ["create=generic"]
 干燥固体受撞时能扬起一小团粉尘。尚未开裂的地形方块只用反馈预算的剩余名额，并遵守冷却时间。含水方块、湿海绵和液体不产生干粉。刮擦和挖掘沿用各自的效果。
 
 确认破坏后，按该方块收到的能量分配碎屑和粉尘。粉化起点参考材料破坏能量，最低 400 J，木材和韧性高的金属需要更多能量。超过起点后粉化比例随能量对数上升，达到起点的 32 倍时只剩粉尘。最大尘云由 48 像素的主团和更小的尘团组成，单个方块最多 24 团。应力传递引起的次生断裂按各点消耗的能量出尘。该效果不改变伤害、掉落或物理求解。
+
+从普通破裂到完全粉化之间，单像素细屑会先冲出尘云，再受空气阻力迅速减速。每粒细屑截取方块贴图上的一个可见像素，边长为方块的 1/16。运动结构的细屑继承断裂点的平移和旋转速度，沿接触面向外喷出的速度由局部能量决定。静止地形只有喷射速度。接近完全粉化时细屑逐渐减少，最后只剩尘云。
 
 撞击处先有碎屑和贴地喷出的尘土，后方的尘团再缓慢升起。泥土成团，沙尘从中心隆起，周围散开小尘团，砂砾带出更多碎块，16 色混凝土粉末各自扬起对应颜色的粉雾。颜色取自方块的粒子贴图，随资源包变化。硬化混凝土在破裂时产生岩粉，浸水的松散方块不扬尘。撞击尘云由 TI 撞击和破坏触发，普通行走和挖掘不会扬起这种尘云。尘土沿移动路径检测碰撞，大尘团贴墙时可能提前隐藏，以免画面穿墙。移动重板下的尘土按世界位置采光。
 

@@ -108,6 +108,7 @@ public final class ImpactParticles {
    private int souls;
    private TextureAtlasSprite lastGlass;
    private int glassColor;
+   private GritTexels gritTexels;
 
    private ImpactParticles(Minecraft mc, ClientLevel level) {
       this.mc = mc;
@@ -362,6 +363,7 @@ public final class ImpactParticles {
       int extra = singleCube ? budget.singleBreakBonus(now, limit, fps, distance, power, count, options.density(), options.burstLimit()) : 0;
       int effects = splash != null ? Math.max(1, count / 4) : spark ? hotCount : 0;
       int puffs = 0;
+      int grains = 0;
       double crushed = 0;
       if (profile != null) {
          var fines = profile == DustProfile.WOOD ? woodBudget : rockBudget;
@@ -380,8 +382,9 @@ public final class ImpactParticles {
          }
          var split = ImpactPowder.split(count + extra, base, effects, crushed, events.size());
          puffs = split.dust();
+         grains = split.grit();
          effects = puffs + split.sparks();
-         count = split.chips() + effects;
+         count = split.chips() + grains + effects;
       } else {
          count += extra;
       }
@@ -433,9 +436,13 @@ public final class ImpactParticles {
       TextureAtlasSprite palette = matched ? mc.getBlockRenderer().getBlockModelShaper().getParticleIcon(state) : null;
       if (palette != null) color = sampleColor(palette, 16);
       int powderColor = -1;
-      if (profile == DustProfile.FINES && puffs > 0) {
+      if (profile == DustProfile.FINES && (puffs > 0 || grains > 0)) {
          var texture = palette != null ? palette : mc.getBlockRenderer().getBlockModelShaper().getParticleIcon(state);
-         powderColor = sampleColor(texture, 16, true);
+         if (grains > 0) {
+            if (gritTexels == null) gritTexels = new GritTexels();
+            gritTexels.reset(texture);
+         }
+         powderColor = sampleColor(texture, 16, true, grains > 0 ? gritTexels : null);
          if (powderColor == -1) powderColor = 0xbabfc4;
       }
       for (int i = 0; i < count; i++) {
@@ -475,6 +482,18 @@ public final class ImpactParticles {
             var origin = source;
             if (family == DebrisKind.Family.BELT && kind == DebrisKind.RUBBER_STRIP) {
                origin = new FragmentMotion(source.x() + machine.belt().x, source.y() + machine.belt().y, source.z() + machine.belt().z);
+            }
+            if (i >= count - effects - grains) {
+               // Retain the original part's motion, but sample one visible texel of the block.
+               if (gritTexels.size == 0) continue;
+               if (rotaryPart) origin = rotor.inherit(origin, offset);
+               var velocity = ImpactPowder.launchGrit(origin, basis, normal, crushed, options, random);
+               Chip grain = new Chip(level, state, x, y, z, velocity, acceleration, physics, options);
+               grain.singleTexel(gritTexels);
+               mc.particleEngine.add(grain);
+               lastChip = velocity;
+               chips++;
+               continue;
             }
             var axis = launch == basis ? normal : new FragmentMotion(dir.x, dir.y, dir.z).unitOrUp();
             double chipSpray = !rotaryPart && kind != null && kind.floats() && !clothOrPaper
@@ -820,6 +839,19 @@ public final class ImpactParticles {
       }
    }
 
+   // Filled alongside the dust colour scan, once per block. Glass and cutouts
+   // must sample the visible parts of their sprite, including the last row/column.
+   private static final class GritTexels {
+      final int[] pixels = new int[16 * 16];
+      TextureAtlasSprite sprite;
+      int size;
+
+      void reset(TextureAtlasSprite texture) {
+         sprite = texture;
+         size = 0;
+      }
+   }
+
    private static class Chip extends TerrainParticle {
       private final FragmentMotion acceleration;
       final ParticleSettings tuning;
@@ -842,7 +874,8 @@ public final class ImpactParticles {
       private static final int CROP_PIXELS = 2;
       private float cropWidth = CROP_PIXELS / 16F;
       private float inset, edge = 1;
-      private final float cropU, cropV;
+      private float cropU, cropV;
+      private boolean grit;
       private int landed = -1;
       private double landingY;
       private float wetOffset;
@@ -870,6 +903,20 @@ public final class ImpactParticles {
       private int airborneLife(DebrisKind shape) {
          int fade = tuning.physics() ? FragmentFlight.airborneLife(shape) - FragmentFlight.TIMEOUT : 8;
          return timeout + tuning.ticks(fade);
+      }
+
+      private void singleTexel(GritTexels palette) {
+         grit = true;
+         setSprite(palette.sprite);
+         int pixel = palette.pixels[random.nextInt(palette.size)];
+         int w = sprite.contents().width(), h = sprite.contents().height();
+         cropU = (pixel % w) / (float)w;
+         cropV = (pixel / w) / (float)h;
+         cropWidth = 1F / w;
+         edge = 1F / h;
+         // A high-resolution pack still gets one world pixel per grain.
+         quadSize = 1 / 32F;
+         setSize(1 / 16F, 1 / 16F);
       }
 
       private void setTint(int rgb) {
@@ -1035,7 +1082,7 @@ public final class ImpactParticles {
       @Override protected float getU0() { return reverseU ? highU() : lowU(); }
       @Override protected float getU1() { return reverseU ? lowU() : highU(); }
       @Override protected float getV0() { return kind == null ? sprite.getV(cropV) : sprite.getV(inset); }
-      @Override protected float getV1() { return kind == null ? sprite.getV(cropV + cropWidth) : sprite.getV(edge); }
+      @Override protected float getV1() { return kind == null ? sprite.getV(cropV + (grit ? edge : cropWidth)) : sprite.getV(edge); }
 
       int glow(float partialTick) {
          return wirePower >= 0 ? RedstonePowder.remaining(wirePower, age) : kind.emittedLight(age);
@@ -1288,7 +1335,8 @@ public final class ImpactParticles {
          onGround = dy < 0 && step.y != dy;
          boolean hit = dx != step.x || dy != step.y || dz != step.z;
          if (hit) release = null;
-         double shapeDrag = FragmentFlight.drag(kind, dx * dx + dy * dy + dz * dz, roll);
+         double speedSquared = dx * dx + dy * dy + dz * dz;
+         double shapeDrag = grit ? ImpactPowder.gritDrag(speedSquared) : FragmentFlight.drag(kind, speedSquared, roll);
          double lossScale = kind != null && kind.floats() ? Math.min(airLoss, 1.05) : Math.min(airLoss, 2.2);
          double air = Math.max(kind != null && kind.floats() ? 0.895 : 0.78, 1 - (1 - shapeDrag) * lossScale);
          spin *= onGround ? 0.5F : 0.99F;
@@ -1508,13 +1556,19 @@ public final class ImpactParticles {
    }
 
    private static int sampleColor(TextureAtlasSprite texture, int grid, boolean translucent) {
+      return sampleColor(texture, grid, translucent, null);
+   }
+
+   private static int sampleColor(TextureAtlasSprite texture, int grid, boolean translucent, GritTexels grit) {
       int w = texture.contents().width(), h = texture.contents().height();
       int r = 0, g = 0, b = 0, n = 0;
       int steps = 2 * Math.min(grid, Math.min(w, h));
       for (int i = 1; i < steps; i += 2) {
          for (int j = 1; j < steps; j += 2) {
-            int abgr = texture.getPixelRGBA(0, i * w / steps, j * h / steps);
+            int x = i * w / steps, y = j * h / steps;
+            int abgr = texture.getPixelRGBA(0, x, y);
             int alpha = abgr >>> 24;
+            if (grit != null && alpha >= 26) grit.pixels[grit.size++] = y * w + x;
             int weight = translucent ? alpha : alpha < 64 ? 0 : 1;
             r += (abgr & 255) * weight;
             g += (abgr >> 8 & 255) * weight;

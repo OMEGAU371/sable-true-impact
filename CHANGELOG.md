@@ -6,6 +6,13 @@ Version scheme: `MAJOR.MINOR.PATCH-PHASE[-build]`
 
 ---
 
+## [0.6.13-delta] — 2027-01-01
+
+### Changed
+
+- Hard impacts on dry blocks now eject a dense spray of one-pixel grains as larger fragments break down. The spray thins out near complete pulverization. Extreme impacts still leave only the layered dust cloud.
+- Grains sample visible texels from the block, inherit motion at the break and shoot out along the contact normal. Air resistance slows the initial burst. They share the existing particle limits, collision handling and ground lifetime.
+
 ## [0.6.12-delta] — 2027-01-01
 
 ### Changed
