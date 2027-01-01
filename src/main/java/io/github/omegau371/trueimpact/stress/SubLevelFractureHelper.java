@@ -5,6 +5,7 @@ import dev.ryanhcode.sable.sublevel.plot.EmbeddedPlotLevelAccessor;
 import io.github.omegau371.trueimpact.TrueImpactMod;
 import io.github.omegau371.trueimpact.damage.DeferredSublevelDamageEvent;
 import io.github.omegau371.trueimpact.sable.SableFeedback;
+import io.github.omegau371.trueimpact.sable.FractureRepair;
 import io.github.omegau371.trueimpact.damage.DisguisedMaterialResolver;
 import io.github.omegau371.trueimpact.damage.ImpactRuntimeConfig;
 import io.github.omegau371.trueimpact.damage.MaterialThresholdProfile;
@@ -73,7 +74,16 @@ public final class SubLevelFractureHelper {
          var candidates = StressPropagator.propagate(localX, localY, localZ, kImpact, sampler,
             StressPropagator.DEFAULT_MAX_RADIUS, dirX, dirY, dirZ);
 
-         // Give native splitting the first pass. FractureRepair checks the surviving plot later.
+         if (FractureRepair.preferPieces()) {
+            var failed = new java.util.LinkedHashMap<BlockPos,BlockState>();
+            for (var c : candidates) {
+               BlockPos pos = plotCenter.offset(c.lx(), c.ly(), c.lz());
+               Sample original = samples.get(pos);
+               if (original != null && original.breakable()) failed.put(pos, original.state());
+            }
+            FractureRepair.separate(hostLevel, parent, failed, hit);
+         }
+         // Re-read every candidate after separations and any native splitting.
          for (var candidate : candidates) {
             if (parent.isRemoved()) break;
             BlockPos local = new BlockPos(candidate.lx(), candidate.ly(), candidate.lz());

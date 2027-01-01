@@ -36,6 +36,10 @@ import net.neoforged.neoforge.common.Tags;
 /** World-space dust. The vanilla particle atlas includes textures/particle in all namespaces. */
 @EventBusSubscriber(modid = "true_impact", value = Dist.CLIENT)
 public final class ImpactDust extends TextureSheetParticle {
+   @Override public java.util.Optional<net.minecraft.core.particles.ParticleGroup> getParticleGroup() {
+      return ImpactParticles.FRAGMENTS;
+   }
+
    private static final TextureAtlasSprite[][][] sprites =
       new TextureAtlasSprite[DustProfile.values().length][Size.values().length][];
    private static final TextureAtlasSprite[][][] neutral =
@@ -171,6 +175,18 @@ public final class ImpactDust extends TextureSheetParticle {
       Vec3 end = start.add(dx, dy, dz);
       BlockHitResult hit = trace(start, end);
       if (hit.getType() == HitResult.Type.MISS) {
+         // Once the squeezed plume clears the underside, carry some of its
+         // remaining lateral speed upward instead of leaving it buried in the rim.
+         if (escaping && age > 2 && profile == DustProfile.DIRT) {
+            double normalSpeed = xd * surface.x() + yd * surface.y() + zd * surface.z();
+            double tangent = Math.sqrt(Math.max(0, xd*xd + yd*yd + zd*zd - normalSpeed*normalSpeed));
+            double lift = Math.max(0, 0.65 * tangent - normalSpeed);
+            if (lift > 0) {
+               xd = 0.75 * xd + surface.x() * lift;
+               yd = 0.75 * yd + surface.y() * lift;
+               zd = 0.75 * zd + surface.z() * lift;
+            }
+         }
          escaping = false;
          setPos(end.x, end.y, end.z);
          return true;

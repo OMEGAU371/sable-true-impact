@@ -1,11 +1,67 @@
 package io.github.omegau371.trueimpact.client;
 
+import io.github.omegau371.trueimpact.ParticleSettings;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class ImpactParticleBudgetTest {
+   private static int crash(ImpactParticleBudget budget, long tick, long frame, int quality,
+                            int fps, int distance, int burstLimit) {
+      // Full extended packet viewed from the house demonstration camera.
+      return budget.takeImpact(tick, frame, quality, fps, distance * distance, .6,
+         true, false, true, 96, 48, FragmentVolume.FULL, ParticleSettings.Density.DEFAULT, burstLimit, true);
+   }
+
+   @Test
+   void aLargeCrashSharesTheBurstAcrossAllSourcesAndBothClocks() {
+      var budget = new ImpactParticleBudget();
+      int cap = ParticleSettings.DEFAULT.burstLimit();
+      budget.beginFrame(1);
+      for (int i = 0; i < 96; i++) {
+         assertEquals(cap / 96, crash(budget, 1, 1, 48, 60, 18, cap));
+      }
+      assertEquals(cap, budget.peak());
+      budget.beginFrame(2);
+      assertEquals(0, crash(budget, 1, 2, 48, 60, 18, cap));
+      for (int i = 0; i < 96; i++) {
+         assertEquals(cap / 96, crash(budget, 2, 2, 48, 60, 18, cap));
+      }
+      assertEquals(0, crash(budget, 3, 2, 48, 60, 18, cap));
+      assertEquals(0, budget.takeImpact(3, 2, 48, 120, 1, 1, true, false, true, 1));
+   }
+
+   @Test
+   void vanillaQualityDistanceAndSlowFramesStillLimitDenseCrashes() {
+      for (int[] trial : new int[][]{
+         // quality, fps, distance, expected allowance for the packet
+         {48, 60, 24, 768}, {48, 44, 18, 384}, {16, 60, 18, 16},
+         {0, 60, 18, 0}, {48, 60, 25, 24}, {48, 60, 49, 0}
+      }) {
+         var budget = new ImpactParticleBudget();
+         int sum = 0;
+         for (int i = 0; i < 96; i++) sum += crash(budget, 1, 1, trial[0], trial[1], trial[2], 768);
+         assertEquals(trial[3], sum);
+      }
+   }
+
+   @Test
+   void aCustomBurstLimitRoundsWithoutLosingSlotsOrChargingThinBlocksForFullCubes() {
+      var budget = new ImpactParticleBudget();
+      int granted = 0;
+      for (int i = 0; i < 96; i++) {
+         int share = crash(budget, 1, 1, 48, 60, 18, 197);
+         assertEquals(i < 5 ? 3 : 2, share);
+         granted += share;
+      }
+      assertEquals(197, granted);
+      budget.beginFrame(2);
+      assertEquals(1, budget.takeImpact(2, 2, 48, 60, 324, 1, true, false, true, 96,
+         1, FragmentVolume.voxels(1), ParticleSettings.Density.FANCY, 197, true));
+      assertEquals(3, crash(budget, 2, 2, 48, 60, 18, 197));
+   }
+
    private static int singleBreak(int limit, int fps, double distanceSquared, double power) {
       return new ImpactParticleBudget().takeImpact(1, 1, limit, fps, distanceSquared, power, true, false, true, 1);
    }

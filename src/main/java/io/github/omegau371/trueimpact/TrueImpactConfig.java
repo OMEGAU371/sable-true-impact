@@ -18,6 +18,7 @@ import net.neoforged.neoforge.common.ModConfigSpec.IntValue;
 public final class TrueImpactConfig {
    public static final ModConfigSpec SPEC;
    public static final EnumValue<ModeOption> GAMEPLAY_MODE;
+   public static final EnumValue<FailurePriority> FAILURE_PRIORITY;
    public static final BooleanValue ENABLE_DRIVING_PROTECTION;
    public static final DoubleValue DRIVING_MIN_NORMAL_SPEED_MS;
    public static final BooleanValue ENABLE_BLOCK_BREAKING;
@@ -143,6 +144,10 @@ public final class TrueImpactConfig {
             "COMBAT protects terrain and Create machinery. REALISTIC enables impact shear.",
             "DESTRUCTION enables impact shear and scales damage by 2.5. Existing damage multipliers still apply."
          ).defineEnum("gameplayMode", ModeOption.CUSTOM);
+      FAILURE_PRIORITY = b.comment(
+            "SHATTER crushes overloaded blocks. FRACTURE first tries to separate connected, solid pieces.",
+            "Requires the stress system. Fragile materials and unsafe splits still shatter."
+         ).defineEnum("failurePriority", FailurePriority.SHATTER);
       ENABLE_DRIVING_PROTECTION = b.comment(
             "Require an approaching contact for damage. Disable for legacy velocity-based detection."
          ).define("enableDrivingProtection", true);
@@ -510,7 +515,8 @@ public final class TrueImpactConfig {
       b.comment("Cosmetic particle/sound feedback rate limiting (CRACKED/CRITICAL states only).").push("feedback");
       FEEDBACK_COOLDOWN_TICKS = b.comment("Minimum ticks between feedback events for the same block position.")
          .defineInRange("feedbackCooldownTicks", 10, 0, 200);
-      FEEDBACK_BUDGET_PER_TICK = b.comment("Max feedback events emitted per server tick across all blocks (prevents spam during chain impacts).")
+      FEEDBACK_BUDGET_PER_TICK = b.comment("Shared damage feedback budget per tick. Below 12 also limits the break packet to this many positions.",
+            "At 12 or above compatible nearby clients can receive up to 96 positions during a fast collapse.")
          .defineInRange("feedbackBudgetPerTick", 16, 1, 1000);
       b.pop();
       b.comment("Per-tool-tier impact energy thresholds, used when Drop Mode is set to By Force.").push("mining");
@@ -604,6 +610,15 @@ public final class TrueImpactConfig {
       @Override
       public Component getTranslatedName() {
          return Component.translatableWithFallback("true_impact.gameplayMode." + mode().id(), mode().id());
+      }
+   }
+
+   public enum FailurePriority implements TranslatableEnum {
+      FRACTURE, SHATTER;
+
+      @Override
+      public Component getTranslatedName() {
+         return Component.translatable("true_impact.failurePriority." + name().toLowerCase(Locale.ROOT));
       }
    }
 

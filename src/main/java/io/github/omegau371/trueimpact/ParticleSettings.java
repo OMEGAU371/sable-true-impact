@@ -8,7 +8,17 @@ import java.util.Map;
 
 /** One immutable snapshot per particle batch. These controls never change damage or rigid-body velocity. */
 public record ParticleSettings(Density density, double lifetime, double spread, double force, boolean physics,
-                               boolean mining, boolean adaptive, Map<String, Style> blocks, Map<String, Style> mods) {
+                               boolean mining, boolean adaptive, Map<String, Style> blocks, Map<String, Style> mods,
+                               int limit, int burstLimit, double groundRestSeconds) {
+   public static final int DEFAULT_LIMIT = 16_384;
+   public static final int DEFAULT_BURST = 768;
+   public static final double DEFAULT_REST_SECONDS = 5.0;
+
+   public ParticleSettings(Density density, double lifetime, double spread, double force, boolean physics,
+                           boolean mining, boolean adaptive, Map<String, Style> blocks, Map<String, Style> mods) {
+      this(density, lifetime, spread, force, physics, mining, adaptive, blocks, mods, DEFAULT_LIMIT, DEFAULT_BURST, DEFAULT_REST_SECONDS);
+   }
+
    public static final ParticleSettings DEFAULT = new ParticleSettings(Density.DEFAULT, 1, 1, 1, true, true, true, Map.of(), Map.of());
 
    public enum Density {
@@ -46,6 +56,10 @@ public record ParticleSettings(Density density, double lifetime, double spread, 
          }
       }
       return Map.copyOf(rules);
+   }
+
+   public int groundRestTicks() {
+      return (int)Math.round(20 * groundRestSeconds * lifetime);
    }
 
    public int ticks(int ticks) { return Math.max(1, (int)Math.round(ticks * lifetime)); }

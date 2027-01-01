@@ -72,6 +72,16 @@ public final class MachineBurstGameTest {
             GeometryBurstPacket.CODEC.encode(buffer, geometry);
             helper.assertTrue(GeometryBurstPacket.CODEC.decode(buffer).equals(geometry) && !buffer.isReadable(),
                 "Shape and local axes must survive alongside rotation, signal and liquid data");
+            // Cross both a partial last group and the full near-field limit.
+            var points = new ArrayList<ImpactBurst>();
+            for (int i = 0; i < 8; i++) points.addAll(devices);
+            for (int size : new int[]{13, 95, 96}) {
+                buffer.clear();
+                var collapse = new CollapsePacket(batch.dimension(), points.subList(0, size));
+                CollapsePacket.CODEC.encode(buffer, collapse);
+                helper.assertTrue(CollapsePacket.CODEC.decode(buffer).equals(collapse) && !buffer.isReadable(),
+                    "Collapse packet lost a group boundary at " + size + " points");
+            }
         } finally {
             buffer.release();
         }

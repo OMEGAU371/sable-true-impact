@@ -6,6 +6,20 @@ Version scheme: `MAJOR.MINOR.PATCH-PHASE[-build]`
 
 ---
 
+## [0.6.7-delta] — 2027-01-01
+
+### Added
+
+- General server setting `failurePriority` selects normal crushing (`SHATTER`, default) or intact separation of overloaded Sable members where possible (`FRACTURE`).
+- About a third of solid chips lie flat at floor and wall contacts. Other chips tilt at a random angle relative to the face.
+- Solid fragments wait five seconds after settling before sinking or shrinking. Adjust `groundRestSeconds` in the client settings.
+- Client settings `particleLimit` and `burstLimit` default to 16,384 live effects and 768 new effects per tick and frame for nearby collapses.
+
+### Fixed
+
+- Fast impacts sample up to 96 break positions on updated clients, keeping both structural and terrain effects visible. Older clients keep the existing packet format.
+- Dirt plumes use nearby breaks and spread out from under the impact. A portion of moving chips rebounds off the loaded face.
+
 ## [0.6.6-delta] — 2027-01-01
 
 ### Fixed

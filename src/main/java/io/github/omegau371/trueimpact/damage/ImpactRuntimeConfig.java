@@ -37,6 +37,7 @@ public final class ImpactRuntimeConfig {
    public static volatile boolean LOG_BODY_SNAPSHOT = false;
    public static volatile boolean LOG_ENERGY_SUMMARY = true;
    public static volatile boolean ENABLE_STRESS_FRACTURE = true;
+   public static volatile boolean PREFER_FRACTURE = false;
    public record StaticStress(boolean enabled, boolean damageBuilds, int intervalTicks, int maxCells,
                               double brittleScale, int graceTicks, boolean log) {}
    public static volatile StaticStress STATIC_STRESS = new StaticStress(false, false, 20, 8192, 1.0, 1200, false);

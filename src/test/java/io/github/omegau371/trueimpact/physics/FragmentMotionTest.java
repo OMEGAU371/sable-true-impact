@@ -7,6 +7,32 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class FragmentMotionTest {
    @Test
+   void fastSplintersLeaveTheLoadedFaceAndKeepTangentialDrift() {
+      var spray = new FragmentMotion.Spray(new FragmentMotion(1, 0, 0));
+      var headOn = FragmentMotion.inherit(true, -24, 0, 0);
+      var sliding = FragmentMotion.inherit(true, -24, 8, -4);
+      var a = new Random(67);
+      var b = new Random(67);
+      for (int i = 0; i < 100; i++) {
+         var straight = spray.scatter(headOn, .15, a);
+         var angled = spray.scatter(sliding, .15, b);
+         assertTrue(straight.x() > 0 && straight.lengthSquared() < headOn.lengthSquared());
+         assertEquals(straight.x(), angled.x(), 1e-12);
+         assertEquals(.4, angled.y() - straight.y(), 1e-12);
+         assertEquals(-.2, angled.z() - straight.z(), 1e-12);
+      }
+   }
+
+   @Test
+   void scatterLeavesGentleContactsAndRecedingSplintersOnTheNormalSprayPath() {
+      var spray = new FragmentMotion.Spray(FragmentMotion.UP);
+      for (double vy : new double[]{-1, 0, 24}) {
+         var moving = FragmentMotion.inherit(true, 20, vy, 0);
+         assertEquals(spray.sample(moving, .17, new Random(5)), spray.scatter(moving, .17, new Random(5)));
+      }
+   }
+
+   @Test
    void terrainNeverInheritsTheStrikersSpeed() {
       assertEquals(FragmentMotion.STILL, FragmentMotion.inherit(false, 20, -15, 12));
       var source = FragmentMotion.inherit(true, 20, -15, 12);

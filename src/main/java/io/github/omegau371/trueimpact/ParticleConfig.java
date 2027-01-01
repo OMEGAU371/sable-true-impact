@@ -21,9 +21,9 @@ public final class ParticleConfig {
 
    public static final ModConfigSpec SPEC;
    public static final ModConfigSpec.EnumValue<Preset> DENSITY;
-   public static final ModConfigSpec.DoubleValue LIFETIME, SPREAD, FORCE;
+   public static final ModConfigSpec.DoubleValue LIFETIME, SPREAD, FORCE, GROUND_REST_SECONDS;
    public static final ModConfigSpec.BooleanValue PHYSICS, ADAPTIVE;
-   public static final ModConfigSpec.IntValue MINING;
+   public static final ModConfigSpec.IntValue MINING, PARTICLE_LIMIT, BURST_LIMIT;
    public static final ModConfigSpec.ConfigValue<List<? extends String>> BLOCKS, MODS;
 
    static {
@@ -31,6 +31,15 @@ public final class ParticleConfig {
       b.push("particles");
       DENSITY = b.comment("TI effect density within the vanilla particle setting and client budget.")
          .defineEnum("effectDensity", Preset.DEFAULT);
+      PARTICLE_LIMIT = b.comment("Maximum simultaneous TI particles, shared by fragments, dust, flames and sparks.",
+            "Zero disables new effects. Vanilla also limits each render layer to 16,384 particles from all sources.")
+         .defineInRange("particleLimit", ParticleSettings.DEFAULT_LIMIT, 0, ParticleSettings.DEFAULT_LIMIT);
+      BURST_LIMIT = b.comment("Maximum new TI particles per client tick and per frame during nearby large crashes.",
+            "Single breaks, distant hits, reduced settings and slow frames have smaller budgets.")
+         .defineInRange("burstLimit", ParticleSettings.DEFAULT_BURST, 1, 2048);
+      GROUND_REST_SECONDS = b.comment("Seconds solid fragments rest after their final bounce, before sinking.",
+            "Scaled by particleLifetime. Dust, fire wisps and liquids keep their own timings.")
+         .defineInRange("groundRestSeconds", ParticleSettings.DEFAULT_REST_SECONDS, 0.0, 60.0);
       LIFETIME = b.comment("Multiply debris flight limit, ground rest, dust and wisp duration.")
          .defineInRange("particleLifetime", 1.0, 0.1, 4.0);
       SPREAD = b.comment("Sideways spread relative to the struck face. Zero produces a narrow jet.")
@@ -60,12 +69,13 @@ public final class ParticleConfig {
       var old = cached;
       var blocks = BLOCKS.get();
       var mods = MODS.get();
-      if (old.density() == DENSITY.get().density && old.lifetime() == LIFETIME.get() && old.spread() == SPREAD.get()
+      if (old.limit() == PARTICLE_LIMIT.get() && old.burstLimit() == BURST_LIMIT.get()
+            && old.groundRestSeconds() == GROUND_REST_SECONDS.get() && old.density() == DENSITY.get().density && old.lifetime() == LIFETIME.get() && old.spread() == SPREAD.get()
             && old.force() == FORCE.get() && old.physics() == PHYSICS.get() && old.mining() == (MINING.get() == 1)
             && old.adaptive() == ADAPTIVE.get() && previousBlocks.equals(blocks) && previousMods.equals(mods)) return old;
       previousBlocks = List.copyOf(blocks);
       previousMods = List.copyOf(mods);
       return cached = new ParticleSettings(DENSITY.get().density, LIFETIME.get(), SPREAD.get(), FORCE.get(),
-         PHYSICS.get(), MINING.get() == 1, ADAPTIVE.get(), ParticleSettings.rules(blocks, true), ParticleSettings.rules(mods, false));
+         PHYSICS.get(), MINING.get() == 1, ADAPTIVE.get(), ParticleSettings.rules(blocks, true), ParticleSettings.rules(mods, false), PARTICLE_LIMIT.get(), BURST_LIMIT.get(), GROUND_REST_SECONDS.get());
    }
 }

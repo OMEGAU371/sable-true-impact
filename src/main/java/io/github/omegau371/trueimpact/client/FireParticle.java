@@ -18,6 +18,10 @@ import net.minecraft.world.phys.shapes.CollisionContext;
 
 /** One rising tongue becomes one wisp. Frame changes do not create particles or resize their pixels. */
 final class FireParticle extends TextureSheetParticle {
+   @Override public java.util.Optional<net.minecraft.core.particles.ParticleGroup> getParticleGroup() {
+      return ImpactParticles.FRAGMENTS;
+   }
+
    private static final int FRAMES = 17;
    private static TextureAtlasSprite[] flame, soul, smallFlame, smallSoul, coal, soulCoal, ash;
    private final boolean small;

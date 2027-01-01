@@ -1,5 +1,6 @@
 package io.github.omegau371.trueimpact.client;
 
+import io.github.omegau371.trueimpact.ParticleSettings;
 import io.github.omegau371.trueimpact.ParticleSettings.Density;
 
 /** Share one allowance across chips, sparks and dust. Also cap ticks processed in a single frame. */
@@ -22,7 +23,7 @@ final class ImpactParticleBudget {
    }
 
    int take(long gameTick, long now, int limit, int fps, double distanceSquared, int requested, boolean strong, boolean scrape) {
-      return grant(gameTick, Math.min(FULL, limit), distanceSquared, requested, strong, scrape, stressed(now, fps), 1);
+      return grant(gameTick, Math.min(FULL, limit), distanceSquared, requested, strong, scrape, stressed(now, fps), 1, false);
    }
 
    int takeImpact(long gameTick, long now, int limit, int fps, double distanceSquared, double power,
@@ -44,12 +45,25 @@ final class ImpactParticleBudget {
    int takeImpact(long gameTick, long now, int limit, int fps, double distanceSquared, double power,
                   boolean broken, boolean scrape, boolean strong, int sources, int sourceLimit,
                   FragmentVolume volume, Density density) {
+      return takeImpact(gameTick, now, limit, fps, distanceSquared, power, broken, scrape, strong, sources,
+         sourceLimit, volume, density, ParticleSettings.DEFAULT_BURST, false);
+   }
+
+   int takeImpact(long gameTick, long now, int limit, int fps, double distanceSquared, double power,
+                  boolean broken, boolean scrape, boolean strong, int sources, int sourceLimit,
+                  FragmentVolume volume, Density density, int configuredLimit, boolean collapse) {
       if (density == Density.OFF || sources <= 0 || !Double.isFinite(power) || !(distanceSquared >= 0)) return 0;
       power = Math.clamp(power, 0, 1);
       boolean slow = stressed(now, fps);
       int cap = Math.min(FULL, limit);
       int requested = scrape ? 2 : (broken ? 6 : 2) + (int)(power * 6);
-      if (broken && !scrape) {
+      // Only a spatially coherent high-speed crash can use the extended budget.
+      // Do not make mining, single breaks, sparks or distant debris denser.
+      boolean broad = collapse && broken && !scrape && limit == FULL && distanceSquared <= 24 * 24;
+      if (broad) {
+         cap = configuredLimit;
+         requested = 14 + (int)(power * 12);
+      } else if (broken && !scrape) {
          // Only nearby breaks on All get denser. Unknown FPS and slow-frame recovery keep the old cost.
          if (limit == FULL && distanceSquared <= CLOSE_SQUARED && fps >= 45 && !slow) {
             // 45–89 FPS: 8–16 per break within 48. At 90+ FPS: 12–24 within 72.
@@ -62,7 +76,8 @@ final class ImpactParticleBudget {
          }
       }
       // Limit thin materials before charging the shared allowance, leaving room for other sources.
-      return grant(gameTick, cap, distanceSquared, Math.min(density.amount(volume.amount(requested)), sourceLimit), strong || broken, scrape, slow, sources);
+      return grant(gameTick, Math.min(cap, configuredLimit), distanceSquared,
+         Math.min(density.amount(volume.amount(requested)), sourceLimit), strong || broken, scrape, slow, sources, broad);
    }
 
    private boolean stressed(long now, int fps) {
@@ -71,7 +86,7 @@ final class ImpactParticleBudget {
    }
 
    private int grant(long gameTick, int limit, double distanceSquared, int requested,
-                     boolean strong, boolean scrape, boolean stressed, int sources) {
+                     boolean strong, boolean scrape, boolean stressed, int sources, boolean broad) {
       if (tick != gameTick) {
          tick = gameTick;
          tickSpent = 0;
@@ -82,7 +97,7 @@ final class ImpactParticleBudget {
          // Leave at least half of the tick for closer events even if distant packets arrive first.
          limit /= 2;
          requested = Math.min(requested, 2);
-      } else if (distanceSquared > CLOSE_SQUARED || limit < FULL) {
+      } else if (!broad && (distanceSquared > CLOSE_SQUARED || limit < FULL)) {
          requested = (requested + 1) / 2;
       }
       if (scrape) {

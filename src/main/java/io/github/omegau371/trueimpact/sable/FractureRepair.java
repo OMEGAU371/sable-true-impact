@@ -5,15 +5,19 @@ import dev.ryanhcode.sable.companion.math.BoundingBox3i;
 import dev.ryanhcode.sable.sublevel.ServerSubLevel;
 import io.github.omegau371.trueimpact.TrueImpactMod;
 import io.github.omegau371.trueimpact.damage.ImpactRuntimeConfig;
+import io.github.omegau371.trueimpact.damage.MaterialThresholdProfile;
+import io.github.omegau371.trueimpact.damage.SublevelDamageAccumulator;
 import io.github.omegau371.trueimpact.damage.DisguisedMaterialResolver;
 import io.github.omegau371.trueimpact.stress.BondStrength;
 import io.github.omegau371.trueimpact.damage.DeferredSublevelDamageEvent;
 import java.util.*;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.server.level.ServerLevel;
-import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.LiquidBlock;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 
 
 /** Re-read live plots after native splitting. Never recreate a block from a cached snapshot. */
@@ -26,7 +30,110 @@ public final class FractureRepair {
 
     private record Loose(ServerLevel level, UUID id, BlockPos pos, BlockState state, double ratio, DeferredSublevelDamageEvent hit) {}
     private static final Map<UUID, Loose> loose = new LinkedHashMap<>();
-    public static void clear() { pending.clear(); loose.clear(); SplitMotion.clear(); }
+    private static final int MAX_MOVES = 8;
+    private static final int MAX_PIECE = 32;
+    private static int separated;
+
+    public static void clear() { pending.clear(); loose.clear(); separated = 0; SplitMotion.clear(); }
+
+    public static boolean preferPieces() {
+        // Reserve at least two moves for unrelated disconnected plots and loose cells.
+        return ImpactRuntimeConfig.PREFER_FRACTURE && enabled() && separated < MAX_MOVES - 2;
+    }
+
+    /** Direct failures only need a single neighbour check, even under sustained contact. */
+    public static ServerSubLevel separateCell(ServerLevel level, ServerSubLevel body, BlockPos pos, BlockState state,
+                                              DeferredSublevelDamageEvent hit) {
+        if (!preferPieces() || !eligible(level, body, pos, state)) return null;
+        for (var side : SIDES) {
+            if (solid(DamageBodies.state(body, pos.relative(side)))) {
+                return sever(level, body, List.of(pos), hit);
+            }
+        }
+        return null;
+    }
+
+    private static boolean eligible(ServerLevel level, ServerSubLevel body, BlockPos pos, BlockState state) {
+        // Separating only half of a door can break its other half and duplicate drops.
+        if (!solid(state) || state.hasBlockEntity() || !state.getFluidState().isEmpty()
+                || state.hasProperty(BlockStateProperties.DOUBLE_BLOCK_HALF)
+                || DamageBodies.state(body, pos) != state || state.getCollisionShape(level, pos).isEmpty()) return false;
+        float hardness = state.getDestroySpeed(level, pos);
+        if (!Float.isFinite(hardness) || hardness < 0) return false;
+        var material = MaterialThresholdProfile.classify(BuiltInRegistries.BLOCK.getKey(state.getBlock()).toString());
+        return material != MaterialThresholdProfile.MaterialClass.BRITTLE
+            && material != MaterialThresholdProfile.MaterialClass.SOFT_SOIL;
+    }
+
+    /** Only already overloaded cells may leave the parent. Sable moves the live blocks,
+     * so the normal break pass skips them without paying drops or break work a second time. */
+    public static int separate(ServerLevel level, ServerSubLevel body, Map<BlockPos, BlockState> failed,
+                               DeferredSublevelDamageEvent hit) {
+        // This is the damage commit, before the next native connectivity pass.
+        // Like ordinary breaks it queues removals even while Sable fills a new plot.
+        // Connectivity repair below must still wait for the native split to settle.
+        if (!preferPieces() || failed.isEmpty() || body.isRemoved()) return 0;
+        var remaining = new HashSet<BlockPos>();
+        for (var entry : failed.entrySet()) {
+            if (eligible(level, body, entry.getKey(), entry.getValue())) remaining.add(entry.getKey());
+        }
+
+        // Six faces only. Keep continuous members together and cut at changes of material.
+        var pieces = new ArrayList<List<BlockPos>>();
+        for (BlockPos p : failed.keySet()) {
+            if (!remaining.remove(p)) continue;
+            var block = failed.get(p).getBlock();
+            var group = new ArrayList<BlockPos>();
+            group.add(p);
+            for (int i = 0; i < group.size() && group.size() < MAX_PIECE; i++) {
+                for (Direction side : SIDES) {
+                    BlockPos next = group.get(i).relative(side);
+                    if (remaining.contains(next) && failed.get(next).is(block)) {
+                        remaining.remove(next);
+                        group.add(next);
+                        if (group.size() == MAX_PIECE) break;
+                    }
+                }
+            }
+            pieces.add(group);
+        }
+        pieces.sort(Comparator.comparingInt(List<BlockPos>::size).reversed());
+        int moved = 0;
+        for (var group : pieces) {
+            if (!preferPieces() || body.isRemoved()) break;
+            boolean linked = false, unchanged = true;
+            for (var pos : group) {
+                if (DamageBodies.state(body,pos) != failed.get(pos)) { unchanged = false; break; }
+                if (linked) continue;
+                for (var side : SIDES) {
+                    var other = pos.relative(side);
+                    if (!group.contains(other) && solid(DamageBodies.state(body,other))) { linked = true; break; }
+                }
+            }
+            // Do not reassemble a lone block or move the whole body into a new plot.
+            if (!linked || !unchanged) continue;
+            if (sever(level, body, group, hit) != null) moved += group.size();
+        }
+        return moved;
+    }
+
+    private static ServerSubLevel sever(ServerLevel level, ServerSubLevel body, List<BlockPos> group,
+                                         DeferredSublevelDamageEvent hit) {
+        BlockPos center = body.getPlot().getCenterBlock();
+        int id = body.getRuntimeId();
+        SplitMotion.remember(level, body, hit);
+        var child = move(level, body, group);
+        if (child == null) return null;
+        separated++;
+        String dimension = level.dimension().location().toString();
+        for (var pos : group) {
+            BlockPos local = pos.subtract(center);
+            SublevelDamageAccumulator.resetChangedCover(dimension, id, local.getX(), local.getY(), local.getZ(),
+                null, breaker -> level.destroyBlockProgress(breaker, pos, -1));
+        }
+        changed(level, body);
+        return child;
+    }
 
     public static void consider(ServerLevel level, ServerSubLevel body, BlockPos pos, BlockState state, double ratio, DeferredSublevelDamageEvent hit) {
         if (!enabled() || !(ratio > 0.25 && ratio < 1) || !solid(state) || state.hasBlockEntity()
@@ -87,7 +194,7 @@ public final class FractureRepair {
         double chance = BondStrength.chance(hit.ratio,faces,matching,opposed(mask),(mask & 1) != 0);
         if (chance <= 0 || level.random.nextDouble() >= chance) return false;
         SplitMotion.remember(level,body,hit.hit);
-        if (!move(level,body,List.of(hit.pos))) return false;
+        if (move(level,body,List.of(hit.pos)) == null) return false;
         changed(level,body);
         return true;
     }
@@ -105,9 +212,11 @@ public final class FractureRepair {
     }
 
     public static void tick() {
+        int moves = MAX_MOVES - separated;
+        separated = 0;
         if (pending.isEmpty() && loose.isEmpty()) return;
         if (!enabled()) { clear(); return; }
-        int scans = 0, moves = 8;
+        int scans = 0;
         if (!loose.isEmpty()) {
             var attempts = List.copyOf(loose.values());
             loose.clear();
@@ -162,22 +271,22 @@ public final class FractureRepair {
         int moved = 0;
         for (int i=1; i<groups.size() && !body.isRemoved(); i++) {
             if (moved >= budget) { changed(level,body); break; }
-            if (move(level,body,groups.get(i))) moved++;
+            if (move(level,body,groups.get(i)) != null) moved++;
         }
         return moved;
     }
 
-    private static boolean move(ServerLevel level, ServerSubLevel body, List<BlockPos> group) {
-        if (body.isRemoved()) return false;
-        for (var pos : group) if (!solid(DamageBodies.state(body,pos))) return false;
+    private static ServerSubLevel move(ServerLevel level, ServerSubLevel body, List<BlockPos> group) {
+        if (body.isRemoved()) return null;
+        for (var pos : group) if (!solid(DamageBodies.state(body,pos))) return null;
         try {
             var child = SubLevelAssemblyHelper.assembleBlocks(level,group.getFirst(),group,BoundingBox3i.from(group));
-            if (child == null) return false;
+            if (child == null) return null;
             child.setSplitFrom(body,body.lastNetworkedPose());
-            return true;
+            return child;
         } catch (RuntimeException ex) {
             TrueImpactMod.LOGGER.warn("Unable to separate {} blocks from {}", group.size(), DamageBodies.id(body), ex);
-            return false;
+            return null;
         }
     }
 }

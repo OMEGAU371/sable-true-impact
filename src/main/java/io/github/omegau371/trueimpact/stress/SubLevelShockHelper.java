@@ -12,6 +12,7 @@ import io.github.omegau371.trueimpact.damage.MaterialThresholdProfile.MaterialCl
 import io.github.omegau371.trueimpact.damage.SublevelDamageAccumulator;
 import io.github.omegau371.trueimpact.network.ImpactBurst;
 import io.github.omegau371.trueimpact.sable.SableFeedback;
+import io.github.omegau371.trueimpact.sable.FractureRepair;
 import java.util.HashMap;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import java.util.ArrayList;
@@ -97,6 +98,13 @@ public final class SubLevelShockHelper {
       }
       if (victims.isEmpty()) return spent;
 
+      if (FractureRepair.preferPieces()) {
+         var failed = new java.util.LinkedHashMap<BlockPos,BlockState>();
+         for (var v : victims) {
+            failed.put(center.offset(v.lx(), v.ly(), v.lz()), stateMap.get(StressPropagator.pack(v.lx(), v.ly(), v.lz())));
+         }
+         FractureRepair.separate(level, sl, failed, event);
+      }
       var dropTool = TrueImpactMod.resolveDropTool(event.kImpact());
       int broken = 0;
       String levelKey = level.dimension().location().toString();

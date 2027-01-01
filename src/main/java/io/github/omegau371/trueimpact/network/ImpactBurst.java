@@ -29,6 +29,10 @@ public record ImpactBurst(BlockState state, double x, double y, double z, float 
         return (flags & (BREAK | MOVING)) == BREAK;
     }
 
+    public boolean movingBreak() {
+        return (flags & (BREAK | MOVING)) == (BREAK | MOVING);
+    }
+
     public boolean valid() {
         return state != null && !state.isAir() && Math.abs(x) <= 30_000_000 && Math.abs(z) <= 30_000_000
             && Math.abs(y) <= 30_000_000 && Float.isFinite(vx) && Float.isFinite(vy) && Float.isFinite(vz)

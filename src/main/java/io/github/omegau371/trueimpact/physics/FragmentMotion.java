@@ -51,6 +51,18 @@ public record FragmentMotion(double x, double y, double z) {
             normal.z * u.x - normal.x * u.z, normal.x * u.y - normal.y * u.x);
       }
 
+      /** A fraction of the splinters ricochet off the loaded face. Convert part of
+       * the incoming normal speed into sideways spray, preserving tangential motion.
+       * This is visual only. The ordinary launch controls still scale the impulse. */
+      public FragmentMotion scatter(FragmentMotion source, double strength, RandomGenerator random) {
+         double closing = -(source.x * normal.x + source.y * normal.y + source.z * normal.z);
+         if (closing < 0.35) return sample(source, strength, random);
+         double speed = Math.min(1, closing);
+         var tangent = new FragmentMotion(source.x + normal.x * closing, source.y + normal.y * closing,
+            source.z + normal.z * closing);
+         return sample(tangent, Math.max(strength, speed * 0.48), speed * 0.26, random);
+      }
+
       public FragmentMotion sample(FragmentMotion source, double strength, RandomGenerator random) {
          return sample(source, strength, strength, random);
       }

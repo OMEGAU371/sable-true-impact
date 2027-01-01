@@ -2,7 +2,7 @@
 
 **Structural damage for [Sable](https://github.com/ryanhcode/sable) · 为 Sable 物理结构与地形加入碰撞破坏**
 
-[![Download 0.6.6-delta](https://img.shields.io/badge/Download-0.6.6--delta-26834a)](https://github.com/OMEGAU371/sable-true-impact/releases/latest)
+[![Download 0.6.7-delta](https://img.shields.io/badge/Download-0.6.7--delta-26834a)](https://github.com/OMEGAU371/sable-true-impact/releases/latest)
 [![Discord](https://img.shields.io/badge/Discord-Join-5865F2)](https://discord.com/invite/QrRpR8XMHs)
 **QQ 交流群 / QQ Group** · `775113798` · [Changelog / 更新日志](CHANGELOG.md)
 
@@ -144,11 +144,18 @@ sparks. Gold, copper and brass do not throw steel sparks. Iron sparks cool from 
 dull red in 24–32 ticks. Within 16 blocks the client can draw a faint halo and up to three
 afterimages along the last tick of motion. They never light surrounding blocks.
 
-With particles set to All, breaks within 12 blocks can use 12–24 particles per source
-at 90 FPS or higher, with up to 72 new effects per tick and per frame. At 45–89 FPS
-the corresponding limits are 8–16 and 48. Decreased caps the total at 16 and Minimal
-at zero. Slow frames and distant hits reduce the allowance. The server sends at most 12 nearby sources
-within 48 blocks per player per tick. Particle quality has no effect on damage.
+With vanilla particles set to All, a large nearby crash can emit up to 768 effects
+per tick and per frame by default. The server keeps samples from both the structure
+and the ground. During fast impacts within 24 blocks it can send up to 96 actual
+break positions in one batch. Older clients and distant impacts use up to 12 positions
+within 48 blocks. Setting the server's `feedbackBudgetPerTick` below 12 also disables
+the extra samples. Even at full settings a large collapse can exceed the sample count.
+
+Soil dust spreads along the impact surface and rises at the edges. Some moving splinters
+ricochet while others follow the descending structure. Ordinary nearby breaks keep
+their previous limits of 48 per tick and frame, or 72 at 90 FPS or above. Decreased
+allows 16 and Minimal disables TI effects. Distance and slow frames can reduce the
+budget further. Particle settings do not change damage.
 
 True Impact groups the sounds of its own breaks and replaces their vanilla debris event.
 Mods that customize that event may show different effects for these breaks. Normal mining
@@ -166,7 +173,10 @@ The vanilla Minimal setting and shared frame and tick limits still apply.
 
 | Setting | Effect |
 | --- | --- |
+| `particleLimit` | Simultaneous TI particles, 0–16,384. Default 16,384. Zero stops new effects. |
+| `burstLimit` | New particles per tick and frame, 1–2,048. Default 768. |
 | `effectDensity` | `OFF`, `SPARSE`, `MODERATE`, `DEFAULT`, `HIGH`, `FANCY` request 0, 25%, 60%, 100%, 140% or 200% before caps. |
+| `groundRestSeconds` | 0–60 seconds, default 5. Solid fragments wait after the final bounce before sinking. The lifetime multiplier applies. |
 | `particleLifetime` | 0.1–4.0, default 1.0. Scales airborne timeout, ground rest, dust and wisps. A collision can still end an effect earlier. |
 | `splashSpread` / `splashForce` | 0.0–3.0, default 1.0. Adjust sideways scatter and local launch speed. Chips keep the motion of the structure and any spinning part. |
 | `particlePhysics` | On by default. Off uses short, damped drift with wall clipping for chips. |
@@ -325,11 +335,14 @@ and applies the block tint at the impact site. Cherry petals and small leaves sa
 uses separate shades for blossoms and leaves. A vanilla texture pixel and a bundled TI particle
 pixel both span 1/16 of a block during normal flight.
 
-After the last bounce, solid fragments and sparks pause for different lengths of time and then
-sink into the surface over 18 ticks. If the support disappears, they can fall again.
+One in three solid chips lies flat against the contact face. The rest tilt at a random
+angle fixed in world space. Hard walls still allow a bounce. Honey holds the chip on
+the outside of the surface. Solid fragments rest for five seconds by default once
+bouncing and sliding stop. Over the next 18 ticks tilted floor chips sink, while flat
+or stuck chips shrink in place. If the support disappears, they can fall again.
 After 600 ticks in the air, levitite shrinks away over 80 ticks. Other airborne fragments
-shrink over 24 ticks. The client limits live
-non-dust fragments to 2,048 to bound the cost of long falls. Reloading resources or leaving
+shrink over 24 ticks. Dust, fragments, sparks and flame wisps share one live particle
+limit. Minecraft also caps each render layer at 16,384. Reloading resources or leaving
 the world can clear particles earlier.
 
 ### Impact dust
@@ -514,6 +527,14 @@ impacts and preserves existing damage. For permanent changes, edit `[general]` i
 config. Set `gameplayMode` to an uppercase name, `enableDrivingProtection` to toggle the
 contact filter, and `drivingMinNormalSpeed` to adjust the threshold (default 2.0 m/s).
 
+Under **General → Structure failure priority** (`[general].failurePriority`),
+`SHATTER` keeps the existing crushing behaviour. `FRACTURE` tries to separate
+overloaded Sable members along material boundaries, retaining the blocks and
+sharing the original motion budget. It requires the stress system. Up to six
+pieces of at most 32 face-connected blocks can separate this way per server tick.
+Brittle blocks, loose soil, block entities, wet cells, unsupported splits and
+overflow still follow the normal break rules. Terrain damage is unchanged.
+
 | Name | Effects on True Impact |
 | --- | --- |
 | `custom` | Default. Use the individual settings. |
@@ -617,7 +638,9 @@ True Impact 为 Sable 物理结构和地形加入结构性伤害。材料阈值�
 
 重板落地时，反作用力由撞击面背后的方块承受。原版铁块和石头的抗爆值都是 6。按默认设置，地形正向撞击中铁块的基础破坏阈值约为石头的 **1.83 倍**。金属撞上较弱地板时，自身损伤以地板单元充分支撑时能承受的功为上限，再按材料分摊。反复撞击仍会累积损伤。剪切与穿透保留各自的强度规则。穿透探测即使在玻璃后方找到硬层，也会等到实际接触后才结算该层的反作用力。
 
-普通碎屑沿用原版方块粒子的纹理、染色和渲染层，每片截取 2×2 像素，宽 1/8 格。部分材料有专属贴图。碎屑继承移动结构断裂处的平移和旋转速度。静止地面不会继承撞击物的速度。受撞开裂或接近破坏时会掉少量碎片。铁、钢等部件高速擦碰（切向速度大于 4 格/秒且法向速度绝对值小于 2 格/秒），或沿接触法线以至少 10 格/秒相对接近并确认撞击时，才可能迸出金属火星。混合铁件火星更少。单纯压碎、纯铜、黄铜和金块不会产生钢铁火星。铁火星在 24～32 刻内由亮黄冷却为暗红。16 格内可见微光和沿上一刻真实轨迹绘制的至多三道残影，不会照亮周围方块。粒子选“全部”时，12 格内的方块破裂在 90 FPS 及以上每处可用 12～24 个粒子，每刻和每帧各最多新增 72 个。45～89 FPS 时每处 8～16 个，总上限为 48 个。“少量”和“最少”的总上限仍为 16 和 0。远处和卡顿时会进一步减量。服务端每刻向每位玩家发送 48 格内最多 12 个来源，画质设置不影响伤害。
+普通碎屑沿用原版方块粒子的纹理、染色和渲染层，每片截取 2×2 像素，宽 1/8 格。部分材料有专属贴图。碎屑继承移动结构断裂处的平移和旋转速度。静止地面不会继承撞击物的速度。受撞开裂或接近破坏时会掉少量碎片。铁、钢等部件高速擦碰（切向速度大于 4 格/秒且法向速度绝对值小于 2 格/秒），或沿接触法线以至少 10 格/秒相对接近并确认撞击时，才可能迸出金属火星。混合铁件火星更少。单纯压碎、纯铜、黄铜和金块不会产生钢铁火星。铁火星在 24～32 刻内由亮黄冷却为暗红。16 格内可见微光和沿上一刻真实轨迹绘制的至多三道残影，不会照亮周围方块。原版粒子选“全部”时，近处大面积高速撞击默认每刻、每帧各最多新增 768 个粒子。普通破坏保持 48 个，近处达到 90 FPS 时可用 72 个。“少量”和“最少”分别限制为 16 和 0。远处和卡顿时会进一步减量。
+
+服务端为地面和移动结构分别保留取样位置。双方更新后，24 格内的高速破坏每刻每位玩家最多收到 96 个真实位置。更远的撞击和旧客户端仍在 48 格内最多取 12 处。把服务端 `feedbackBudgetPerTick` 调到 12 以下也会关闭额外取样。超过取样数量的超大碰撞仍可能有个别方块没有独立粒子。受压泥土沿接触面向外喷出，部分木屑在受力面弹开。画质选项不影响伤害。
 
 TI 会合并自己造成的破坏声，并替换这类破坏的原版碎屑事件。依赖该事件的其他模组可能显示不同的特效。普通挖掘保留原来的声音、掉落和粒子。默认还会从本地玩家命中的表面向外发出少量 TI 碎片，挖得越快，喷发越密集。挖掘 Sable 结构时，碎片从实际命中点沿旋转后的表面法线飞出，继承结构在该点的速度。该功能不会改变挖掘速度或向服务器发送破坏请求。
 
@@ -627,7 +650,10 @@ TI 会合并自己造成的破坏声，并替换这类破坏的原版碎屑事�
 
 | 设置 | 用法 |
 | --- | --- |
+| `particleLimit` | 同时存活的 TI 粒子数，范围 0～16,384，默认 16,384。设为 0 停止生成。 |
+| `burstLimit` | 每刻和每帧各自允许新增的数量，范围 1～2,048，默认 768。 |
 | `effectDensity` | 无、少量、适中、默认、大量、华丽分别对应 `OFF`、`SPARSE`、`MODERATE`、`DEFAULT`、`HIGH`、`FANCY`，限流前为 0、25%、60%、100%、140%、200%。 |
+| `groundRestSeconds` | 固体碎屑停稳后到开始下沉的秒数，范围 0～60，默认 5 秒，受粒子时长倍率影响。 |
 | `particleLifetime` | 存留时间倍率 0.1～4，默认 1，影响滞空上限、落地停留、扬尘与余焰。碰撞仍可提前结束特效。 |
 | `splashSpread`、`splashForce` | 溅射范围与力度各 0～3 倍，默认 1。前者调整横向散布，后者调整局部喷射速度，保留结构运动与零件旋转带来的速度。 |
 | `particlePhysics` | 默认开启。关闭后，碎片短暂滑行并减速，遇墙仍受阻。 |
@@ -683,7 +709,7 @@ modParticles = ["create=generic"]
 
 除五像素樱花花瓣外，树叶使用 2×2 像素网格。客户端从树叶纹理取色，再应用撞击位置的方块染色。樱花花瓣和少量绿叶分别取色，盛开的杜鹃叶分别绘制花瓣和叶面。正常飞行时，内置粒子与原版方块的每个像素都占 1/16 格。
 
-固体碎片和火花在弹跳结束后停留一段时间，再错开下沉，各用 18 刻沉入地面。支撑被拆掉时可以继续下落。默认持续悬空 600 刻后，浮空石碎片会用 80 刻缩小消失，其他碎片用 24 刻。客户端最多保留 2,048 个非尘埃碎片。重载资源或退出世界可能提前清除粒子。
+固体碎片在地面和墙面接触时约有三分之一贴平，其余随机倾斜，角度固定在世界坐标中。硬墙仍能反弹，蜂蜜表面能把碎片黏住。停止弹跳和滑动后，默认各自停留 5 秒（100 刻），接下来 18 刻内，倾斜的落地碎屑逐渐下沉，贴平或黏住的碎屑原地缩小。支撑被拆掉时可以继续下落。默认持续悬空 600 刻后，浮空石碎片会用 80 刻缩小消失，其他碎片用 24 刻。碎屑、烟尘、火星和火丝共用同时存活上限，原版还对每个渲染层限制 16,384 个粒子。重载资源或退出世界可能提前清除粒子。
 
 ### 撞击扬尘
 
@@ -825,6 +851,8 @@ logStaticStress = false
 `/trueimpact mode reset`、配置重载或重启服务器会恢复配置值。切换时丢弃未结算的碰撞，保留已有损伤。
 长期使用请在服务端配置 `[general]` 中填写大写的 `gameplayMode`。驾驶保护由 `enableDrivingProtection`
 控制，门槛 `drivingMinNormalSpeed` 默认为 2.0 米/秒。
+
+服务端「通用 → 结构失效偏好」对应 `[general]` 下的 `failurePriority`。默认 `SHATTER`（优先破碎）沿用原有破坏方式。选择 `FRACTURE`（优先断裂）并开启应力系统后，Sable 结构中超载的相同方块会尽量成段脱开，继承原结构的运动，分离部分不会再掉落一份物品。每个服务器刻最多优先分离 6 段，每段最多 32 格，只按面连接。易碎材料、松土、含流体的方块、方块实体、不适合分离或超出预算的部分仍按原规则处理。地形伤害不变。
 
 | 名称 | True Impact 的效果 |
 | --- | --- |

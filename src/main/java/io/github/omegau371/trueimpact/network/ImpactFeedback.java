@@ -18,7 +18,32 @@ import net.neoforged.neoforge.network.registration.NetworkRegistry;
 /** Cosmetic only. Keep the damage queues independent of distance, settings and network support. */
 public final class ImpactFeedback {
     private ImpactFeedback() {}
-    private record Batch(ServerLevel level, ArrayList<ImpactBurst> items) {}
+    private static final class Batch {
+        final ServerLevel level;
+        final ArrayList<ImpactBurst> items;
+        final ArrayList<ImpactBurst> detail;
+        int seen;
+
+        Batch(ServerLevel level, ServerPlayer viewer, int limit) {
+            this.level = level;
+            items = new ArrayList<>(limit);
+            // A low server feedback budget stays a hard opt-out of the detailed packet.
+            detail = limit == BurstPacket.MAX && NetworkRegistry.hasChannel(viewer.connection, CollapsePacket.TYPE.id())
+                ? new ArrayList<>() : null;
+        }
+
+        void overflow(ServerPlayer viewer, ImpactBurst b) {
+            int fastBreak = ImpactBurst.FAST_IMPACT | ImpactBurst.BREAK;
+            if (detail == null || b == null || (b.flags() & fastBreak) != fastBreak
+                    || viewer.distanceToSqr(b.x(), b.y(), b.z()) > 24 * 24) return;
+            // Uniform reservoir over discarded breaks only. This cannot duplicate
+            // an anchor, reroll a drop or change the server's gameplay RNG.
+            int capacity = CollapsePacket.MAX - BurstPacket.MAX;
+            int i = ++seen <= capacity ? seen - 1 : java.util.concurrent.ThreadLocalRandom.current().nextInt(seen);
+            if (i < detail.size()) detail.set(i, b);
+            else if (i < capacity) detail.add(b);
+        }
+    }
     private static final Map<ServerPlayer, Batch> pending = new IdentityHashMap<>();
 
     public static void offer(ServerLevel level, BlockState state, Vec3 point, RigidMotion motion,
@@ -41,16 +66,23 @@ public final class ImpactFeedback {
         for (ServerPlayer viewer : level.players()) {
             if (viewer.distanceToSqr(point) > 48 * 48) continue;
             var batch = pending.get(viewer);
-            if (batch == null || batch.level() != level) {
-                batch = new Batch(level, new ArrayList<>(limit));
+            if (batch == null || batch.level != level) {
+                batch = new Batch(level, viewer, limit);
                 pending.put(viewer, batch);
             }
-            var list = batch.items();
+            var list = batch.items;
             double score = priority(viewer, b);
             int index = 0;
             while (index < list.size() && priority(viewer, list.get(index)) >= score) index++;
-            FeedbackOrder.insert(list, b, index, limit, ImpactBurst::terrainBreak);
+            batch.overflow(viewer, FeedbackOrder.insert(list, b, index, limit,
+                ImpactBurst::terrainBreak, ImpactBurst::movingBreak, ImpactFeedback::separation));
         }
+    }
+
+    private static double separation(ImpactBurst a, ImpactBurst b) {
+        double x = a.x() - b.x(), y = a.y() - b.y(), z = a.z() - b.z();
+        // Keep a mix of materials at a joint, e.g. glass next to timber.
+        return x*x + y*y + z*z + (a.state().getBlock() == b.state().getBlock() ? 0 : 2);
     }
 
     private static double priority(ServerPlayer player, ImpactBurst b) {
@@ -62,9 +94,16 @@ public final class ImpactFeedback {
         try {
             for (var entry : pending.entrySet()) {
                 var player = entry.getKey();
-                if (player.isRemoved() || player.hasDisconnected() || player.level() != entry.getValue().level()) continue;
+                if (player.isRemoved() || player.hasDisconnected() || player.level() != entry.getValue().level) continue;
                 if (NetworkRegistry.hasChannel(player.connection, BurstPacket.TYPE.id())) {
-                    var batch = new BurstPacket(player.level().dimension().location(), entry.getValue().items());
+                    var batch = new BurstPacket(player.level().dimension().location(), entry.getValue().items);
+                    var detail = entry.getValue().detail;
+                    if (detail != null && !detail.isEmpty()) {
+                        var points = new ArrayList<>(batch.bursts());
+                        points.addAll(detail);
+                        PacketDistributor.sendToPlayer(player, new CollapsePacket(batch.dimension(), points));
+                        continue;
+                    }
                     boolean machine = false, device = false, geometry = false;
                     for (var burst : batch.bursts()) {
                         machine |= burst.machine() != MachineEffect.NONE;
@@ -82,7 +121,7 @@ public final class ImpactFeedback {
                     }
                 } else {
                     // Older clients have no local budget. Use one small vanilla burst at most.
-                    var b = entry.getValue().items().getFirst();
+                    var b = entry.getValue().items.getFirst();
                     player.serverLevel().sendParticles(player, new BlockParticleOption(ParticleTypes.BLOCK, b.state()),
                         false, b.x(), b.y(), b.z(), 3, .1, .1, .1, .02);
                 }

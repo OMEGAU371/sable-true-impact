@@ -46,6 +46,14 @@ import net.neoforged.neoforge.client.event.TextureAtlasStitchedEvent;
 /** Consumes visible world-space contacts on the client thread only. Never spawns entities. */
 @EventBusSubscriber(modid = "true_impact", value = Dist.CLIENT)
 public final class ImpactParticles {
+   // One stable group across config reloads. Vanilla counts queued particles immediately,
+   // releases slots on death, and clears its counts with the particle engine on reload.
+   static final Optional<ParticleGroup> FRAGMENTS = Optional.of(new ParticleGroup(ParticleSettings.DEFAULT_LIMIT) {
+      @Override public int getLimit() {
+         return ParticleConfig.SPEC.isLoaded() ? ParticleConfig.PARTICLE_LIMIT.getAsInt() : super.getLimit();
+      }
+   });
+
    private static TextureAtlasSprite sparkGlow;
    private static final TextureAtlasSprite[] detailed = new TextureAtlasSprite[DebrisKind.values().length];
    private static final TextureAtlasSprite[] neutral = new TextureAtlasSprite[DebrisKind.values().length];
@@ -176,7 +184,7 @@ public final class ImpactParticles {
    }
 
    private void spawn(ImpactBurst b, List<ImpactBurst> events, boolean mining) {
-      if (limit == 0 || options.density() == ParticleSettings.Density.OFF) return;
+      if (limit == 0 || options.limit() == 0 || options.density() == ParticleSettings.Density.OFF) return;
       BlockState state = b.state();
       ResourceLocation id = BuiltInRegistries.BLOCK.getKey(state.getBlock());
       var style = options.style(id.getNamespace(), id.getPath());
@@ -216,9 +224,10 @@ public final class ImpactParticles {
       int sourceLimit = wire ? RedstonePowder.wireLimit(b.energy()) : fire != null ? fire.limit() : ImpactParticleBudget.FULL;
       if (state.hasProperty(BlockStateProperties.CANDLES)) sourceLimit = 1 + state.getValue(BlockStateProperties.CANDLES);
       if (cake) sourceLimit = Math.min(sourceLimit, CakeFragments.limit(bites));
+      boolean collapse = !mining && ImpactCloud.collapse(b, events);
       int count = budget.takeImpact(level.getGameTime(), System.nanoTime(), limit, mc.getFps(),
          distance, power, broken, scrape, broken || b.energy() >= 500, events.size(),
-         mining ? 5 : sourceLimit, volume, options.density());
+         mining ? 5 : sourceLimit, volume, options.density(), options.burstLimit(), collapse);
       if (count == 0) {
          skipped++;
          return;
@@ -261,8 +270,9 @@ public final class ImpactParticles {
          id.getPath())) {
          profile = DustProfile.ROCK;
       }
-      boolean gentle = FractureDust.gentle(profile, broken, (b.flags() & ImpactBurst.FAST_IMPACT) != 0, b.energy());
+      boolean gentle = !collapse && FractureDust.gentle(profile, broken, (b.flags() & ImpactBurst.FAST_IMPACT) != 0, b.energy());
       double scale = profile == null || gentle ? 0 : ImpactCloud.scale(b, events, redstone);
+      if (collapse && profile == DustProfile.DIRT && !moving) scale = Math.max(0.65, scale);
       if (profile == DustProfile.POWDER && !gentle) scale *= 0.52;
       FractureDust plan = profile == null ? null : FractureDust.plan(profile, family, id.getPath(), material,
          state.getBlock().defaultDestroyTime(), state.getBlock().getExplosionResistance(), b.energy(), scale);
@@ -318,7 +328,9 @@ public final class ImpactParticles {
       else if (profile == DustProfile.ROCK) effects = rockBudget.take(count, plan.fraction());
       else if (profile != null && gentle) effects = FractureDust.gentleAmount(broken, count, secondary);
       else if (profile != null) {
-         int loose = profile.looseAmount(secondary, scale);
+         // A shared ground plume gets its own share of the existing slots.
+         // Keep extra sparks and single-block powder puffs at their old ceilings.
+         int loose = profile.looseAmount(collapse ? Math.min(count, events.size() > 24 ? 4 : 9) : secondary, scale);
          effects = Math.min(Math.max(1, count - 1), (int)Math.round(loose * plan.fraction()));
       }
       boolean clothOrPaper = family == DebrisKind.Family.CARDBOARD || family == DebrisKind.Family.BOUND_BOARD
@@ -329,6 +341,8 @@ public final class ImpactParticles {
          || id.getPath().endsWith("_table_cloth") || id.getPath().endsWith("_banner")
          || id.getPath().endsWith("_carpet") || id.getPath().endsWith("_wool")
          || id.getPath().contains("cardboard");
+      var outward = collapse && !moving && profile == DustProfile.DIRT
+         ? ImpactCloud.outward(b, events, normal) : FragmentMotion.STILL;
       double dustSpray = scrape ? 0.045 : 0.08 + 0.19 * power;
       double spray = dustSpray * (family == DebrisKind.Family.SNOW ? 1.60
          : family == DebrisKind.Family.FOLIAGE ? 1.58
@@ -400,7 +414,9 @@ public final class ImpactParticles {
                && family != DebrisKind.Family.SNOW && family != DebrisKind.Family.FOLIAGE
                ? spray * 1.55 : spray;
             FragmentMotion velocity = rotaryPart ? rotor.launch(origin, offset, spray, random, options, axis)
-               : launch.sample(origin, chipSpray, random);
+               : collapse && moving && launch == basis && (i & 1) == 0
+                  ? launch.scatter(origin, chipSpray, random)
+                  : launch.sample(origin, chipSpray, random);
             if (!rotaryPart && material == MaterialClass.WOOD && !moving && state.hasProperty(BlockStateProperties.AXIS)) {
                // A terrain log has a known world grain. Do not interpret a rotating plot's local axis as world space.
                double split = random.nextDouble(-spray, spray);
@@ -520,7 +536,12 @@ public final class ImpactParticles {
             // Keep a slower, dense core behind the faster front. The core retains the source signal.
             if (profile == DustProfile.REDSTONE) high = layer % 4 == 0;
             double cloudSpeed = dustSpray * (gentle ? 0.42 : 0.68);
+            if (collapse && !moving && profile == DustProfile.DIRT) cloudSpeed *= 1.65;
             var velocity = profile.launch(basis, source, cloudSpeed, redstone ? scale * 0.25 : scale, high, random);
+            if (outward != FragmentMotion.STILL) {
+               var push = outward.scaled((0.6 + 0.45 * power) * random.nextDouble(0.65, 1.15));
+               velocity = new FragmentMotion(velocity.x() + push.x(), velocity.y() + push.y(), velocity.z() + push.z());
+            }
             mc.particleEngine.add(new ImpactDust(level, profile, matched, x + face.x(), y + face.y(), z + face.z(),
                color, options.launch(source, velocity, normal), acceleration, size, moving ? null : normal,
                profile == DustProfile.REDSTONE ? RedstonePowder.charge(signal, layer) : 0, options));
@@ -742,8 +763,9 @@ public final class ImpactParticles {
       private FragmentMotion release;
       private WallStreak wall;
       private HoneyAttachment honey;
-      // Bound new emissions during long falls. Minecraft releases each slot when the particle dies.
-      private static final Optional<ParticleGroup> FRAGMENTS = Optional.of(new ParticleGroup(2048));
+      private SurfacePose pose;
+      private boolean reverseU;
+      private Direction reboundFace;
       private static final Vec3 BELOW = new Vec3(0, -0.012, 0);
       private static final int CROP_PIXELS = 2;
       private float cropWidth = CROP_PIXELS / 16F;
@@ -906,7 +928,9 @@ public final class ImpactParticles {
 
       @Override public float getQuadSize(float partialTick) {
          if (landed < 0) return quadSize * FragmentFlight.scale(age - 1 + partialTick, lifetime, timeout);
-         if (honey != null) {
+         if (honey != null || pose != null && pose.flat()) {
+            // A horizontal quad would disappear at the first fraction of a pixel
+            // below the floor. Close it down over the same 18 ticks as burial.
             float remaining = Math.clamp((lifetime + 1 - age - partialTick) / FragmentFlight.SINK, 0, 1);
             return quadSize * remaining * remaining * (3 - 2 * remaining);
          }
@@ -934,8 +958,10 @@ public final class ImpactParticles {
          }
       }
 
-      @Override protected float getU0() { return kind == null ? sprite.getU(cropU + cropWidth) : sprite.getU(inset); }
-      @Override protected float getU1() { return kind == null ? sprite.getU(cropU) : sprite.getU(edge); }
+      private float lowU() { return kind == null ? sprite.getU(cropU + cropWidth) : sprite.getU(inset); }
+      private float highU() { return kind == null ? sprite.getU(cropU) : sprite.getU(edge); }
+      @Override protected float getU0() { return reverseU ? highU() : lowU(); }
+      @Override protected float getU1() { return reverseU ? lowU() : highU(); }
       @Override protected float getV0() { return kind == null ? sprite.getV(cropV) : sprite.getV(inset); }
       @Override protected float getV1() { return kind == null ? sprite.getV(cropV + cropWidth) : sprite.getV(edge); }
 
@@ -962,16 +988,34 @@ public final class ImpactParticles {
       @Override
       public AABB getRenderBoundingBox(float partialTick) {
          AABB box = super.getRenderBoundingBox(partialTick);
-         if (honey != null || landed >= 0 && WallFilm.of(kind) != null) return box.inflate(0.30);
+         if (pose != null || landed >= 0 && WallFilm.of(kind) != null) return box.inflate(0.30);
          return wall == null ? box : box.expandTowards(0, Math.max(0, wall.top - y), 0);
       }
 
       @Override
       public void render(VertexConsumer out, Camera camera, float partialTick) {
-         if (honey != null) {
-            Vec3 point = honey.centre(), view = camera.getPosition();
-            renderRotatedQuad(out, honey.facing(), (float)(point.x - view.x), (float)(point.y - view.y),
-               (float)(point.z - view.z), partialTick);
+         if (pose != null) {
+            Vec3 view = camera.getPosition();
+            double lift = getQuadSize(partialTick) * pose.rise();
+            double px = x, py = landingY + wetOffset, pz = z;
+            if (honey != null) {
+               // As a stuck chip shrinks, keep its lowest edge against the shell.
+               px = honey.point().x + honey.face().getStepX() * lift;
+               py = honey.point().y + honey.face().getStepY() * lift;
+               pz = honey.point().z + honey.face().getStepZ() * lift;
+            } else if (reboundFace != null) {
+               // A non-sticky wall only redirects the particle during contact.
+               double offset = lift + wetOffset - getBoundingBox().getXsize() * 0.5;
+               px += reboundFace.getStepX() * offset;
+               pz += reboundFace.getStepZ() * offset;
+               py = y + getBoundingBox().getYsize() * 0.5;
+            } else if (!pose.flat()) {
+               py = yo + (y - yo) * partialTick + lift + wetOffset;
+            }
+            float rx = (float)(px - view.x), ry = (float)(py - view.y), rz = (float)(pz - view.z);
+            reverseU = pose.fromBehind(rx, ry, rz);
+            renderRotatedQuad(out, reverseU ? pose.back() : pose.facing(), rx, ry, rz, partialTick);
+            reverseU = false;
             return;
          }
          WallFilm wet = landed < 0 ? null : WallFilm.of(kind);
@@ -1089,11 +1133,16 @@ public final class ImpactParticles {
             return;
          }
          if (wall != null && slide()) return;
+         if (reboundFace != null) {
+            reboundFace = null;
+            pose = null;
+         }
          if (honey != null) {
             if (level.hasChunkAt(honey.anchor()) && level.getBlockState(honey.anchor()).is(Blocks.HONEY_BLOCK)) return;
             // If the surface disappears during shrink, resume at the last visible size.
             quadSize = getQuadSize(0);
             honey = null;
+            pose = null;
             landed = -1;
             onGround = false;
             lifetime = airborneLife(kind);
@@ -1104,11 +1153,15 @@ public final class ImpactParticles {
             if (elapsed % 4 == 1 && age < timeout
                && Entity.collideBoundingBox(null, BELOW, getBoundingBox().move(0, landingY - y, 0), level, List.of()).y == BELOW.y) {
                landed = -1;
+               pose = null;
                onGround = false;
                lifetime = airborneLife(kind);
             } else {
                int sinking = age - (lifetime - FragmentFlight.SINK);
-               if (sinking > 0 && WallFilm.of(kind) == null) setPos(x, landingY - FragmentFlight.depth(sinking, quadSize), z);
+               if (sinking > 0 && pose != null && !pose.flat()) {
+                  float clearance = 2 * quadSize * pose.rise() + wetOffset;
+                  setPos(x, landingY - FragmentFlight.depth(sinking, clearance / 1.5F), z);
+               }
                return;
             }
          }
@@ -1192,20 +1245,36 @@ public final class ImpactParticles {
          }
       }
 
+      private SurfacePose samplePose(Direction face) {
+         return SurfacePose.sample(face.getStepX(), face.getStepY(), face.getStepZ(),
+            random.nextInt(3), random.nextFloat(), random.nextFloat());
+      }
+
       private void settle() {
+         if (honey == null && WallFilm.of(kind) == null) {
+            pose = samplePose(Direction.UP);
+            wetOffset = GroundDrop.plane();
+            yo = y;
+         }
          landed = age;
          landingY = y;
-         int rest = kind == null ? FragmentFlight.REST : kind.rest;
-         if (kind == DebrisKind.LAVA_DROP || kind == DebrisKind.LAVA_BEAD) {
-            rest = Math.max(rest, LavaCooling.SOLID - age);
+         // Start the full wait at rest, not at the first bounce or at emission.
+         int rest = tuning.groundRestTicks();
+         if (WallFilm.of(kind) != null) {
+            int film = kind.rest;
+            if (kind == DebrisKind.LAVA_DROP || kind == DebrisKind.LAVA_BEAD) {
+               film = Math.max(film, LavaCooling.SOLID - age);
+            }
+            rest = tuning.ticks(film + random.nextInt(10));
          }
-         lifetime = age + tuning.ticks(rest + random.nextInt(10)) + FragmentFlight.SINK;
+         lifetime = age + rest + FragmentFlight.SINK;
          xd = yd = zd = 0;
       }
 
       private boolean stick(FragmentContact contact, AABB box, Direction face) {
          if (!contact.surface().adheres() || age > timeout) return false;
-         honey = HoneyAttachment.on(contact.anchor(), face, box.getCenter(), roll);
+         pose = samplePose(face);
+         honey = HoneyAttachment.on(contact.anchor(), face, box.getCenter());
          setBoundingBox(box);
          setLocationFromBoundingbox();
          spin = 0;
@@ -1243,7 +1312,15 @@ public final class ImpactParticles {
          zd = response(dz, acceleration.z(), air, sz, sx, sy);
          // Continue vanilla clipping every tick while gliding, so a change of floor,
          // a ledge or a wall takes effect without a second motion simulation.
-         if (onGround && yd == 0 && age <= timeout && !sy.glides(xd, zd)) settle();
+         if (onGround && yd == 0 && age <= timeout && !sy.glides(xd, zd)) {
+            settle();
+         } else if (!onGround && (sx != null || sz != null)) {
+            reboundFace = sx != null && (sz == null || Math.abs(dx) >= Math.abs(dz))
+               ? (dx > 0 ? Direction.WEST : Direction.EAST)
+               : (dz > 0 ? Direction.NORTH : Direction.SOUTH);
+            pose = samplePose(reboundFace);
+            wetOffset = GroundDrop.plane();
+         }
       }
 
       private double response(double speed, double gravity, double air, FragmentSurface normal,

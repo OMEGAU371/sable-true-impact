@@ -39,7 +39,17 @@ class ParticleSettingsTest {
       assertEquals(new FragmentMotion(.75,1,.75), settings(2,1).launch(source,v,n));
    }
 
+   @Test void solidRestDefaultsToFiveSecondsAndRespectsTheLifetimeMultiplier() {
+      assertEquals(100, ParticleSettings.DEFAULT.groundRestTicks());
+      assertEquals(50, settings(1,1).groundRestTicks());
+      var immediate = new ParticleSettings(Density.DEFAULT, 1, 1, 1, true, true, true,
+         Map.of(), Map.of(), 16384, 768, 0);
+      assertEquals(0, immediate.groundRestTicks());
+   }
+
    @Test void defaultAndDurationEndpoints() {
+      assertEquals(16_384, ParticleSettings.DEFAULT.limit());
+      assertEquals(768, ParticleSettings.DEFAULT.burstLimit());
       assertTrue(ParticleSettings.DEFAULT.mining());
       assertTrue(ParticleSettings.DEFAULT.physics());
       assertTrue(ParticleSettings.DEFAULT.adaptive());

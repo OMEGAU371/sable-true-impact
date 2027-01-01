@@ -1147,6 +1147,8 @@ public class TrueImpactMod {
       ItemStack dropTool, double work) {
       BlockPos pos = plotCenter.offset(local);
       if (sl.isRemoved() || level.getBlockState(pos) != state) return false;
+      if (FractureRepair.separateCell(level, sl, pos, state, event) != null) return true;
+      if (sl.isRemoved() || level.getBlockState(pos) != state) return false;
       BlockEntity be = dropTool != null && state.hasBlockEntity() ? accessor.getBlockEntity(local) : null;
       if (!SableFeedback.destroy(level, sl, pos, material, event, work, 0)) return false;
       if (dropTool != null) Block.dropResources(state, level, pos, be, null, dropTool);
@@ -1298,9 +1300,20 @@ public class TrueImpactMod {
          BlockPos localBlockPos = new BlockPos(localX, localY, localZ);
          ItemStack dropTool = resolveDropTool(cellK);
          BlockEntity be = dropTool != null && state.hasBlockEntity() ? accessor.getBlockEntity(localBlockPos) : null;
-         boolean broke = SableFeedback.destroy(level, sl, absPos, DisguisedMaterialResolver.resolve(level, absPos, state),
-            event, cellK, shear ? ImpactBurst.SHEAR : 0);
-         if (broke && dropTool != null) Block.dropResources(state, level, absPos, be, null, dropTool);
+         var child = FractureRepair.separateCell(level, sl, absPos, state, event);
+         boolean broke;
+         if (child != null) {
+            // Sable's move hook has already migrated the critical hit to the new anchor.
+            // It paid for this separation. Do not replay it after the child's ledger restores.
+            SublevelDamageAccumulator.removeEntry(new SublevelDamageAccumulator.AccKey(
+               accKey.levelKey(), child.getRuntimeId(), 0, 0, 0, accKey.materialClass()));
+            broke = true;
+         } else {
+            if (sl.isRemoved() || level.getBlockState(absPos) != state) return false;
+            broke = SableFeedback.destroy(level, sl, absPos, DisguisedMaterialResolver.resolve(level, absPos, state),
+               event, cellK, shear ? ImpactBurst.SHEAR : 0);
+            if (broke && dropTool != null) Block.dropResources(state, level, absPos, be, null, dropTool);
+         }
          if (ImpactRuntimeConfig.LOG_PHASE3A) {
             LOGGER.info("[TI3A-D] destroyBlock local=({},{},{}) result={}", new Object[]{localX, localY, localZ, broke});
          }
@@ -1308,7 +1321,7 @@ public class TrueImpactMod {
          if (broke) {
             if (TRACK_TEST_BREAKS) PHASE3A_BROKEN_SUBLEVELS.add(sl);
             SublevelDamageAccumulator.removeEntry(accKey);
-            if (!shear && event != null && ImpactRuntimeConfig.ENABLE_STRESS_FRACTURE) {
+            if (!sl.isRemoved() && !shear && event != null && ImpactRuntimeConfig.ENABLE_STRESS_FRACTURE) {
                // Contact filtering uses voxel-centred indices. Stress propagation expects
                // block-space coordinates where the centre of cell 0 is at 0.5.
                double offset = ImpactRuntimeConfig.DRIVING_PROTECTION_ENABLED ? 0.5 : 0;
@@ -1606,6 +1619,7 @@ public class TrueImpactMod {
    private static void applyConfig() {
       setGameplayMode(TrueImpactConfig.GAMEPLAY_MODE.get().mode());
       ImpactRuntimeConfig.ENABLE_STRESS_FRACTURE = TrueImpactConfig.ENABLE_STRESS_SYSTEM.get();
+      ImpactRuntimeConfig.PREFER_FRACTURE = TrueImpactConfig.FAILURE_PRIORITY.get() == TrueImpactConfig.FailurePriority.FRACTURE;
       ImpactRuntimeConfig.STATIC_STRESS = new ImpactRuntimeConfig.StaticStress(
          TrueImpactConfig.ENABLE_STATIC_SELF_STRESS.get(), TrueImpactConfig.STRESS_PLAYER_BUILT_STRUCTURES.get(),
          TrueImpactConfig.STRESS_CHECK_INTERVAL_TICKS.get(), TrueImpactConfig.STRESS_MAX_BLOCKS_PER_TICK.get(),
