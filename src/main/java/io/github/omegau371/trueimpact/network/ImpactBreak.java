@@ -1,5 +1,7 @@
 package io.github.omegau371.trueimpact.network;
 
+import io.github.omegau371.trueimpact.storage.GlueStore;
+
 import io.github.omegau371.trueimpact.damage.BlockHardnessProfile;
 import io.github.omegau371.trueimpact.damage.ImpactRuntimeConfig;
 import io.github.omegau371.trueimpact.physics.RigidMotion;
@@ -113,6 +115,7 @@ public final class ImpactBreak {
     public static boolean destroy(ServerLevel level, BlockPos absolute, BlockState material, Vec3 visible,
                                   RigidMotion motion, double nx, double ny, double nz, double energy, int flags,
                                   UnaryOperator<Vec3> toWorld) {
+        if (GlueStore.protectedAt(level, absolute)) return false;
         var old = active.get();
         var machine = MachineEffect.NONE;
         var pose = FragmentPose.IDENTITY;

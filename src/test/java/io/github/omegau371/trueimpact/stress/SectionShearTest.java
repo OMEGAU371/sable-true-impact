@@ -9,6 +9,48 @@ import java.util.List;
 import org.junit.jupiter.api.Test;
 
 class SectionShearTest {
+    @Test void onlyTheLoadedFaceOfOneStrandIsStronger() {
+        var cells=beam(0,2,0,50);
+        var hit=load(0,false,false,50000);
+        var bare=SectionShear.select(cells,hit,36000);
+        assertNotNull(bare);
+        for (int kind : List.of(1,2)) {
+            JointReinforcement seam=(x,y,z,a)->x == -1 && y == 0 && z == 0 && a == 0 ? kind : 0;
+            var cut=SectionShear.select(cells,hit,36000,seam);
+            assertEquals(bare.workJ(),cut.workJ(),1e-9);
+            assertEquals(bare.plane(),cut.plane());
+            double gain = kind == 1 ? 1.5 : 2;
+            assertEquals(180*(gain+1),cut.capacityJ(),1e-9);
+            assertEquals(gain,cut.cells().getFirst().gain());
+            assertEquals(1,cut.cells().getLast().gain());
+            var reverse=new Load(hit.force(),hit.normal(),new double[]{10,0,0},new double[]{12,1,1});
+            assertEquals(360,SectionShear.select(cells,reverse,36000,seam).capacityJ(),1e-9);
+            assertEquals(bare,SectionShear.select(cells,hit,36000,(x,y,z,a)->a == 1 ? kind : 0));
+        }
+    }
+
+    @Test void aReinforcedNeckChangesTheChosenCutBeforeDamageIsApplied() {
+        var cells=beam(0,1,0,50);
+        cells.replaceAll(c->c.x() == 1 ? new Cell(1,0,0,1,200) : c);
+        var hit=load(0,false,false,50000);
+        assertEquals(0,SectionShear.select(cells,hit,36000).plane());
+        var cut=SectionShear.select(cells,hit,36000,(x,y,z,a)->x == -1 && a == 0 ? 1 : 0);
+        assertEquals(1,cut.plane());
+        assertEquals(200,cut.capacityJ());
+    }
+
+    @Test void creativeStrandKeepsItsWorkAndDoesNotShieldTheOtherStrand() {
+        var cells=beam(0,2,0,50);
+        var hit=load(0,false,false,50000);
+        var bare=SectionShear.select(cells,hit,36000);
+        JointReinforcement seam=(x,y,z,a)->x == -1 && y == 0 && z == 0 && a == 0 ? 3 : 0;
+        var cut=SectionShear.select(cells,hit,36000,seam);
+        assertEquals(bare.workJ()/2,cut.workJ(),1e-9);
+        assertEquals(1,cut.cells().size());
+        assertEquals(1,cut.cells().getFirst().y());
+        assertNull(SectionShear.select(beam(0,1,0,50),hit,36000,seam));
+    }
+
     private static List<Cell> beam(int axis, int width, int weak, double endMass) {
         List<Cell> cells = new ArrayList<>();
         for (int i=-12; i<=12; i++) {

@@ -5,12 +5,19 @@ import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.network.chat.Component;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.InteractionResult;
+import net.minecraft.world.InteractionResultHolder;
+import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.CreativeModeTabs;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Rarity;
 import net.minecraft.world.item.TooltipFlag;
+import net.minecraft.world.item.context.UseOnContext;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.level.LevelAccessor;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.LiquidBlock;
@@ -19,6 +26,7 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.material.FlowingFluid;
 import net.minecraft.world.level.material.Fluid;
 import net.minecraft.world.level.material.MapColor;
+import net.minecraft.world.phys.BlockHitResult;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.neoforge.event.BuildCreativeModeTabContentsEvent;
 import net.neoforged.neoforge.fluids.BaseFlowingFluid;
@@ -56,6 +64,7 @@ public final class GlueContent {
         BLOCKS.register(bus);
         ITEMS.register(bus);
         bus.addListener(GlueContent::populateTab);
+        bus.addListener(GlueView::register);
     }
 
     private static void populateTab(BuildCreativeModeTabContentsEvent event) {
@@ -66,9 +75,48 @@ public final class GlueContent {
         event.accept(CREATIVE.get());
     }
 
+    public static int kind(ItemStack stack) {
+        if (!(stack.getItem() instanceof TubeItem)) return -1;
+        if (stack.is(STANDARD.get())) return 1;
+        if (stack.is(TOUGHENED.get())) return 2;
+        return stack.is(CREATIVE.get()) ? 3 : 0;
+    }
+
+    static ItemStack emptyTube() {
+        return new ItemStack(EMPTY.get());
+    }
+
     private static final class TubeItem extends Item {
         TubeItem(Properties properties) {
             super(properties);
+        }
+
+        // Consume the first click before an interactive block can open its own menu.
+        @Override
+        public InteractionResult onItemUseFirst(ItemStack stack, UseOnContext context) {
+            Player player = context.getPlayer();
+            if (player == null || this == EMPTY.get() && !player.isCreative()) return InteractionResult.PASS;
+            if (player instanceof ServerPlayer server) {
+                var hit = new BlockHitResult(context.getClickLocation(), context.getClickedFace(), context.getClickedPos(), false);
+                GlueTool.click(server, context.getHand(), hit);
+            }
+            // Holding RMB must not turn the first point into an automatic confirmation.
+            if (player.getItemInHand(context.getHand()) == stack) player.startUsingItem(context.getHand());
+            return InteractionResult.sidedSuccess(context.getLevel().isClientSide);
+        }
+
+        @Override
+        public int getUseDuration(ItemStack stack, LivingEntity user) {
+            return 72000;
+        }
+
+        @Override
+        public InteractionResultHolder<ItemStack> use(Level level, Player player, InteractionHand hand) {
+            ItemStack stack = player.getItemInHand(hand);
+            if (this == EMPTY.get() && !player.isCreative()) return InteractionResultHolder.pass(stack);
+            if (player instanceof ServerPlayer server) GlueTool.cancel(server);
+            player.startUsingItem(hand);
+            return InteractionResultHolder.sidedSuccess(stack, level.isClientSide);
         }
 
         @Override

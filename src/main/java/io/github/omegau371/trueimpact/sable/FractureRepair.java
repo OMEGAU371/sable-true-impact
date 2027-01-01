@@ -1,5 +1,7 @@
 package io.github.omegau371.trueimpact.sable;
 
+import io.github.omegau371.trueimpact.storage.GlueStore;
+
 import dev.ryanhcode.sable.api.SubLevelAssemblyHelper;
 import dev.ryanhcode.sable.companion.math.BoundingBox3i;
 import dev.ryanhcode.sable.sublevel.ServerSubLevel;
@@ -9,6 +11,7 @@ import io.github.omegau371.trueimpact.damage.MaterialThresholdProfile;
 import io.github.omegau371.trueimpact.damage.SublevelDamageAccumulator;
 import io.github.omegau371.trueimpact.damage.DisguisedMaterialResolver;
 import io.github.omegau371.trueimpact.stress.BondStrength;
+import io.github.omegau371.trueimpact.stress.SubLevelReinforcement;
 import io.github.omegau371.trueimpact.damage.DeferredSublevelDamageEvent;
 import java.lang.reflect.Field;
 import java.util.*;
@@ -55,6 +58,7 @@ public final class FractureRepair {
     }
 
     private static boolean eligible(ServerLevel level, ServerSubLevel body, BlockPos pos, BlockState state) {
+        if (GlueStore.protectedAt(level, pos)) return false;
         // Separating only half of a door can break its other half and duplicate drops.
         if (!solid(state) || state.hasBlockEntity() || !state.getFluidState().isEmpty()
                 || state.hasProperty(BlockStateProperties.DOUBLE_BLOCK_HALF)
@@ -194,9 +198,13 @@ public final class FractureRepair {
 
     private static boolean detach(Loose hit) {
         var level = hit.level;
+        if (GlueStore.protectedAt(level, hit.pos)) return false;
         var body = DamageBodies.byId(level,hit.id);
         if (body == null || isHeatMapBusy(body) || DamageBodies.state(body,hit.pos) != hit.state) return false;
         var material = DisguisedMaterialResolver.resolve(level,hit.pos,hit.state).getBlock();
+        var glue = SubLevelReinforcement.of(body);
+        var center = body.getPlot().getCenterBlock();
+        double addedResistance = 0;
         int faces = 0, matching = 0, mask = 0;
         for (Direction side : SIDES) {
             BlockPos pos = hit.pos.relative(side);
@@ -204,9 +212,17 @@ public final class FractureRepair {
             if (!solid(neighbor)) continue;
             if (++faces > 2) return false;
             mask |= 1 << side.ordinal();
-            if (DisguisedMaterialResolver.resolve(level,pos,neighbor).is(material)) matching++;
+            var other = DisguisedMaterialResolver.resolve(level,pos,neighbor);
+            if (other.is(material)) matching++;
+            if (glue != null) {
+                int direction = 2*side.getAxis().ordinal() + (side.getAxisDirection() == Direction.AxisDirection.NEGATIVE ? 1 : 0);
+                addedResistance += glue.impact(hit.pos.getX()-center.getX(),hit.pos.getY()-center.getY(),
+                    hit.pos.getZ()-center.getZ(),direction,
+                    MaterialThresholdProfile.classify(BuiltInRegistries.BLOCK.getKey(material).toString()),
+                    MaterialThresholdProfile.classify(BuiltInRegistries.BLOCK.getKey(other.getBlock()).toString())) - 1;
+            }
         }
-        double chance = BondStrength.chance(hit.ratio,faces,matching,opposed(mask),(mask & 1) != 0);
+        double chance = BondStrength.chance(hit.ratio,faces,matching,opposed(mask),(mask & 1) != 0,addedResistance);
         if (chance <= 0 || level.random.nextDouble() >= chance) return false;
         SplitMotion.remember(level,body,hit.hit);
         if (move(level,body,List.of(hit.pos)) == null) return false;

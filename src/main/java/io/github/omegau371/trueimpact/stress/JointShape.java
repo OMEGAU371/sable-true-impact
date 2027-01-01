@@ -65,6 +65,11 @@ public final class JointShape {
       static final Face FULL = new Face(1, 0, 0, 1.0/12, 1.0/12, -.5, .5, -.5, .5);
    }
 
+   /** Selection and the solver must agree even when the two bounding boxes overlap only at an edge. */
+   public static boolean touches(JointShape low, JointShape high, int axis) {
+      return between(low, high, axis) != null;
+   }
+
    /** The caller supplies the two neighbours in increasing axis order. */
    static Face between(JointShape low, JointShape high, int axis) {
       if (low == FULL && high == FULL) return Face.FULL;

@@ -4,6 +4,15 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 class BondStrengthTest {
+    @Test void coatingCoversOnlyItsShareOfTheAttachedFaces() {
+        double bare = BondStrength.chance(.85,2,0,false,false);
+        double one = BondStrength.chance(.85,2,0,false,false,.5);
+        double both = BondStrength.chance(.85,2,0,false,false,1);
+        assertTrue(bare > one && one > both);
+        assertEquals(BondStrength.chance(.85/1.5,2,0,false,false),both,1e-12);
+        assertEquals(0,BondStrength.chance(1.01,1,0,false,false,1));
+    }
+
     @Test void looseTipsPreferMixedJoints() {
         double tip = BondStrength.chance(.8,1,0,false,false);
         assertTrue(tip > 0 && tip < 1);

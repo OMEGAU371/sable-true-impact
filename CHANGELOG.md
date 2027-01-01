@@ -6,6 +6,23 @@ Version scheme: `MAJOR.MINOR.PATCH-PHASE[-build]`
 
 ---
 
+## [0.7.1-delta] — 2027-01-02
+
+### Added
+
+- Select two corners to preview and coat touching faces. Right-click a coated edge to swap
+  one joint, sneak to replace a whole selection, or use an empty tube in Creative to clear it.
+- The server validates the selection and price. The final charge returns an empty tube.
+  Blue, bronze and pink markings show nearby coatings on terrain and Sable structures.
+- Coatings persist across saves and follow the two endpoints during assembly and splits.
+  Replacing an endpoint or separating a pair removes the joint.
+
+### Changed
+
+- Reinforced joints resist tension, bending, shear, impact propagation and detachment.
+  Toughened glue offers extra impact resistance. Neither survival glue increases compression
+  capacity or heals cracks. Creative glue protects both endpoints from True Impact damage.
+
 ## [0.7.0-delta] — 2027-01-02
 
 ### Added

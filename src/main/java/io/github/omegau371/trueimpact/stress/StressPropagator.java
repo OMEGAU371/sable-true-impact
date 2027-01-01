@@ -19,7 +19,7 @@ public final class StressPropagator {
 
    private static final class Pending {
       final int x, y, z;
-      double stress;
+      double stress, relief;
       Pending(int x, int y, int z, double stress) {
          this.x=x; this.y=y; this.z=z; this.stress=stress;
       }
@@ -92,10 +92,17 @@ public final class StressPropagator {
 
    static List<FractureWork> propagateWithWork(int lx, int ly, int lz, double kImpactJ, BlockSampler sampler,
                                                int maxRadius, double impactDx, double impactDy, double impactDz) {
+      return propagateWithWork(lx,ly,lz,kImpactJ,sampler,maxRadius,impactDx,impactDy,impactDz,null);
+   }
+
+   static List<FractureWork> propagateWithWork(int lx, int ly, int lz, double kImpactJ, BlockSampler sampler,
+                                               int maxRadius, double impactDx, double impactDy, double impactDz,
+                                               JointReinforcement glue) {
       if (!(kImpactJ > 0) || !Double.isFinite(kImpactJ) || maxRadius <= 0) return List.of();
       boolean crash = isCrashImpact(kImpactJ);
       double length = Math.hypot(Math.hypot(impactDx,impactDy),impactDz);
       double[] direction = new double[6], weights = new double[6];
+      var materials = glue == null ? null : new MaterialThresholdProfile.MaterialClass[6];
       for (int i=0;i<6;i++) {
          direction[i] = length > 0.001 && Double.isFinite(length)
             ? directionWeight(DIRS[i],impactDx/length,impactDy/length,impactDz/length) : 1;
@@ -124,15 +131,17 @@ public final class StressPropagator {
                faces++;
                if (visited.contains(pack(x,y,z))) continue;
                weights[i] = direction[i] * transmissionFactor(material);
+               if (materials != null) materials[i] = material;
                sum += direction[i];
             }
+            var source = depth > 0 || glue != null ? sampler.classify(cur.x,cur.y,cur.z) : null;
             if (depth > 0) {
-               var material = sampler.classify(cur.x,cur.y,cur.z);
-               if (material == null) continue;
-               double cost = MaterialThresholdProfile.threshold(material) * stressLimitMultiplier(material)
+               if (source == null) continue;
+               double bare = MaterialThresholdProfile.threshold(source) * stressLimitMultiplier(source)
                   * vulnerabilityMultiplier(faces);
-               if (cost > 0 && work > cost && (material == MaterialThresholdProfile.MaterialClass.BRITTLE
-                     || faces <= 1 || crash && faces <= 4)) {
+               double cost = JointReinforcement.fractureCost(bare, work, cur.relief);
+               if (cost > 0 && work > cost && (source == MaterialThresholdProfile.MaterialClass.BRITTLE
+                     || faces <= 1 || crash && faces <= 4) && (glue == null || !glue.protectedAt(cur.x,cur.y,cur.z))) {
                   candidates.add(new FractureWork(cur.x,cur.y,cur.z,cost));
                   work -= cost;
                }
@@ -145,8 +154,16 @@ public final class StressPropagator {
                int x = cur.x+d[0], y = cur.y+d[1], z = cur.z+d[2];
                long key = pack(x,y,z);
                Pending target = next.get(key);
-               if (target == null) next.put(key,new Pending(x,y,z,transmitted));
-               else target.stress += transmitted;
+               if (target == null) {
+                  target = new Pending(x,y,z,0);
+                  next.put(key,target);
+               }
+               target.stress += transmitted;
+               // The seed may already have been removed. Never resurrect its vanished seams.
+               if (glue != null && source != null) {
+                  double gain = glue.impact(cur.x,cur.y,cur.z,i,source,materials[i]);
+                  target.relief += JointReinforcement.relief(transmitted,gain);
+               }
             }
          }
          front.clear();

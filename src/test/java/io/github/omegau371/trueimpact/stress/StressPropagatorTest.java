@@ -24,6 +24,29 @@ import static org.junit.jupiter.api.Assertions.*;
  *   BRITTLE = 0.80   WOOD = 0.50   STONE = 0.60   METAL = 0.75
  */
 class StressPropagatorTest {
+    @Test void secondaryWorkFollowsOnlyTheCrossedBondAndIsPaidOnce() {
+        StressPropagator.BlockSampler beam=(x,y,z)->x>=0 && x<=2 && y==0 && z==0 ? MaterialClass.WOOD : null;
+        for (int kind : List.of(0,1,2,3)) {
+            JointReinforcement glue=(x,y,z,a)->x==1 && y==0 && z==0 && a==0 ? kind : 0;
+            var work=StressPropagator.propagateWithWork(0,0,0,70,beam,3,1,0,0,glue);
+            if (kind >= 2) assertTrue(work.isEmpty());
+            else {
+                assertEquals(1,work.size());
+                assertEquals(2,work.getFirst().lx());
+                assertEquals(10.5*(kind==1 ? 1.5 : 1),work.getFirst().joules(),1e-9);
+            }
+        }
+    }
+
+    @Test void protectedSecondaryCellsTransmitWithNoFractureDebit() {
+        StressPropagator.BlockSampler beam=(x,y,z)->x>=0 && x<=3 && y==0 && z==0 ? MaterialClass.BRITTLE : null;
+        JointReinforcement glue=(x,y,z,a)->x==1 && y==0 && z==0 && a==0 ? 3 : 0;
+        var work=StressPropagator.propagateWithWork(0,0,0,10,beam,3,1,0,0,glue);
+        assertEquals(1,work.size());
+        assertEquals(3,work.getFirst().lx());
+        assertEquals(7.5*.35,work.getFirst().joules(),1e-9);
+    }
+
     @Test void secondaryBreaksOnlyReportTheWorkTheyConsume() {
         StressPropagator.BlockSampler beam = (x, y, z) ->
             y == 0 && z == 0 && Math.abs(x) <= 3 ? MaterialClass.BRITTLE : null;

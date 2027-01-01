@@ -1,0 +1,125 @@
+package io.github.omegau371.trueimpact.storage;
+
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.Set;
+import java.util.UUID;
+import org.junit.jupiter.api.Test;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+class GlueIndexTest {
+    private static final String DIM = "minecraft:overworld";
+    private final UUID body = UUID.randomUUID();
+    private final GlueIndex index = new GlueIndex(DIM);
+
+    @Test void oppositeEndsShareOneEntryEvenAcrossNegativeSectionBoundaries() {
+        var high = CellAddress.at(DIM, body, -16, 0, 32);
+        for (int axis = 0; axis < 3; axis++) {
+            var low = CellAddress.at(DIM, body, axis == 0 ? -17 : -16, axis == 1 ? -1 : 0, axis == 2 ? 31 : 32);
+            assertEquals(low, GlueIndex.lower(high, axis, false));
+            assertTrue(index.set(GlueIndex.lower(low, axis, true), axis, 1));
+            assertFalse(index.set(GlueIndex.lower(high, axis, false), axis, 1));
+            assertTrue(index.set(GlueIndex.lower(high, axis, false), axis, 2));
+            assertEquals(2, index.get(low, axis));
+            assertEquals(0, index.get(high, axis));
+        }
+        var counts = new ArrayList<Integer>();
+        index.save((section, values) -> counts.add(values.length));
+        assertEquals(3, counts.size());
+        assertTrue(counts.stream().allMatch(count -> count == 1));
+    }
+
+    @Test void repaintAndRemovalAreIsolatedByFaceAndBody() {
+        var ground = CellAddress.at(DIM, null, 0, 0, 0);
+        var local = CellAddress.at(DIM, body, 0, 0, 0);
+        assertTrue(index.set(ground, 0, 1));
+        assertTrue(index.set(local, 0, 3));
+        assertTrue(index.set(local, 1, 3));
+        assertTrue(index.set(local, 0, 0));
+        assertFalse(index.set(local, 0, 0));
+        assertEquals(3, index.get(local, 1));
+        assertTrue(index.destroy(body));
+        assertFalse(index.destroy(body));
+        assertFalse(index.destroy(null));
+        assertEquals(1, index.get(ground, 0));
+        assertTrue(index.set(ground, 0, 0));
+        assertTrue(index.bodies().isEmpty());
+    }
+
+    @Test void denseSectionAndDistantTerrainSurviveSnapshotWithoutRuntimeIds() {
+        for (int x = -16; x < 0; x++) for (int y = 0; y < 16; y++) for (int z = 16; z < 32; z++) {
+            var at = CellAddress.at(DIM, body, x, y, z);
+            for (int axis = 0; axis < 3; axis++) assertTrue(index.set(at, axis, (x + y + z + axis) % 3 + 1));
+        }
+        var far = CellAddress.at(DIM, null, 29_999_999, -64, -29_999_999);
+        index.set(far, 2, 3);
+        var restored = new GlueIndex(DIM);
+        index.save((key, faces) -> {
+            assertEquals(DIM, key.dimension());
+            assertEquals(key.body() == null ? 1 : 12288, faces.length);
+            restored.restore(key.body(), key.x(), key.y(), key.z(), faces);
+        });
+        assertEquals(3, restored.get(far, 2));
+        assertTrue(restored.anyCreative(null));
+        assertTrue(restored.anyCreative(body));
+        assertTrue(restored.bodies().contains(body));
+        for (int x = -16; x < 0; x++) for (int y = 0; y < 16; y++) for (int z = 16; z < 32; z++) {
+            for (int axis = 0; axis < 3; axis++) {
+                assertEquals((x + y + z + axis) % 3 + 1, restored.get(body, x, y, z, axis));
+            }
+        }
+        assertEquals(0, restored.get(UUID.randomUUID(), -1, 0, 16, 0));
+    }
+
+    @Test void creativeCountsFollowRepaintingRemovalAndDestruction() {
+        var at = CellAddress.at(DIM, body, 3, 4, 5);
+        var earth = CellAddress.at(DIM, null, 1, 2, 3);
+        index.set(at, 0, 1);
+        assertFalse(index.anyCreative());
+        index.set(earth, 0, 3);
+        assertFalse(index.anyCreative(body));
+        index.set(at, 0, 3);
+        index.set(at, 0, 3);
+        index.set(at, 1, 3);
+        index.set(at, 0, 2);
+        assertTrue(index.anyCreative(body));
+        index.set(at, 1, 0);
+        assertFalse(index.anyCreative(body));
+        assertTrue(index.anyCreative(null));
+        index.set(at, 2, 3);
+        index.destroy(body);
+        index.set(earth, 0, 0);
+        assertFalse(index.anyCreative());
+    }
+
+    @Test void malformedStorageCannotAliasAnExistingSectionOrCreateProtection() {
+        var origin = CellAddress.at(DIM, null, 0, 0, 0);
+        index.restore(null, 0, 0, 0, new int[]{-1, 0, 1 << 16, 3 << 12 | 3 << 14});
+        index.restore(null, 1 << 22, 0, 0, new int[]{3 << 14});
+        assertTrue(index.bodies().isEmpty());
+        for (int axis : new int[]{-1, 3, 16}) assertFalse(index.set(origin, axis, 1));
+        for (int kind : new int[]{-1, 4, 16}) assertFalse(index.set(origin, 2, kind));
+        assertTrue(index.bodies().isEmpty());
+    }
+
+    @Test void nearbyUsesSeamCentersAndOnlyTheRequestedGrid() {
+        var low = CellAddress.at(DIM, body, -17, 16, -33);
+        for (int axis = 0; axis < 3; axis++) index.set(low, axis, axis + 1);
+        index.set(CellAddress.at(DIM, null, -17, 16, -33), 0, 3);
+        var found = new HashSet<Integer>();
+        GlueIndex.Visitor visit = (x, y, z, axis, kind, d2) -> {
+            assertEquals(low, CellAddress.at(DIM, body, x, y, z));
+            assertEquals(axis + 1, kind);
+            assertEquals(axis == 0 ? 0.0 : 0.5, d2);
+            assertTrue(found.add(axis));
+        };
+        index.nearby(body, -16, 16.5, -32.5, 0, visit);
+        assertEquals(Set.of(0), found);
+        found.clear();
+        // Exercise the bounded section lookup as well as the sparse grid traversal.
+        for (int i = 1; i <= 32; i++) index.set(CellAddress.at(DIM, body, i * 16, 16, -33), 0, 1);
+        index.nearby(body, -16, 16.5, -32.5, 1, visit);
+        assertEquals(Set.of(0, 1, 2), found);
+    }
+}

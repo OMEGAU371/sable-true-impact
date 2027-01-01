@@ -89,7 +89,7 @@ public final class SubLevelShockHelper {
       if (cells.size() < StructuralShock.MIN_STRUCTURE_BLOCKS) return 0;
       // Grid direction points out of the striking face. Propagation travels inward.
       var wave = ImpactWave.solve(cells,originX,originY,originZ,-event.gridDirX(),-event.gridDirY(),
-         -event.gridDirZ(),speedMs,work,1.0,supports);
+         -event.gridDirZ(),speedMs,work,1.0,supports,SubLevelReinforcement.of(sl));
       double spent = ImpactBudget.consumed(work,wave.fractureJ(),wave.dissipatedJ(),wave.residualJ());
       List<StructuralShock.Cell> victims = wave.failures();
       if (ImpactRuntimeConfig.LOG_PHASE3A) {

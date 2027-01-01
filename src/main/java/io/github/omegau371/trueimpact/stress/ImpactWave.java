@@ -25,7 +25,7 @@ public final class ImpactWave {
         final Node[] links = new Node[6];
         final double impedance;
         int depth = -1, supports;
-        double load = 1, pulse, echo, cost;
+        double load = 1, pulse, echo, cost, relief;
         boolean broken;
 
         Node(Cell cell) {
@@ -70,12 +70,13 @@ public final class ImpactWave {
 
     private double absorb(Node node, double incoming, double drive) {
         double intensity = drive * Math.sqrt(Math.min(16, node.load) / Math.max(1, node.supports));
+        double cost = JointReinforcement.fractureCost(node.cost, incoming, node.relief);
         if (!node.broken && failures.size() < StructuralShock.MAX_BREAKS_PER_SHOCK
-                && node.cost > 0 && node.cost <= Math.min(incoming, intensity)) {
+                && cost > 0 && cost <= Math.min(incoming, intensity)) {
             node.broken = true;
             failures.add(node.cell);
-            fracture += node.cost;
-            incoming -= node.cost;
+            fracture += cost;
+            incoming -= cost;
         }
         double loss = incoming * switch (node.cell.material()) {
             case SOFT_SOIL -> 0.36;
@@ -87,7 +88,13 @@ public final class ImpactWave {
         return incoming - loss;
     }
 
-    private void send(Node n, double energy, double[] directional) {
+    private static double relief(JointReinforcement glue, Node n, Node to, int i, double work) {
+        Cell c = n.cell;
+        return JointReinforcement.relief(work,
+            glue.impact(c.lx(), c.ly(), c.lz(), i, c.material(), to.cell.material(), c.fullCube() && to.cell.fullCube()));
+    }
+
+    private void send(Node n, double energy, double[] directional, JointReinforcement glue) {
         double weight = 0;
         for (int i = 0; i < 6; i++) {
             Node to = n.links[i];
@@ -95,10 +102,17 @@ public final class ImpactWave {
         }
         // A free end reflects the wave. A broken end releases its unspent work.
         if (weight == 0) {
-            if (!n.broken) n.echo += energy;
+            if (!n.broken) {
+                n.echo += energy;
+                // The free end reflects across the same interface that just withstood the pulse.
+                if (n.relief > 0) n.relief *= energy / n.pulse;
+            }
             else runoff += energy;
             return;
         }
+        // All forward contributions to this node have been processed. Reuse its
+        // weight for locally reflected work and the later returning wave.
+        n.relief = 0;
         for (int i = 0; i < 6; i++) {
             Node to = n.links[i];
             if (to == null || to.depth <= n.depth) continue;
@@ -107,6 +121,11 @@ public final class ImpactWave {
             double reflected = share * mismatch * mismatch;
             // Work transmitted during failure crosses once, before the face opens.
             to.pulse += share - reflected;
+            if (glue != null) {
+                double coefficient = relief(glue,n,to,i,1);
+                to.relief += coefficient * (share - reflected);
+                if (!n.broken) n.relief += coefficient * reflected;
+            }
             if (!n.broken) n.echo += reflected;
             else runoff += reflected;
         }
@@ -145,6 +164,12 @@ public final class ImpactWave {
     /** The direction points into the impacted structure in plot coordinates. */
     public static Result solve(List<Cell> cells, int x, int y, int z, double dx, double dy, double dz,
                                double speed, double work, double scale, List<LoadCell> contacts) {
+        return solve(cells,x,y,z,dx,dy,dz,speed,work,scale,contacts,null);
+    }
+
+    public static Result solve(List<Cell> cells, int x, int y, int z, double dx, double dy, double dz,
+                               double speed, double work, double scale, List<LoadCell> contacts,
+                               JointReinforcement glue) {
         if (!(work > 0) || !Double.isFinite(work)) return new Result(List.of(),0,0,0,0);
         Result unused = new Result(List.of(),0,0,work,0);
         if (!(scale > 0 && speed > 0) || !Double.isFinite(scale) || !Double.isFinite(speed)
@@ -187,7 +212,12 @@ public final class ImpactWave {
             }
         }
         poolContactLayer(order);
-        for (int i = order.size()-1; i >= 0; i--) order.get(i).resolveSection(Math.min(60,scale));
+        for (int i = order.size()-1; i >= 0; i--) {
+            Node n = order.get(i);
+            n.resolveSection(Math.min(60,scale));
+            if (glue != null && glue.protectedAt(n.cell.lx(),n.cell.ly(),n.cell.lz()))
+                n.cost = Double.POSITIVE_INFINITY;
+        }
 
         double[] directional = new double[6];
         double length = Math.hypot(Math.hypot(dx,dy),dz);
@@ -202,7 +232,7 @@ public final class ImpactWave {
         for (Node n : order) {
             if (n.pulse <= 0) continue;
             rounds = Math.max(rounds,n.depth+1);
-            wave.send(n,wave.absorb(n,n.pulse,drive),directional);
+            wave.send(n,wave.absorb(n,n.pulse,drive),directional,glue);
         }
         // An echo cannot cross a gap opened by the first sweep. Surviving nodes absorb
         // reflected work (allowing free-end / impedance-mismatch spalling) and route any
@@ -220,8 +250,11 @@ public final class ImpactWave {
             }
             if (liveSupports == 0) { wave.runoff += remaining; continue; }
             double share = remaining / liveSupports;
-            for (Node to : n.links) {
-                if (to != null && to.depth < n.depth && !to.broken) to.echo += share;
+            for (int k=0; k<n.links.length; k++) {
+                Node to = n.links[k];
+                if (to == null || to.depth >= n.depth || to.broken) continue;
+                to.echo += share;
+                if (glue != null) to.relief += relief(glue,n,to,k,share);
             }
         }
         // Measure runoff independently. Never infer it by subtracting losses, which

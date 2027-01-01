@@ -12,6 +12,71 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 class ImpactWaveTest {
+    @Test void aCoatedFreeEndResistsBothTheIncomingPulseAndItsEchoWithoutDuplicatingWork() {
+        var origin = new Cell(0,0,0,MaterialClass.WOOD,true,2000);
+        var end = new Cell(1,0,0,MaterialClass.WOOD,true,100);
+        var cells = List.of(origin,end);
+        for (int kind : List.of(0,1,2,3)) {
+            JointReinforcement seam=(x,y,z,a)->x == 0 && y == 0 && z == 0 && a == 0 ? kind : 0;
+            for (double work : new double[]{150,210,280}) {
+                var wave=ImpactWave.solve(cells,0,0,0,1,0,0,100,work,1,List.of(),seam);
+                assertConserved(work,wave);
+                double cost = 122 * (kind == 2 ? 2 : kind == 1 ? 1.5 : 1);
+                boolean fails = kind != 3 && work*.945 > cost;
+                assertEquals(fails ? List.of(end) : List.of(),wave.failures());
+                assertEquals(fails ? cost : 0,wave.fractureJ(),1e-8);
+            }
+            // The same glued voxel remains vulnerable to a direct blow.
+            var direct=ImpactWave.solve(cells,1,0,0,-1,0,0,100,150,1,List.of(),seam);
+            assertConserved(150,direct);
+            assertEquals(kind == 3 ? 0 : 122,direct.fractureJ(),1e-8);
+        }
+    }
+
+    @Test void simultaneousSourcesOnlyReceiveCreditForTheirOwnFaces() {
+        var cells=List.of(new Cell(-1,0,0,MaterialClass.WOOD,true,2000),
+                          new Cell(0,0,0,MaterialClass.WOOD,true,100),
+                          new Cell(1,0,0,MaterialClass.WOOD,true,2000));
+        var contacts=List.of(new LoadCell(-1,0,0,.5,0,0,0),new LoadCell(1,0,0,.5,0,0,0));
+        JointReinforcement one=(x,y,z,a)->x == -1 && a == 0 ? 2 : 0;
+        var wave=ImpactWave.solve(cells,0,0,0,0,1,0,100,1000,1,contacts,one);
+        assertConserved(1000,wave);
+        assertEquals(List.of(cells.get(1)),wave.failures());
+        // Bare straight beam costs 610 J. Half the pulse crosses a double-strength seam.
+        assertEquals(610/(.5 + .5/2),wave.fractureJ(),1e-9);
+        var both=ImpactWave.solve(cells,0,0,0,0,1,0,100,1000,1,contacts,(x,y,z,a)->a == 0 ? 2 : 0);
+        assertConserved(1000,both);
+        assertTrue(both.failures().isEmpty());
+    }
+
+    @Test void lockedCellsTransmitTheWaveToAnUnprotectedBranchAtNoFractureCost() {
+        var cells=List.of(new Cell(0,0,0,MaterialClass.WOOD,true,1),
+                          new Cell(1,0,0,MaterialClass.WOOD,true,1),
+                          new Cell(2,0,0,MaterialClass.WOOD,true,10));
+        JointReinforcement glue=(x,y,z,a)->x == 0 && y == 0 && z == 0 && a == 0 ? 3 : 0;
+        var wave=ImpactWave.solve(cells,0,0,0,1,0,0,100,200,1,List.of(),glue);
+        assertConserved(200,wave);
+        assertEquals(List.of(cells.getLast()),wave.failures());
+        assertEquals(12.2,wave.fractureJ(),1e-9);
+    }
+
+    @Test void reinforcedBranchedFramesConserveWorkThroughMergingPulsesAndReflections() {
+        List<Cell> wall=new ArrayList<>();
+        for (int x=-4;x<=4;x++) for (int y=0;y<5;y++) {
+            var material=MaterialClass.values()[Math.floorMod(x+5*y,MaterialClass.values().length)];
+            wall.add(new Cell(x,y,0,material,true,100));
+        }
+        var hits=List.of(new LoadCell(-1,0,0,.5,0,0,0),new LoadCell(1,0,0,.5,0,0,0));
+        JointReinforcement glue=(x,y,z,a)->a == 2 || z != 0 ? 0 : Math.floorMod(7*x+3*y+a,7)%4;
+        for (double work : new double[]{5,500,5000,50000}) {
+            var wave=ImpactWave.solve(wall,0,0,0,0,1,0,50,work,1,hits,glue);
+            assertConserved(work,wave);
+            for (var c : wave.failures()) assertFalse(glue.protectedAt(c.lx(),c.ly(),c.lz()));
+            assertEquals(ImpactWave.solve(wall,0,0,0,0,1,0,50,work,1,hits),
+                         ImpactWave.solve(wall,0,0,0,0,1,0,50,work,1,hits,(x,y,z,a)->0));
+        }
+    }
+
     private static void assertConserved(double work, ImpactWave.Result result) {
         assertTrue(result.fractureJ() >= 0.0, "fracture must be non-negative");
         assertTrue(result.dissipatedJ() >= 0.0, "damping must be non-negative");

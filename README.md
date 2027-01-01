@@ -2,7 +2,7 @@
 
 **Structural damage for [Sable](https://github.com/ryanhcode/sable) · 为 Sable 物理结构与地形加入碰撞破坏**
 
-[![Download 0.7.0-delta](https://img.shields.io/badge/Download-0.7.0--delta-26834a)](https://github.com/OMEGAU371/sable-true-impact/releases/latest)
+[![Download 0.7.1-delta](https://img.shields.io/badge/Download-0.7.1--delta-26834a)](https://github.com/OMEGAU371/sable-true-impact/releases/latest)
 [![Discord](https://img.shields.io/badge/Discord-Join-5865F2)](https://discord.com/invite/QrRpR8XMHs)
 **QQ 交流群 / QQ Group** · `775113798` · [Changelog / 更新日志](CHANGELOG.md)
 
@@ -12,12 +12,47 @@ Minecraft 1.21.1 · NeoForge 21.1.228+ · Java 21 · Sable 2.0.7 (tested / 实�
 
 ## Structural glue · 结构胶
 
-**You can make and store glue in this release. Applying it to a structure is still in development.**
+Right-click a block, aim at the opposite corner and wait for the joint count. Right-click again
+to fill empty joints inside the box. Only touching faces with both ends selected on the same
+body or terrain count. The selection can span up to 16 blocks per axis and 512 cells in total.
+Right-click the air to cancel. Hold a tube to see nearby coatings, up to 192 seams within 12 blocks.
+
+**右键起点，瞄准对角，看到接缝数量后再右键确认。** 默认只补空缝。只计算两端都在框内且真正接触的面，
+两端须同属地形或同一刚体。选区每边最多 16 格，总计最多 512 格。对空右键取消。持胶可看到 12 格内最多 192 条胶缝。
+
+| Action · 操作 | Effect · 效果 |
+| --- | --- |
+| Right-click an existing seam · 对准已有胶缝右键 | Swap one coating · 单独换胶 |
+| Confirm while sneaking · 潜行时确认终点 | Replace other coatings in the box · 框内批量换胶 |
+| Empty tube in Creative · 创造模式持空管 | Clear a seam or a box for free · 免费清除单缝或整框 |
+| Blue line · 灰蓝单线 | 64 joints per tube · 每管 64 处 |
+| Bronze double line · 古铜双线 | 128 joints and stronger impact bonds · 每管 128 处，抗冲击更强 |
+| Pink lock · 艳粉锁标 | Creative only. Protects both ends from TI damage · 仅创造，保护两端方块免受 TI 损伤 |
+
+Survival costs one durability point per changed joint. An identical coating costs nothing.
+The last charge returns an empty tube. If the tube is short, the whole operation is skipped.
+Creative edits are free. Survival players cannot replace or clear creative protection.
+Joints survive saves and assembly. Splitting the two ends or replacing a block removes the joint.
+
+Both survival glues raise local tension, shear and bending capacity by up to 50% under self-weight.
+Toughened glue can double impact bond strength. Weak materials limit the gain. Compression,
+direct material strength and existing cracks are unchanged. TI glue does not assemble builds.
+Use `/trueimpact stress joints` to check where the next weak point lies. Static damage defaults to off.
+
+生存每成功改动一条缝扣 1 点耐久，同种胶不叠加、不扣费。耐久不足整次取消，用尽返还空管。
+创造模式免费操作，生存不能改动创造胶。存档、组装保留接缝，拆开两端或换掉方块会移除旧缝。
+
+两种生存胶都能将局部抗拉、抗剪和抗弯的静载上限提高最多 50%。增韧款在冲击下的接缝强度最高可达两倍。
+弱材料会限制增益。涂胶不提高抗压或材料本体强度，不修复已有裂纹，也不会自动组装刚体。
+用 `/trueimpact stress joints` 可检查下一处薄弱点。默认关闭静载破坏。
+
+### Recipes · 配方
+
 Find all four tubes in Tools & Utilities. Creative Structural Glue has no recipe. Create adds the
 five recipes below. Without Create the tubes and fluids remain registered for existing saves
 and data packs. Transfer resin with pipes and tanks. There are no resin buckets.
 
-**本版可以制胶、灌装和储存，涂胶加固仍在开发。** 四种胶管都在「工具与实用物品」中，创造结构胶没有配方。
+四种胶管都在「工具与实用物品」中，创造结构胶没有配方。
 下列五个配方需要机械动力，无需航空学。不装机械动力也保留四种物品和两种胶液，整合包可以自配配方。
 胶液用管道和储罐转运，暂无桶装物品。
 

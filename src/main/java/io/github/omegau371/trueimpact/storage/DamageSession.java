@@ -121,6 +121,7 @@ public final class DamageSession implements DamageChanges {
     }
 
     public static void bodyRemoved(ServerSubLevel body, boolean destroyed) {
+        if (destroyed) GlueStore.destroyBody(body);
         var s = current;
         if (s == null || s.server != body.getLevel().getServer()) return;
         var id = DamageBodies.id(body);

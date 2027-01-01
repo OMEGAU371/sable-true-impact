@@ -72,7 +72,7 @@ public final class SubLevelFractureHelper {
             return cached.material();
          };
          var candidates = StressPropagator.propagateWithWork(localX, localY, localZ, kImpact, sampler,
-            StressPropagator.DEFAULT_MAX_RADIUS, dirX, dirY, dirZ);
+            StressPropagator.DEFAULT_MAX_RADIUS, dirX, dirY, dirZ, SubLevelReinforcement.of(parent));
 
          if (FractureRepair.preferPieces()) {
             var failed = new java.util.LinkedHashMap<BlockPos,BlockState>();

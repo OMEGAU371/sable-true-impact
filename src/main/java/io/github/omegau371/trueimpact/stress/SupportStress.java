@@ -73,6 +73,9 @@ public final class SupportStress {
    @FunctionalInterface
    public interface Reinforcement {
       double factor(Cell low, Cell high, int axis);
+
+      /** Damage-only filter. A protected endpoint still carries load and transfers it to its neighbours. */
+      default boolean protects(Cell cell) { return false; }
    }
 
    /** Gravity is the world acceleration transformed into the body's local frame, in m/s². */
@@ -204,7 +207,8 @@ public final class SupportStress {
                case HIGH_STRENGTH -> 1.2;
                default -> 1.0;
             };
-            strength[i] = c.capacityJ == Double.MAX_VALUE ? Double.POSITIVE_INFINITY : c.capacityJ * factor;
+            strength[i] = c.capacityJ == Double.MAX_VALUE || (reinforcement != null && reinforcement.protects(c))
+               ? Double.POSITIVE_INFINITY : c.capacityJ * factor;
          }
          // Stable counting passes z,y,x then z,y yield all three cyclic orders.
          // Bound memory by voxel count even for disjoint pieces very far apart.
