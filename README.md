@@ -2,7 +2,7 @@
 
 **Structural damage for [Sable](https://github.com/ryanhcode/sable) · 为 Sable 物理结构与地形加入碰撞破坏**
 
-[![Download 0.6.7-delta](https://img.shields.io/badge/Download-0.6.7--delta-26834a)](https://github.com/OMEGAU371/sable-true-impact/releases/latest)
+[![Download 0.6.8-delta](https://img.shields.io/badge/Download-0.6.8--delta-26834a)](https://github.com/OMEGAU371/sable-true-impact/releases/latest)
 [![Discord](https://img.shields.io/badge/Discord-Join-5865F2)](https://discord.com/invite/QrRpR8XMHs)
 **QQ 交流群 / QQ Group** · `775113798` · [Changelog / 更新日志](CHANGELOG.md)
 
@@ -530,7 +530,9 @@ contact filter, and `drivingMinNormalSpeed` to adjust the threshold (default 2.0
 Under **General → Structure failure priority** (`[general].failurePriority`),
 `SHATTER` keeps the existing crushing behaviour. `FRACTURE` tries to separate
 overloaded Sable members along material boundaries, retaining the blocks and
-sharing the original motion budget. It requires the stress system. Up to six
+sharing the original motion budget. This mode requires the stress system.
+For a moving or rotating structure, the client starts each separated piece at
+its original location on the structure with its own rotation pivot. Up to six
 pieces of at most 32 face-connected blocks can separate this way per server tick.
 Brittle blocks, loose soil, block entities, wet cells, unsupported splits and
 overflow still follow the normal break rules. Terrain damage is unchanged.
@@ -852,7 +854,7 @@ logStaticStress = false
 长期使用请在服务端配置 `[general]` 中填写大写的 `gameplayMode`。驾驶保护由 `enableDrivingProtection`
 控制，门槛 `drivingMinNormalSpeed` 默认为 2.0 米/秒。
 
-服务端「通用 → 结构失效偏好」对应 `[general]` 下的 `failurePriority`。默认 `SHATTER`（优先破碎）沿用原有破坏方式。选择 `FRACTURE`（优先断裂）并开启应力系统后，Sable 结构中超载的相同方块会尽量成段脱开，继承原结构的运动，分离部分不会再掉落一份物品。每个服务器刻最多优先分离 6 段，每段最多 32 格，只按面连接。易碎材料、松土、含流体的方块、方块实体、不适合分离或超出预算的部分仍按原规则处理。地形伤害不变。
+服务端「通用 → 结构失效偏好」对应 `[general]` 下的 `failurePriority`。默认 `SHATTER`（优先破碎）沿用原有破坏方式。选择 `FRACTURE`（优先断裂）并开启应力系统后，Sable 结构中超载的相同方块会尽量成段脱开，继承原结构的运动，分离部分不会再掉落一份物品。结构移动或旋转时，客户端从各个断块在原结构上的位置开始显示，并保留各自的旋转中心。每个服务器刻最多优先分离 6 段，每段最多 32 格，只按面连接。易碎材料、松土、含流体的方块、方块实体、不适合分离或超出预算的部分仍按原规则处理。地形伤害不变。
 
 | 名称 | True Impact 的效果 |
 | --- | --- |

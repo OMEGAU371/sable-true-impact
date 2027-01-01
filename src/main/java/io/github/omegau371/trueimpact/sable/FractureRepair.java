@@ -280,10 +280,9 @@ public final class FractureRepair {
         if (body.isRemoved()) return null;
         for (var pos : group) if (!solid(DamageBodies.state(body,pos))) return null;
         try {
-            var child = SubLevelAssemblyHelper.assembleBlocks(level,group.getFirst(),group,BoundingBox3i.from(group));
-            if (child == null) return null;
-            child.setSplitFrom(body,body.lastNetworkedPose());
-            return child;
+            // Sable records the child's pose in the parent plot during assembly.
+            // The client applies the parent's world transform to that pose during interpolation.
+            return SubLevelAssemblyHelper.assembleBlocks(level, group.getFirst(), group, BoundingBox3i.from(group));
         } catch (RuntimeException ex) {
             TrueImpactMod.LOGGER.warn("Unable to separate {} blocks from {}", group.size(), DamageBodies.id(body), ex);
             return null;

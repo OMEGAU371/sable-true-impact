@@ -6,6 +6,12 @@ Version scheme: `MAJOR.MINOR.PATCH-PHASE[-build]`
 
 ---
 
+## [0.6.8-delta] — 2027-01-01
+
+### Fixed
+
+- Detached pieces now keep the starting position and rotation pivot that Sable records for each piece. This fixes a client interpolation error that could place a fragment far from its parent and make Sable skip collision checks during a rotating split.
+
 ## [0.6.7-delta] — 2027-01-01
 
 ### Added

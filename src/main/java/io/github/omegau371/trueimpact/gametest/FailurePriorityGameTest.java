@@ -1,6 +1,7 @@
 package io.github.omegau371.trueimpact.gametest;
 
 import dev.ryanhcode.sable.api.sublevel.SubLevelContainer;
+import dev.ryanhcode.sable.companion.math.Pose3d;
 import dev.ryanhcode.sable.neoforge.gametest.SableTestHelper;
 import dev.ryanhcode.sable.sublevel.ServerSubLevel;
 import dev.ryanhcode.sable.sublevel.storage.SubLevelRemovalReason;
@@ -64,18 +65,22 @@ public final class FailurePriorityGameTest {
                     ImpactRuntimeConfig.SUBLEVEL_DAMAGE_HALF_LIFE_TICKS = 0;
                     hit(3, 4);
                     var top = DamageBodies.worldCenter(parent, base.above(3));
+                    var before = new Pose3d(parent.logicalPose());
                     helper.assertTrue(FractureRepair.separate(level, parent, failed, null) == 2,
                         "Only the connected planks should separate");
                     beam = child(null);
+                    checkSplitFrame(beam, before);
                     helper.assertTrue(top.distanceToSqr(DamageBodies.worldCenter(beam, DamageBodies.plotPos(beam, 0, 1, 0))) < 1e-10,
                         "Beam shifted during separation");
                     helper.assertTrue(FractureRepair.separate(level, parent, failed, null) == 0,
                         "Replayed snapshot separated the same planks twice");
 
                     var snap = hit(1, 10);
+                    var beforeJoint = new Pose3d(parent.logicalPose());
                     helper.assertTrue(TrueImpactMod.finishCellDamage(level, parent, plot, plot.getEmbeddedLevelAccessor(),
                         oak, 10, snap, null), "Critical joint failed to release");
                     joint = child(beam);
+                    checkSplitFrame(joint, beforeJoint);
                     helper.assertTrue(FractureRepair.separateCell(level, joint, DamageBodies.plotPos(joint, 0, 0, 0), oak, null) == null,
                         "Single remaining cell replaced itself with a new body");
                     helper.assertTrue(level.getEntitiesOfClass(ItemEntity.class, new AABB(base).inflate(4),
@@ -86,6 +91,19 @@ public final class FailurePriorityGameTest {
                     ImpactRuntimeConfig.PREFER_FRACTURE = priority;
                     if (!scheduled) cleanup();
                 }
+            }
+
+            void checkSplitFrame(ServerSubLevel part, Pose3d before) {
+                // Reconstruct the first client position from the parent's pre-split snapshot.
+                // This data is transient and is cleared at the next tracking update.
+                var frame = part.getSplitFromPose();
+                helper.assertTrue(parent.getUniqueId().equals(part.getSplitFromSubLevel()) && frame != null,
+                    "Split history lost the parent");
+                var world = before.transformPosition(new Vector3d(frame.position()));
+                helper.assertTrue(world.distanceSquared(part.logicalPose().position()) < 1e-10,
+                    "Split history misplaced a child on the client");
+                helper.assertTrue(frame.rotationPoint().distanceSquared(part.logicalPose().rotationPoint()) < 1e-10,
+                    "Split history used the wrong rotation pivot");
             }
 
             ServerSubLevel child(ServerSubLevel skip) {
