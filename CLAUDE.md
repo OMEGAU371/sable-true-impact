@@ -9,7 +9,7 @@ on top of the Sable physics engine.
 Mod ID: `true_impact` | Package root: `io.github.omegau371.trueimpact` | Current phase: `0.8.0-phase2b`
 
 > This is a from-scratch rewrite. The legacy codebase lives in
-> `C:\Users\l\Desktop\Projects\TI\archived\pr-4-test` (read-only reference).
+> `<local legacy checkout>` (read-only reference).
 > Do NOT copy legacy implementations directly.
 
 ## Commands
@@ -47,7 +47,7 @@ After each build that should be tested in-game:
 
 Deploy targets:
 - `D:\.minecraft\versions\1.21.1-NeoForge_21.1.228\mods`
-- `C:\Users\l\Desktop`
+- `~/Desktop`
 
 ## Package structure
 

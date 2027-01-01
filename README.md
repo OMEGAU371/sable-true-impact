@@ -53,7 +53,7 @@ Sources JAR at `build/libs/true_impact-<version>-sources.jar`.
 ## Deploy targets
 
 - `D:\.minecraft\versions\1.21.1-NeoForge_21.1.228\mods`
-- `C:\Users\l\Desktop`
+- `~/Desktop`
 
 **Safety:** the deploy task only removes JARs that contain `TI-Project-Line: rewrite2`
 in their `MANIFEST.MF`. Legacy v1.x JARs and other mods are never touched.
