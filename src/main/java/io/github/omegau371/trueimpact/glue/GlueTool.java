@@ -188,8 +188,7 @@ public final class GlueTool {
         var start = s.anchor;
         s.target = end;
         s.quote = null;
-        if (!GluePlan.fits(Math.abs((long) start.getX() - end.getX()) + 1,
-                Math.abs((long) start.getY() - end.getY()) + 1, Math.abs((long) start.getZ() - end.getZ()) + 1)) return "large";
+        if (!GlueView.fits(start, end)) return "large";
         if (!Objects.equals(s.owner, owner(level, start)) || !Objects.equals(s.owner, owner(level, end))
                 || !editable(player, start, s.stack) || level.getBlockState(start).isAir()) return "denied";
         var max = BlockPos.max(start, end);

@@ -23,6 +23,11 @@ public record GlueView(ResourceLocation dimension, int tube, BlockPos anchor, bo
 
     public record Mark(BlockPos pos, Direction face, int kind, boolean pending) {}
 
+    public static boolean fits(BlockPos start, BlockPos end) {
+        return GluePlan.fits(Math.abs((long) start.getX() - end.getX()) + 1,
+                Math.abs((long) start.getY() - end.getY()) + 1, Math.abs((long) start.getZ() - end.getZ()) + 1);
+    }
+
     public GlueView {
         if (marks.size() > LIMIT) throw new IllegalArgumentException("Too many glue seams");
         marks = List.copyOf(marks);

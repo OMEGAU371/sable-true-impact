@@ -2,7 +2,7 @@
 
 **Structural damage for [Sable](https://github.com/ryanhcode/sable) · 为 Sable 物理结构与地形加入碰撞破坏**
 
-[![Download 0.7.1-delta](https://img.shields.io/badge/Download-0.7.1--delta-26834a)](https://github.com/OMEGAU371/sable-true-impact/releases/latest)
+[![Download 0.7.2-delta](https://img.shields.io/badge/Download-0.7.2--delta-26834a)](https://github.com/OMEGAU371/sable-true-impact/releases/latest)
 [![Discord](https://img.shields.io/badge/Discord-Join-5865F2)](https://discord.com/invite/QrRpR8XMHs)
 **QQ 交流群 / QQ Group** · `775113798` · [Changelog / 更新日志](CHANGELOG.md)
 
@@ -20,14 +20,23 @@ Right-click the air to cancel. Hold a tube to see nearby coatings, up to 192 sea
 **右键起点，瞄准对角，看到接缝数量后再右键确认。** 默认只补空缝。只计算两端都在框内且真正接触的面，
 两端须同属地形或同一刚体。选区每边最多 16 格，总计最多 512 格。对空右键取消。持胶可看到 12 格内最多 192 条胶缝。
 
+With Create installed, the selection uses the Super Glue renderer and texture in your tube's colour.
+The thick frame shows the box and the thin contour follows connected blocks. There is no grid of
+individual joints. Without Create, a standalone frame slides into position with a repeating pixel pattern.
+The server calculates TI's joint count and cost, which can trail the frame briefly as you aim.
+
+安装机械动力后，框选直接使用强力胶的渲染器和纹理，按胶种着色。粗框表示选区，细轮廓沿相连方块的边缘绘制，
+框内不逐缝画网格。未安装机械动力时，使用独立的平滑选框和像素密铺纹理。接缝数量和消耗仍由 TI 服务端计算，
+快速移动准星时可能稍晚更新。
+
 | Action · 操作 | Effect · 效果 |
 | --- | --- |
 | Right-click an existing seam · 对准已有胶缝右键 | Swap one coating · 单独换胶 |
 | Confirm while sneaking · 潜行时确认终点 | Replace other coatings in the box · 框内批量换胶 |
 | Empty tube in Creative · 创造模式持空管 | Clear a seam or a box for free · 免费清除单缝或整框 |
-| Blue line · 灰蓝单线 | 64 joints per tube · 每管 64 处 |
-| Bronze double line · 古铜双线 | 128 joints and stronger impact bonds · 每管 128 处，抗冲击更强 |
-| Pink lock · 艳粉锁标 | Creative only. Protects both ends from TI damage · 仅创造，保护两端方块免受 TI 损伤 |
+| Blue · 灰蓝 | 64 joints per tube · 每管 64 处 |
+| Bronze · 古铜 | 128 joints and stronger impact bonds · 每管 128 处，抗冲击更强 |
+| Pink · 艳粉 | Creative only. Protects both ends from TI damage · 仅创造，保护两端方块免受 TI 损伤 |
 
 Survival costs one durability point per changed joint. An identical coating costs nothing.
 The last charge returns an empty tube. If the tube is short, the whole operation is skipped.

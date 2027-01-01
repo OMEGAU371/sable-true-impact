@@ -6,6 +6,17 @@ Version scheme: `MAJOR.MINOR.PATCH-PHASE[-build]`
 
 ---
 
+## [0.7.2-delta] — 2027-01-02
+
+### Added
+
+- With Create installed, structural glue uses the Super Glue outliner, face texture and
+  connected block contour in the tube's colour. Without Create, a smooth frame uses an
+  independent 16×16 tile. The selection no longer draws a grid over every seam.
+  TI still validates contacts and charges durability on the server.
+- 装有机械动力时，结构胶调用强力胶的选框、面纹理和连通轮廓，按胶种着色。
+  未安装时使用独立平滑选框和 16×16 密铺纹理。框选时移除逐缝网格。接触判定和耐久扣除仍由 TI 服务端处理。
+
 ## [0.7.1-delta] — 2027-01-02
 
 ### Added
