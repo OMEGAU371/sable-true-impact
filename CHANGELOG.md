@@ -6,6 +6,13 @@ Version scheme: `MAJOR.MINOR.PATCH-PHASE[-build]`
 
 ---
 
+## [0.6.10-delta] — 2027-01-01
+
+### Changed
+
+- Solid debris now slows its spin over five ticks as it settles. Each piece has a one-in-three chance of resting flat. The others keep a 12°–72° tilt on floors and sticky surfaces. A rebound off a hard wall no longer swaps in a random orientation for one tick.
+- A vanilla chain breaks into separate blue-grey square links along its axis. Each link has a one-pixel break. Fast impacts can still produce sparks.
+
 ## [0.6.9-delta] — 2027-01-01
 
 ### Fixed

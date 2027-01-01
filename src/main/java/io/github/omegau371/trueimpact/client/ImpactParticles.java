@@ -214,7 +214,10 @@ public final class ImpactParticles {
       var fire = broken && !custom ? FireSource.select(id.getNamespace(), id.getPath(), properties) : null;
       var shape = b.pose().shape() == null ? state : b.pose().shape();
       var geometry = broken && !bare && !wire && !liquid ? BlockVolume.of(shape) : null;
-      var volume = geometry == null ? FragmentVolume.FULL : geometry.volume();
+      boolean chain = !custom && state.is(Blocks.CHAIN);
+      boolean links = chain && broken && shape.is(Blocks.CHAIN);
+      // Count links instead of estimating metal volume. Cropping would remove the entire wire.
+      var volume = geometry == null || links ? FragmentVolume.FULL : geometry.volume();
       boolean cake = !custom && shape == state && CakeFragments.matches(id.getNamespace(), id.getPath());
       int bites = cake && state.hasProperty(BlockStateProperties.BITES) ? state.getValue(BlockStateProperties.BITES) : 0;
       boolean composter = !custom && state.is(Blocks.COMPOSTER);
@@ -224,6 +227,9 @@ public final class ImpactParticles {
       int sourceLimit = wire ? RedstonePowder.wireLimit(b.energy()) : fire != null ? fire.limit() : ImpactParticleBudget.FULL;
       if (state.hasProperty(BlockStateProperties.CANDLES)) sourceLimit = 1 + state.getValue(BlockStateProperties.CANDLES);
       if (cake) sourceLimit = Math.min(sourceLimit, CakeFragments.limit(bites));
+      boolean linkSparks = links && (b.flags() & ImpactBurst.FAST_IMPACT) != 0
+         && pieces[DebrisKind.SPARK.ordinal()] != null && state.getFluidState().isEmpty() && !submerged(b.x(), b.y(), b.z());
+      if (links) sourceLimit = UtilityFragments.LINKS + (linkSparks ? 2 : 0);
       boolean collapse = !mining && ImpactCloud.collapse(b, events);
       int count = budget.takeImpact(level.getGameTime(), System.nanoTime(), limit, mc.getFps(),
          distance, power, broken, scrape, broken || b.energy() >= 500, events.size(),
@@ -317,7 +323,9 @@ public final class ImpactParticles {
       int hotCount = !custom && fire == null && splash == null && pieces[DebrisKind.SPARK.ordinal()] != null
          ? MetalSparks.amount(id.getNamespace(), id.getPath(), family, scrape,
             (b.flags() & ImpactBurst.FAST_IMPACT) != 0, secondary) : 0;
-      boolean spark = hotCount > 0 && state.getFluidState().isEmpty() && !submerged(b.x(), b.y(), b.z());
+      boolean spark = hotCount > 0 && (links ? linkSparks
+         : state.getFluidState().isEmpty() && !submerged(b.x(), b.y(), b.z()));
+      if (links) count = Math.min(count, UtilityFragments.LINKS + (spark ? hotCount : 0));
       int effects = 0;
       if (splash != null) effects = Math.max(1, count / 4);
       else if (spark) {
@@ -382,7 +390,7 @@ public final class ImpactParticles {
       for (int i = 0; i < count; i++) {
          // The first dust frame lies on the tangent plane. Only chips get an outward offset.
          boolean plume = profile != null && i >= count - effects;
-         DebrisKind kind = i >= count - effects || style == Style.VANILLA ? null
+         DebrisKind kind = i >= count - effects || style == Style.VANILLA || (chain && !broken) ? null
             : hardware ? HardwareFragments.piece(id.getPath(), properties, i)
             : natural ? NaturalFragments.piece(id.getPath(), properties, i)
             : masonry ? MasonryFragments.piece(id.getPath(), properties, i)
@@ -394,6 +402,13 @@ public final class ImpactParticles {
          var launch = ejection != null && DeviceFragments.directed(kind) ? ejection : basis;
          FragmentMotion offset;
          if (mining) offset = FragmentMotion.STILL;
+         else if (links && i < count - effects) {
+            // Space the surviving samples along the local chain axis, then follow the pose of its body.
+            double at = (i + 0.5) / (count - effects) - 0.5;
+            var axis = shape.getValue(BlockStateProperties.AXIS);
+            offset = b.pose().rotate(new FragmentMotion(axis.choose(at, 0, 0),
+               axis.choose(0, at, 0), axis.choose(0, 0, at)));
+         }
          else if (cake && broken && kind != null) {
             offset = b.pose().rotate(CakeFragments.offset(kind, bites, !state.is(Blocks.CAKE), random));
          }
@@ -764,6 +779,7 @@ public final class ImpactParticles {
       private WallStreak wall;
       private HoneyAttachment honey;
       private SurfacePose pose;
+      private FragmentLanding landing;
       private boolean reverseU;
       private Direction reboundFace;
       private static final Vec3 BELOW = new Vec3(0, -0.012, 0);
@@ -994,6 +1010,10 @@ public final class ImpactParticles {
 
       @Override
       public void render(VertexConsumer out, Camera camera, float partialTick) {
+         if (landing != null) {
+            renderLanding(out, camera, partialTick);
+            return;
+         }
          if (pose != null) {
             Vec3 view = camera.getPosition();
             double lift = getQuadSize(partialTick) * pose.rise();
@@ -1133,6 +1153,7 @@ public final class ImpactParticles {
             return;
          }
          if (wall != null && slide()) return;
+         if (landing != null && age - landed > FragmentLanding.TICKS) landing = null;
          if (reboundFace != null) {
             reboundFace = null;
             pose = null;
@@ -1142,6 +1163,7 @@ public final class ImpactParticles {
             // If the surface disappears during shrink, resume at the last visible size.
             quadSize = getQuadSize(0);
             honey = null;
+            landing = null;
             pose = null;
             landed = -1;
             onGround = false;
@@ -1153,6 +1175,7 @@ public final class ImpactParticles {
             if (elapsed % 4 == 1 && age < timeout
                && Entity.collideBoundingBox(null, BELOW, getBoundingBox().move(0, landingY - y, 0), level, List.of()).y == BELOW.y) {
                landed = -1;
+               landing = null;
                pose = null;
                onGround = false;
                lifetime = airborneLife(kind);
@@ -1245,7 +1268,44 @@ public final class ImpactParticles {
          }
       }
 
+      private void renderLanding(VertexConsumer out, Camera camera, float partialTick) {
+         // Include the last movement tick, just like SingleQuadParticle. In particular,
+         // neither the last fractional spin nor a fast lateral step may be discarded.
+         float elapsed = age - landed - 1 + partialTick;
+         var rotation = landing.frame;
+         if (elapsed < 0) {
+            rotation.set(camera.rotation()).rotateZ(oRoll + (roll - oRoll) * partialTick);
+         } else landing.advance(elapsed);
+         double px = xo + (x - xo) * partialTick;
+         double py = yo + (y - yo) * partialTick;
+         double pz = zo + (z - zo) * partialTick;
+         // The collision point is smaller than the visible fragment. Transfer support
+         // to its lower edge over the last step and the first tick of rest.
+         float t = Math.clamp((elapsed + 1) * 0.5F, 0, 1);
+         float blend = t * t * (3 - 2 * t);
+         double lift = getQuadSize(partialTick) * landing.height(rotation);
+         if (honey == null) {
+            py += blend * (lift + wetOffset);
+         } else {
+            px += blend * (honey.point().x + honey.face().getStepX() * lift - x);
+            py += blend * (honey.point().y + honey.face().getStepY() * lift - y);
+            pz += blend * (honey.point().z + honey.face().getStepZ() * lift - z);
+         }
+         Vec3 view = camera.getPosition();
+         float rx = (float)(px - view.x), ry = (float)(py - view.y), rz = (float)(pz - view.z);
+         reverseU = landing.fromBehind(rx, ry, rz);
+         if (reverseU) rotation.set(-rotation.z, rotation.w, rotation.x, -rotation.y);
+         renderRotatedQuad(out, rotation, rx, ry, rz, partialTick);
+         reverseU = false;
+      }
+
       private SurfacePose samplePose(Direction face) {
+         if (FragmentLanding.applies(kind)) {
+            landing = new FragmentLanding(Minecraft.getInstance().gameRenderer.getMainCamera().rotation(),
+               roll, spin, face.getStepX(), face.getStepY(), face.getStepZ(),
+               random.nextInt(3), random.nextFloat(), kind != null && kind.openLink());
+            return landing.rest;
+         }
          return SurfacePose.sample(face.getStepX(), face.getStepY(), face.getStepZ(),
             random.nextInt(3), random.nextFloat(), random.nextFloat());
       }
@@ -1254,7 +1314,7 @@ public final class ImpactParticles {
          if (honey == null && WallFilm.of(kind) == null) {
             pose = samplePose(Direction.UP);
             wetOffset = GroundDrop.plane();
-            yo = y;
+            if (landing == null) yo = y;
          }
          landed = age;
          landingY = y;
@@ -1315,6 +1375,11 @@ public final class ImpactParticles {
          if (onGround && yd == 0 && age <= timeout && !sy.glides(xd, zd)) {
             settle();
          } else if (!onGround && (sx != null || sz != null)) {
+            // A hard wall redirects translation, but one tick of contact is not a landing.
+            if (FragmentLanding.applies(kind)) {
+               spin *= 0.68F;
+               return;
+            }
             reboundFace = sx != null && (sz == null || Math.abs(dx) >= Math.abs(dz))
                ? (dx > 0 ? Direction.WEST : Direction.EAST)
                : (dz > 0 ? Direction.NORTH : Direction.SOUTH);

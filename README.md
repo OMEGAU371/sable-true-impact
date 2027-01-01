@@ -2,7 +2,7 @@
 
 **Structural damage for [Sable](https://github.com/ryanhcode/sable) · 为 Sable 物理结构与地形加入碰撞破坏**
 
-[![Download 0.6.9-delta](https://img.shields.io/badge/Download-0.6.9--delta-26834a)](https://github.com/OMEGAU371/sable-true-impact/releases/latest)
+[![Download 0.6.10-delta](https://img.shields.io/badge/Download-0.6.10--delta-26834a)](https://github.com/OMEGAU371/sable-true-impact/releases/latest)
 [![Discord](https://img.shields.io/badge/Discord-Join-5865F2)](https://discord.com/invite/QrRpR8XMHs)
 **QQ 交流群 / QQ Group** · `775113798` · [Changelog / 更新日志](CHANGELOG.md)
 
@@ -335,9 +335,14 @@ and applies the block tint at the impact site. Cherry petals and small leaves sa
 uses separate shades for blossoms and leaves. A vanilla texture pixel and a bundled TI particle
 pixel both span 1/16 of a block during normal flight.
 
-One in three solid chips lies flat against the contact face. The rest tilt at a random
-angle fixed in world space. Hard walls still allow a bounce. Honey holds the chip on
-the outside of the surface. Solid fragments rest for five seconds by default once
+A broken vanilla chain can shed up to five individual square links along its axis.
+Each has a one-pixel gap. A dry, fast impact can also throw sparks.
+
+With particle physics on, solid chips carry their spin into the last contact and settle
+over five ticks. Each chip has a one-in-three chance of lying flat. The others lean at
+12° to 72° to the surface. Their final angles stay fixed as you move the camera.
+Hard walls allow a bounce. Honey holds the chip against its outer face.
+Solid fragments rest for five seconds by default once
 bouncing and sliding stop. Over the next 18 ticks tilted floor chips sink, while flat
 or stuck chips shrink in place. If the support disappears, they can fall again.
 After 600 ticks in the air, levitite shrinks away over 80 ticks. Other airborne fragments
@@ -711,7 +716,9 @@ modParticles = ["create=generic"]
 
 除五像素樱花花瓣外，树叶使用 2×2 像素网格。客户端从树叶纹理取色，再应用撞击位置的方块染色。樱花花瓣和少量绿叶分别取色，盛开的杜鹃叶分别绘制花瓣和叶面。正常飞行时，内置粒子与原版方块的每个像素都占 1/16 格。
 
-固体碎片在地面和墙面接触时约有三分之一贴平，其余随机倾斜，角度固定在世界坐标中。硬墙仍能反弹，蜂蜜表面能把碎片黏住。停止弹跳和滑动后，默认各自停留 5 秒（100 刻），接下来 18 刻内，倾斜的落地碎屑逐渐下沉，贴平或黏住的碎屑原地缩小。支撑被拆掉时可以继续下落。默认持续悬空 600 刻后，浮空石碎片会用 80 刻缩小消失，其他碎片用 24 刻。碎屑、烟尘、火星和火丝共用同时存活上限，原版还对每个渲染层限制 16,384 个粒子。重载资源或退出世界可能提前清除粒子。
+原版锁链破坏时，沿链条方向最多散出五个单独的方环，每个环有一像素的断口。干燥环境下高速撞断还可能溅出火星。
+
+开启粒子物理后，固态碎屑顺着原来的转向，在接触面上用 5 刻逐渐停稳。每片有三分之一概率贴平，其余与表面成 12° 到 72° 的夹角。停稳后转动镜头不会改变碎片的姿态。硬墙可以反弹，蜂蜜块会把碎片黏在外表面。停止弹跳和滑动后，默认各自停留 5 秒（100 刻），接下来 18 刻内，倾斜的落地碎屑逐渐下沉，贴平或黏住的碎屑原地缩小。支撑被拆掉时可以继续下落。默认持续悬空 600 刻后，浮空石碎片会用 80 刻缩小消失，其他碎片用 24 刻。碎屑、烟尘、火星和火丝共用同时存活上限，原版还对每个渲染层限制 16,384 个粒子。重载资源或退出世界可能提前清除粒子。
 
 ### 撞击扬尘
 

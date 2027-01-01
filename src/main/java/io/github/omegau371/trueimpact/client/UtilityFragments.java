@@ -21,6 +21,9 @@ final class UtilityFragments {
 
    private UtilityFragments() {}
 
+   // The five visible links each keep a one-texel wire, even on the thin crossed model.
+   static final int LINKS = 5;
+
    static boolean matches(String namespace, String path) {
       Rule rule = RULES.get(path);
       return rule != null && rule.namespace.equals(namespace);
@@ -285,7 +288,7 @@ final class UtilityFragments {
       vanilla("ladder", cycle(UTIL_RUNG, WOOD_SLIVER, UTIL_RUNG, null));
       vanilla("scaffolding", when("bottom", cycle(UTIL_TIE, UTIL_BAMBOO, UTIL_BAMBOO),
          cycle(UTIL_BAMBOO, UTIL_BAMBOO, UTIL_TIE)));
-      vanilla("chain", cycle(CHAIN_LINK, UTIL_SCALE, CHAIN_LINK));
+      vanilla("chain", cycle(UTIL_LINK_SIDE, UTIL_LINK_END, UTIL_LINK_UPPER, UTIL_LINK_BASE));
       vanilla("iron_bars", cycle(HW_BAR, null, HW_WEB, HW_BAR));
       for (String wood : new String[]{"oak", "birch", "spruce", "acacia", "dark_oak", "jungle",
             "mangrove", "cherry", "bamboo", "crimson", "warped"}) {

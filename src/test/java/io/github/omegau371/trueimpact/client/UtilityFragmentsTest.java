@@ -262,4 +262,28 @@ class UtilityFragmentsTest {
          }
       }
    }
+
+   @Test void vanillaChainDropsOnlyOpenSquareLinksInTheVanillaPalette() throws Exception {
+      var links = pieces("chain", EMPTY);
+      assertEquals(EnumSet.of(UTIL_LINK_SIDE, UTIL_LINK_END, UTIL_LINK_UPPER, UTIL_LINK_BASE), links);
+      for (var kind : links) {
+         assertTrue(kind.openLink());
+         try (var in = getClass().getResourceAsStream("/assets/true_impact/textures/particle/" + kind.texture + ".png")) {
+            var art = ImageIO.read(in);
+            var colors = new HashSet<Integer>();
+            int count = 0;
+            for (int y = 0; y < 6; y++) for (int x = 0; x < 6; x++) {
+               int pixel = art.getRGB(x, y);
+               if ((x == 1 || x == 3) && (y == 1 || y == 4)) assertEquals(255, pixel >>> 24);
+               if ((pixel >>> 24) == 0) continue;
+               assertTrue(x >= 1 && x <= 3 && y >= 1 && y <= 4 && (x != 2 || y == 1 || y == 4));
+               colors.add(pixel);
+               count++;
+            }
+            assertEquals(9, count);
+            assertEquals(java.util.Set.of(0xff252c3d, 0xff3e4453, 0xff495065), colors);
+         }
+      }
+   }
+
 }

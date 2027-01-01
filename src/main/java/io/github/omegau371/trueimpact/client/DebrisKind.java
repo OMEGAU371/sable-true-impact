@@ -386,7 +386,9 @@ enum DebrisKind {
    GENERIC_7(0.49, 0.92, 0.16, 0.35F, 18),
    GENERIC_8(0.62, 0.93, 0.18, 0.29F, 16),
    BLEND_MOTE(0.00, 0.88, 0.05, 0.11F, 15),
-   SIM_TORSION(SPRING_COIL);
+   SIM_TORSION(SPRING_COIL),
+   UTIL_LINK_SIDE(CHAIN_LINK), UTIL_LINK_END(CHAIN_LINK),
+   UTIL_LINK_UPPER(CHAIN_LINK), UTIL_LINK_BASE(CHAIN_LINK);
 
    final double weight, drag, bounce;
    final float spin;
@@ -425,6 +427,10 @@ enum DebrisKind {
             Math.max(0, 15 - age / 2);
          default -> 0;
       };
+   }
+
+   boolean openLink() {
+      return this == UTIL_LINK_SIDE || this == UTIL_LINK_END || this == UTIL_LINK_UPPER || this == UTIL_LINK_BASE;
    }
 
    boolean snowflake() {
