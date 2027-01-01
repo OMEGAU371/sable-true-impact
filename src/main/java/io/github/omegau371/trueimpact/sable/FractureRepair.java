@@ -10,6 +10,7 @@ import io.github.omegau371.trueimpact.damage.SublevelDamageAccumulator;
 import io.github.omegau371.trueimpact.damage.DisguisedMaterialResolver;
 import io.github.omegau371.trueimpact.stress.BondStrength;
 import io.github.omegau371.trueimpact.damage.DeferredSublevelDamageEvent;
+import java.lang.reflect.Field;
 import java.util.*;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -155,26 +156,40 @@ public final class FractureRepair {
         return mask == 3 || mask == 12 || mask == 48;
     }
 
-    private static final java.lang.reflect.Field HEAT_STATE = resolveHeatState();
+    // In Sable 2.0.7 a finished scan can stay in CLEARING indefinitely. The
+    // phase name alone cannot tell whether native splitting still owns a move.
+    private static final List<Field> HEAT_WORK = heatWorkFields();
 
-    private static java.lang.reflect.Field resolveHeatState() {
+    private static List<Field> heatWorkFields() {
+        var fields = new ArrayList<Field>(4);
         try {
-            var f = dev.ryanhcode.sable.sublevel.plot.heat.SubLevelHeatMapManager.class.getDeclaredField("state");
-            f.setAccessible(true);
-            return f;
-        } catch (Throwable ignored) {
-            return null;
+            var manager = dev.ryanhcode.sable.sublevel.plot.heat.SubLevelHeatMapManager.class;
+            for (String name : List.of("removed", "newStarts", "floodfill", "subLevelSplits")) {
+                Field field = manager.getDeclaredField(name);
+                field.setAccessible(true);
+                fields.add(field);
+            }
+        } catch (ReflectiveOperationException | RuntimeException ex) {
+            // Keep the normal delayed live-plot check on an unknown Sable layout.
+            TrueImpactMod.LOGGER.warn("Cannot inspect Sable split queues, using delayed connectivity checks", ex);
+            return List.of();
         }
+        return List.copyOf(fields);
     }
 
     private static boolean isHeatMapBusy(ServerSubLevel body) {
-        if (HEAT_STATE == null || body == null || body.isRemoved()) return false;
+        var manager = body.getHeatMapManager();
+        if (manager == null) return false;
         try {
-            Object st = HEAT_STATE.get(body.getHeatMapManager());
-            return st != null && st != dev.ryanhcode.sable.sublevel.plot.heat.HeatMapPropagationState.IDLE;
-        } catch (Throwable ignored) {
+            for (Field field : HEAT_WORK) {
+                Object work = field.get(manager);
+                if (work instanceof Collection<?> queue && !queue.isEmpty()) return true;
+                if (work instanceof Map<?, ?> splits && !splits.isEmpty()) return true;
+            }
+        } catch (IllegalAccessException ignored) {
             return false;
         }
+        return false;
     }
 
     private static boolean detach(Loose hit) {

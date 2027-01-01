@@ -6,6 +6,12 @@ Version scheme: `MAJOR.MINOR.PATCH-PHASE[-build]`
 
 ---
 
+## [0.6.9-delta] — 2027-01-01
+
+### Fixed
+
+- After a support breaks, the server now checks whether Sable still has work queued. A finished scan could previously postpone the connectivity check forever, leaving pieces attached by an edge alone.
+
 ## [0.6.8-delta] — 2027-01-01
 
 ### Fixed

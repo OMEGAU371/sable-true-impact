@@ -67,14 +67,20 @@ public final class CreateAssemblyGameTest {
         }
         if(input <= 7) helper.fail("Insufficient initial stock in " + path);
         final int countBefore=input;
-        helper.runAfterDelay(1, () -> {
+        // Sable may reuse a just-removed plot in the same tick while the
+        // previous Create block entity is still visible at its centre.
+        helper.runAfterDelay(path.equals("millstone") ? 3 : 1, () -> {
             var body = SubLevelAssemblyHelper.assembleBlocks(level, pos, List.of(pos,below), new BoundingBox3i(
                 below.getX(), below.getY(), below.getZ(), pos.getX()+1, pos.getY()+1, pos.getZ()+1));
             try {
                 boolean cleaned = origin != null && origin.isRemoved() && level.getBlockEntity(pos)==null && level.getBlockState(pos).isAir();
                 var dest = body.getPlot().getCenterBlock();
                 var moved = level.getCapability(Capabilities.ItemHandler.BLOCK, dest, face);
-                if (moved == null || moved.getSlots() != before.length) helper.fail("Missing slots " + path);
+                if (moved == null || moved.getSlots() != before.length) {
+                    helper.fail("Missing slots " + path + " expected=" + before.length +
+                            " got=" + (moved == null ? "none" : moved.getSlots()) +
+                            " at=" + dest + " state=" + level.getBlockState(dest));
+                }
                 int total=0;
                 for (int i = 0; i < before.length; i++) {
                     var got = moved.getStackInSlot(i);

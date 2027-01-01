@@ -2,7 +2,7 @@
 
 **Structural damage for [Sable](https://github.com/ryanhcode/sable) · 为 Sable 物理结构与地形加入碰撞破坏**
 
-[![Download 0.6.8-delta](https://img.shields.io/badge/Download-0.6.8--delta-26834a)](https://github.com/OMEGAU371/sable-true-impact/releases/latest)
+[![Download 0.6.9-delta](https://img.shields.io/badge/Download-0.6.9--delta-26834a)](https://github.com/OMEGAU371/sable-true-impact/releases/latest)
 [![Discord](https://img.shields.io/badge/Discord-Join-5865F2)](https://discord.com/invite/QrRpR8XMHs)
 **QQ 交流群 / QQ Group** · `775113798` · [Changelog / 更新日志](CHANGELOG.md)
 
@@ -82,7 +82,7 @@ A sharp landing can break joints far from the impact. Matching blocks hold toget
 
 When a collision record is available, newly separated bodies retain part of the lost motion at their centres, including spin. The correction is limited to 32% of the missing velocity and shares an energy cap of 8% of the recorded impact work between pieces. These are gameplay settings in the model, not measured material constants.
 
-After TI breaks a block on a body, the server waits eight ticks from the first break for Sable to split it, then checks the remaining plot for face-connected groups. An air gap separates groups even when Sable kept them on the same body. Diagonal contact alone does not count. The check is limited to 32,768 bounding cells, four plots and eight transfers per tick. It requires structure damage, block breaking and the stress system.
+After TI breaks a block on a body, the server waits eight ticks from the first break for Sable to split it, then checks the remaining plot for face-connected groups. If Sable still has work queued, the server retries four ticks later. A finished scan can remain in the clearing phase, so TI checks the pending work directly. An air gap separates groups even when Sable kept them on the same body. Diagonal contact alone does not count. The check is limited to 32,768 bounding cells, four plots and eight transfers per tick. It requires structure damage, block breaking and the stress system.
 
 ### Overview
 
@@ -614,7 +614,7 @@ reviewed and released only after multiple rounds of testing.
 
 有碰撞记录时，新分离的刚体会按各自质心的位置继承部分损失的平移和旋转速度。最多补回速度差的 32%，同次冲击分出的部分共用碰撞能量 8% 的补偿上限。这两个系数用于游戏调校。
 
-TI 在物理结构上破坏方块后，从首次破坏起留给 Sable 8 刻处理分离，后续破坏不会重置倒计时，再复查原刚体。隔空的部分按面连接分组，只有棱角接触不算相连。复查限包围盒 32,768 格，每刻最多查 4 个结构、转移 8 组。需开启物理结构伤害、方块破坏与应力系统。
+TI 在物理结构上破坏方块后，从首次破坏起留给 Sable 8 刻处理分离，后续破坏不会重置倒计时，再复查原刚体。若 Sable 仍有待处理的分离工作，4 刻后重试。即使扫描状态一直显示为清理中，队列一空也能继续复查。隔空的部分按面连接分组，只有棱角接触不算相连。复查限包围盒 32,768 格，每刻最多查 4 个结构、转移 8 组。需开启物理结构伤害、方块破坏与应力系统。
 
 ### 总览
 

@@ -7,6 +7,7 @@ import dev.ryanhcode.sable.neoforge.gametest.SableTestHelper;
 import dev.ryanhcode.sable.sublevel.ServerSubLevel;
 import dev.ryanhcode.sable.sublevel.storage.SubLevelRemovalReason;
 import dev.ryanhcode.sable.sublevel.storage.serialization.SubLevelSerializer;
+import io.github.omegau371.trueimpact.TrueImpactMod;
 import io.github.omegau371.trueimpact.damage.ImpactRuntimeConfig;
 import io.github.omegau371.trueimpact.damage.MaterialThresholdProfile.MaterialClass;
 import io.github.omegau371.trueimpact.damage.SublevelDamageAccumulator;
@@ -180,6 +181,113 @@ public final class DamageBodiesGameTest {
             }
         }
         helper.runAfterDelay(2, new Trial()::split);
+    }
+
+    @GameTest(batch = "ti_edge_repair", templateNamespace = "sable", template = "physicstest.gravity")
+    public static void queuedRepairSeparatesEdgeContactAfterStaticBreak(GameTestHelper helper) {
+        var level = helper.getLevel();
+        var container = SubLevelContainer.getContainer(level);
+        var existing = List.copyOf(container.getAllSubLevels());
+        var pad = helper.absolutePos(new BlockPos(2, 1, 2));
+        var saved = level.getBlockState(pad);
+        // The heavy foot keeps the two offset planks balanced until the glass breaks.
+        // Afterward (0,0,0) and (1,1,0) touch along an edge, which Sable still connects.
+        var parent = SableTestHelper.spawnSubLevel(container,
+            new Vector3d(pad.getX() + .25, pad.getY() + 1.505, pad.getZ() + .5), blocks -> {
+                blocks.setBlock(BlockPos.ZERO, Blocks.NETHERITE_BLOCK.defaultBlockState(), 2);
+                blocks.setBlock(BlockPos.ZERO.above(), Blocks.GLASS.defaultBlockState(), 2);
+                blocks.setBlock(BlockPos.ZERO.east().above(), Blocks.OAK_PLANKS.defaultBlockState(), 2);
+                blocks.setBlock(BlockPos.ZERO.east().above(2), Blocks.OAK_PLANKS.defaultBlockState(), 2);
+            });
+        var plot = parent.getPlot();
+        var foot = plot.getCenterBlock();
+        var bridge = foot.above();
+        var top = foot.east().above(2);
+        var key = new SublevelDamageAccumulator.AccKey(level.dimension().location().toString(),
+            parent.getRuntimeId(), 0, 1, 0, MaterialClass.BRITTLE);
+
+        class Trial {
+            double topY;
+
+            void breakBridge() {
+                boolean scheduled = false;
+                try {
+                    var glass = level.getBlockState(bridge);
+                    helper.assertTrue(glass.is(Blocks.GLASS) && level.getBlockState(foot).is(Blocks.NETHERITE_BLOCK)
+                        && bothPlanksPresent(), "Missing or separated fixture before static damage");
+                    topY = DamageBodies.worldCenter(parent, top).y;
+                    var snap = SublevelDamageAccumulator.setStaticLoad(key, "minecraft:glass", 50, 1, level.getGameTime());
+                    helper.assertTrue(TrueImpactMod.finishCellDamage(level, parent, plot, plot.getEmbeddedLevelAccessor(),
+                        glass, snap.accumulatedJ(), snap, null), "Static damage did not remove the connector");
+                    helper.runAfterDelay(5, this::beforeRepair);
+                    scheduled = true;
+                } finally {
+                    if (!scheduled) cleanup();
+                }
+            }
+
+            boolean bothPlanksPresent() {
+                return !parent.isRemoved() && level.getBlockState(top).is(Blocks.OAK_PLANKS)
+                    && level.getBlockState(top.below()).is(Blocks.OAK_PLANKS);
+            }
+
+            void beforeRepair() {
+                boolean scheduled = false;
+                try {
+                    helper.assertTrue(level.getBlockState(bridge).isAir() && level.getBlockState(foot).is(Blocks.NETHERITE_BLOCK)
+                        && bothPlanksPresent() && children().isEmpty()
+                        && Math.abs(DamageBodies.worldCenter(parent, top).y - topY) < .1,
+                        "Expected one stationary edge-connected plot before the eight-tick repair deadline");
+                    helper.runAfterDelay(25, this::verify);
+                    scheduled = true;
+                } finally {
+                    if (!scheduled) cleanup();
+                }
+            }
+
+            List<ServerSubLevel> children() {
+                return container.getAllSubLevels().stream()
+                    .filter(b -> b != parent && !existing.contains(b) && !b.isRemoved())
+                    .filter(b -> level.getBlockState(b.getPlot().getCenterBlock()).is(Blocks.NETHERITE_BLOCK))
+                    .filter(b -> b.logicalPose().position().distanceSquared(pad.getX() + .25, pad.getY() + 1.5, pad.getZ() + .5) < .25)
+                    .toList();
+            }
+
+            int countBlocks(ServerSubLevel body) {
+                var box = body.getPlot().getBoundingBox();
+                int count = 0;
+                for (var pos : BlockPos.betweenClosed(box.minX(), box.minY(), box.minZ(), box.maxX(), box.maxY(), box.maxZ())) {
+                    if (!level.getBlockState(pos).isAir()) count++;
+                }
+                return count;
+            }
+
+            void verify() {
+                try {
+                    var children = children();
+                    helper.assertTrue(children.size() == 1 && bothPlanksPresent()
+                        && level.getBlockState(bridge).isAir() && level.getBlockState(foot).isAir() && countBlocks(parent) == 2,
+                        "Queued repair did not leave just the two planks in the parent plot");
+                    helper.assertTrue(countBlocks(children.getFirst()) == 1,
+                        "Expected exactly one conserved netherite foot in its own plot");
+                    helper.assertTrue(DamageBodies.worldCenter(parent, top).y < topY - .25,
+                        "The unsupported planks stayed suspended after repair");
+                } finally {
+                    cleanup();
+                }
+                helper.succeed();
+            }
+
+            void cleanup() {
+                TrueImpactMod.PHASE3A_BROKEN_SUBLEVELS.remove(parent);
+                SublevelDamageAccumulator.removeEntry(key);
+                for (var child : children()) container.removeSubLevel(child, SubLevelRemovalReason.REMOVED);
+                if (!parent.isRemoved()) container.removeSubLevel(parent, SubLevelRemovalReason.REMOVED);
+                level.setBlock(pad, saved, 2);
+            }
+        }
+        level.setBlock(pad, Blocks.BEDROCK.defaultBlockState(), 2);
+        helper.runAfterDelay(20, new Trial()::breakBridge);
     }
 
     @GameTest(batch = "ti_air_gap", templateNamespace = "sable", template = "physicstest.gravity")
