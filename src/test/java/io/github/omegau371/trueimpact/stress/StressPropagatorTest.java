@@ -24,6 +24,18 @@ import static org.junit.jupiter.api.Assertions.*;
  *   BRITTLE = 0.80   WOOD = 0.50   STONE = 0.60   METAL = 0.75
  */
 class StressPropagatorTest {
+    @Test void secondaryBreaksOnlyReportTheWorkTheyConsume() {
+        StressPropagator.BlockSampler beam = (x, y, z) ->
+            y == 0 && z == 0 && Math.abs(x) <= 3 ? MaterialClass.BRITTLE : null;
+        var work = StressPropagator.propagateWithWork(0, 0, 0, 1_000_000, beam, 3, 0, 0, 0);
+        assertTrue(work.size() >= 2);
+        assertTrue(work.stream().allMatch(c -> c.joules() > 0));
+        assertTrue(work.stream().mapToDouble(StressPropagator.FractureWork::joules).sum()
+            <= StressPropagator.effectiveSeed(1_000_000));
+        assertEquals(StressPropagator.propagate(0, 0, 0, 1_000_000, beam, 3),
+            work.stream().map(c -> new FractureCandidate(c.lx(), c.ly(), c.lz())).toList());
+    }
+
 
     // ── Helpers ───────────────────────────────────────────────────────────────
 

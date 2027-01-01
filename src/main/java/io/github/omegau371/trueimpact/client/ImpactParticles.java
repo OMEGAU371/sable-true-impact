@@ -42,6 +42,7 @@ import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.client.event.RenderFrameEvent;
 import net.neoforged.neoforge.client.event.TextureAtlasStitchedEvent;
+import org.joml.Quaternionf;
 
 /** Consumes visible world-space contacts on the client thread only. Never spawns entities. */
 @EventBusSubscriber(modid = "true_impact", value = Dist.CLIENT)
@@ -103,6 +104,7 @@ public final class ImpactParticles {
    private TextureAtlasSprite cherrySprite;
    private final CherryPalette cherry = new CherryPalette();
    private final FractureDust.Budget rockBudget = new FractureDust.Budget();
+   private final FractureDust.Budget woodBudget = new FractureDust.Budget();
    private int souls;
    private TextureAtlasSprite lastGlass;
    private int glassColor;
@@ -144,19 +146,30 @@ public final class ImpactParticles {
       if (events.isEmpty()) return;
       var batch = beginBatch();
       if (batch == null) return;
+      // Optional contact puffs are appended after real impacts. They never divide a break's grant.
+      int end = events.size();
+      while (end > 0 && (events.get(end - 1).flags() & ImpactBurst.DUST_ONLY) != 0) end--;
+      if (end > 0) batch.emitImpacts(end == events.size() ? events : events.subList(0, end));
+      for (int i = end; i < events.size(); i++) {
+         var puff = events.get(i);
+         if (puff.valid()) batch.spawn(puff, List.of(puff));
+      }
+   }
+
+   private void emitImpacts(List<ImpactBurst> events) {
       // Leave a visible patch of the ground even when a breaking metal plate arrives first.
       int first = -1;
       for (int i = 0; i < events.size(); i++) {
          var b = events.get(i);
          if (b.valid() && b.terrainBreak()) {
             first = i;
-            batch.spawn(b, events);
+            spawn(b, events);
             break;
          }
       }
       for (int i = 0; i < events.size(); i++) {
          var b = events.get(i);
-         if (i != first && b.valid()) batch.spawn(b, events);
+         if (i != first && b.valid()) spawn(b, events);
       }
    }
 
@@ -193,6 +206,8 @@ public final class ImpactParticles {
       boolean blend = id.getNamespace().equals("aeronautics") && id.getPath().equals("levitite_blend");
       boolean liquid = state.is(Blocks.WATER) || state.is(Blocks.LAVA) || blend;
       boolean broken = (b.flags() & ImpactBurst.BREAK) != 0;
+      boolean dustOnly = !broken && (b.flags() & ImpactBurst.DUST_ONLY) != 0;
+      if (dustOnly && (custom || liquid || !ImpactBurst.drySolid(state))) return;
       boolean bare = state.is(Blocks.FIRE) || state.is(Blocks.SOUL_FIRE);
       if (bare ? !broken : !liquid && (state.is(Blocks.MOVING_PISTON) || !state.shouldSpawnTerrainParticles())) {
          skipped++;
@@ -235,7 +250,7 @@ public final class ImpactParticles {
       int fps = mc.getFps();
       int count = budget.takeImpact(level.getGameTime(), now, limit, fps,
          distance, power, broken, scrape, broken || b.energy() >= 500, events.size(),
-         mining ? 5 : sourceLimit, volume, options.density(), options.burstLimit(), collapse);
+         dustOnly ? 1 : mining ? 5 : sourceLimit, volume, options.density(), options.burstLimit(), collapse);
       if (count == 0) {
          skipped++;
          return;
@@ -272,25 +287,38 @@ public final class ImpactParticles {
       var basis = new FragmentMotion.Spray(normal);
       var dir = machine.direction();
       var ejection = dir.lengthSqr() > 0 ? new FragmentMotion.Spray(new FragmentMotion(dir.x, dir.y, dir.z).unitOrUp()) : null;
-      DustProfile profile = custom || mining ? null : redstone ? DustProfile.REDSTONE : metal ? null : ImpactDust.profile(state);
-      if (profile == null && !custom && broken && family.shedsRockDust(material == MaterialClass.STONE
+      boolean dry = !mining && !custom && !liquid && !bare && !scrape && !cake && !wire && fire == null
+         && family != DebrisKind.Family.FOLIAGE && family != DebrisKind.Family.SLIME && family != DebrisKind.Family.HONEY
+         && family != DebrisKind.Family.WATER && family != DebrisKind.Family.LAVA && ImpactBurst.drySolid(state);
+      DustProfile profile = custom || mining || scrape ? null : redstone ? DustProfile.REDSTONE : metal ? null : ImpactDust.profile(state);
+      if (profile == DustProfile.DIRT && !dry) profile = null;
+      if (profile == null && broken && !mining && !custom && !metal && ImpactDust.timber(state, id.getNamespace().equals("minecraft"))) {
+         profile = DustProfile.WOOD;
+      }
+      if (profile == null && dry && broken && family.shedsRockDust(material == MaterialClass.STONE
          || material == MaterialClass.GENERIC && state.getSoundType() == net.minecraft.world.level.block.SoundType.STONE,
          id.getPath())) {
          profile = DustProfile.ROCK;
       }
+      if (!broken) profile = dry ? DustProfile.FINES : null;
+      else if (dry && profile == null) profile = DustProfile.FINES;
       boolean gentle = !collapse && FractureDust.gentle(profile, broken, (b.flags() & ImpactBurst.FAST_IMPACT) != 0, b.energy());
-      double scale = profile == null || gentle ? 0 : ImpactCloud.scale(b, events, redstone);
+      double scale = profile == null || gentle || profile == DustProfile.WOOD ? 0 : ImpactCloud.scale(b, events, redstone);
       if (collapse && profile == DustProfile.DIRT && !moving) scale = Math.max(0.65, scale);
       if (profile == DustProfile.POWDER && !gentle) scale *= 0.52;
       FractureDust plan = profile == null ? null : FractureDust.plan(profile, family, id.getPath(), material,
          state.getBlock().defaultDestroyTime(), state.getBlock().getExplosionResistance(), b.energy(), scale);
-      if (plan == null) profile = null;
-      else if (gentle) plan = new FractureDust(profile == DustProfile.POWDER ? DustProfile.Size.MEDIUM : DustProfile.Size.LARGE, plan.fraction());
+      if (plan == null && dry) {
+         profile = DustProfile.FINES;
+         plan = new FractureDust(DustProfile.Size.SMALL, 0);
+      } else if (plan == null) profile = null;
+      else if (gentle) plan = new FractureDust(DustProfile.Size.LARGE, plan.fraction());
       var lineOffset = wire ? normal.scaled(-0.5 + 1.0 / 32) : FragmentMotion.STILL;
       FragmentMotion face = FragmentMotion.STILL;
+      boolean partialSolid = dry && geometry != null && geometry.canSample() && !geometry.isCube();
       if (profile != null) {
          // Terrain feedback uses the block centre. Moving and scrape contacts are already in world space.
-         if (!wire && !moving && !scrape) {
+         if (!wire && !moving && !scrape && !partialSolid) {
             face = DustProfile.toSurface(b.x(), b.y(), b.z(), normal);
             if (face.y() == 0.5 && (state.is(Blocks.FARMLAND) || state.is(Blocks.DIRT_PATH))) {
                face = face.scaled(0.875);
@@ -303,12 +331,13 @@ public final class ImpactParticles {
       }
       // Liquid splashes replace a share of the chips. Never create a second unbudgeted burst.
       boolean internal = broken && machine.fluid() != null;
-      ImpactSplash splash = !custom && !mining && !liquid && !scrape && count >= 2 && (internal || b.energy() >= 100)
+      ImpactSplash splash = !dustOnly && !custom && !mining && !liquid && !scrape && count >= 2 && (internal || b.energy() >= 100)
          ? ImpactSplash.at(level, b, family) : null;
       if (acceleration == null) acceleration = gravity(level);
       if (fire != null && (splash != null || !state.getFluidState().isEmpty() || submerged(b.x(), b.y(), b.z()))) fire = null;
       if (bare && fire == null) return;
       if (splash != null || fire != null) profile = null;
+      if (dustOnly && profile == null) return;
       if (fire != null) {
          int airborne = fire.airborne(count);
          emitFire(b, source, fire, airborne, power, geometry);
@@ -322,7 +351,7 @@ public final class ImpactParticles {
       int secondary = Math.min(count, Math.min(6 + (int)(power * 6), Math.max(1, ImpactParticleBudget.FULL / events.size())));
       // Bulk velocity can be zero for struck terrain, or large for two bodies travelling together.
       // Only the server knows the relative approach at the actual point of contact.
-      int hotCount = !custom && fire == null && splash == null && pieces[DebrisKind.SPARK.ordinal()] != null
+      int hotCount = !dustOnly && !custom && fire == null && splash == null && pieces[DebrisKind.SPARK.ordinal()] != null
          ? MetalSparks.amount(id.getNamespace(), id.getPath(), family, scrape,
             (b.flags() & ImpactBurst.FAST_IMPACT) != 0, secondary) : 0;
       boolean spark = hotCount > 0 && (links ? linkSparks
@@ -331,17 +360,32 @@ public final class ImpactParticles {
       boolean singleCube = broken && !mining && events.size() == 1 && geometry != null && geometry.isCube()
          && sourceLimit == ImpactParticleBudget.FULL && fire == null && !links && !cake;
       int extra = singleCube ? budget.singleBreakBonus(now, limit, fps, distance, power, count, options.density(), options.burstLimit()) : 0;
-      int effects = 0;
-      if (splash != null) effects = Math.max(1, count / 4);
-      else if (spark) {
-         effects = hotCount;
-         profile = null;
-      }
-      else if (profile != null) {
-         effects = plan.amount(profile, rockBudget, broken, gentle, count, extra, secondary, scale, collapse, events.size());
+      int effects = splash != null ? Math.max(1, count / 4) : spark ? hotCount : 0;
+      int puffs = 0;
+      double crushed = 0;
+      if (profile != null) {
+         var fines = profile == DustProfile.WOOD ? woodBudget : rockBudget;
+         int base = plan.amount(profile, fines, broken, gentle, count, extra, secondary, scale, collapse, events.size());
+         if (dry && broken && profile != DustProfile.SNOW) {
+            var strength = profile == DustProfile.WOOD ? MaterialClass.WOOD : metal ? MaterialClass.METAL : material;
+            crushed = ImpactPowder.fraction(b.energy(), state.getBlock().defaultDestroyTime(),
+               state.getBlock().getExplosionResistance(), strength);
+            var peak = ImpactPowder.peak(plan.size(), crushed);
+            if (crushed > 0 && ImpactDust.ready(DustProfile.FINES, peak)) {
+               profile = DustProfile.FINES;
+               plan = new FractureDust(peak, 0);
+               scale = Math.max(scale, crushed);
+               gentle = false;
+            } else crushed = 0;
+         }
+         var split = ImpactPowder.split(count + extra, base, effects, crushed, events.size());
+         puffs = split.dust();
+         effects = puffs + split.sparks();
+         count = split.chips() + effects;
+      } else {
+         count += extra;
       }
       int seed = extra > 0 ? random.nextInt(64) : 0;
-      count += extra;
       boolean clothOrPaper = family == DebrisKind.Family.CARDBOARD || family == DebrisKind.Family.BOUND_BOARD
          || family == DebrisKind.Family.SAIL || family == DebrisKind.Family.ENVELOPE
          || family == DebrisKind.Family.ENVELOPE_SHAFT || family == DebrisKind.Family.CLOTH
@@ -388,9 +432,15 @@ public final class ImpactParticles {
          ? dustColor(mc.getBlockRenderer().getBlockModelShaper().getParticleIcon(state)) : 0;
       TextureAtlasSprite palette = matched ? mc.getBlockRenderer().getBlockModelShaper().getParticleIcon(state) : null;
       if (palette != null) color = sampleColor(palette, 16);
+      int powderColor = -1;
+      if (profile == DustProfile.FINES && puffs > 0) {
+         var texture = palette != null ? palette : mc.getBlockRenderer().getBlockModelShaper().getParticleIcon(state);
+         powderColor = sampleColor(texture, 16, true);
+         if (powderColor == -1) powderColor = 0xbabfc4;
+      }
       for (int i = 0; i < count; i++) {
          // The first dust frame lies on the tangent plane. Only chips get an outward offset.
-         boolean plume = profile != null && i >= count - effects;
+         boolean plume = i >= count - puffs;
          DebrisKind kind = i >= count - effects || style == Style.VANILLA || (chain && !broken) ? null
             : hardware ? HardwareFragments.piece(id.getPath(), properties, i)
             : natural ? NaturalFragments.piece(id.getPath(), properties, i)
@@ -413,7 +463,7 @@ public final class ImpactParticles {
          else if (cake && broken && kind != null) {
             offset = b.pose().rotate(CakeFragments.offset(kind, bites, !state.is(Blocks.CAKE), random));
          }
-         else if (geometry != null && geometry.canSample() && !plume && (splash == null || i < count - effects)) {
+         else if (geometry != null && geometry.canSample() && (!plume || partialSolid) && (splash == null || i < count - effects)) {
             boolean contents = fill > 0 && (kind == DebrisKind.UTIL_COMPOST || kind == DebrisKind.UTIL_MEAL);
             offset = b.pose().rotate(contents ? ModelGrid.compostSample(fill, random)
                : extra > 0 && i < count - effects ? FragmentVolume.cubeSample(i, seed, random) : shell.sample(random));
@@ -545,23 +595,27 @@ public final class ImpactParticles {
             chip.shape(drop, drop == DebrisKind.HONEY_DROP || drop == DebrisKind.HONEY_BEAD ? WallFilm.HONEY.rgb : waterTint);
             mc.particleEngine.add(chip);
             chips++;
-         } else if (profile != null) {
+         } else if (plume) {
             int layer = count - i - 1;
-            var size = dustLayers.next(profile, plan.size(), layer, effects, level.getGameTime());
+            var size = crushed > 0 ? ImpactPowder.layer(plan.size(), layer)
+               : dustLayers.next(profile, plan.size(), layer, puffs, level.getGameTime());
             if (!ImpactDust.ready(profile, size)) size = plan.size();
             boolean high = profile != DustProfile.ROCK && (i & 1) == 0;
             // Keep a slower, dense core behind the faster front. The core retains the source signal.
             if (profile == DustProfile.REDSTONE) high = layer % 4 == 0;
             double cloudSpeed = dustSpray * (gentle ? 0.42 : 0.68);
             if (collapse && !moving && profile == DustProfile.DIRT) cloudSpeed *= 1.65;
-            var velocity = profile.launch(basis, source, cloudSpeed, redstone ? scale * 0.25 : scale, high, random);
+            // Keep the main cloud close to the break while the fine rim spreads further.
+            double core = crushed > 0 && layer == 0 ? 0.42 : 1;
+            var velocity = profile.launch(basis, source, cloudSpeed * core, (redstone ? scale * 0.25 : scale) * core,
+               core < 1 || high, random);
             if (outward != FragmentMotion.STILL) {
                var push = outward.scaled((0.6 + 0.45 * power) * random.nextDouble(0.65, 1.15));
                velocity = new FragmentMotion(velocity.x() + push.x(), velocity.y() + push.y(), velocity.z() + push.z());
             }
             mc.particleEngine.add(new ImpactDust(level, profile, matched, x + face.x(), y + face.y(), z + face.z(),
-               color, options.launch(source, velocity, normal), acceleration, size, moving ? null : normal,
-               profile == DustProfile.REDSTONE ? RedstonePowder.charge(signal, layer) : 0, options));
+               powderColor == -1 ? color : powderColor, options.launch(source, velocity, normal), acceleration, size, moving ? null : normal,
+               redstone ? RedstonePowder.charge(signal, layer) : 0, options));
             dust++;
          } else if (spark) {
             var velocity = options.launch(source, basis.sample(source, spray * 1.4, random), normal);
@@ -1059,6 +1113,15 @@ public final class ImpactParticles {
             return;
          }
          if (wall == null) {
+            if (tuning.physics() && FragmentLanding.applies(kind)) {
+               var q = new Quaternionf(camera.rotation()).rotateZ(oRoll + (roll - oRoll) * partialTick);
+               double lift = getQuadSize(partialTick) * FragmentLanding.floorHeight(q, kind != null && kind.openLink());
+               var eye = camera.getPosition();
+               renderRotatedQuad(out, q, (float)(xo + (x - xo) * partialTick - eye.x),
+                  (float)(yo + (y - yo) * partialTick + lift - eye.y),
+                  (float)(zo + (z - zo) * partialTick - eye.z), partialTick);
+               return;
+            }
             super.render(out, camera, partialTick);
             return;
          }
@@ -1281,17 +1344,25 @@ public final class ImpactParticles {
          double px = xo + (x - xo) * partialTick;
          double py = yo + (y - yo) * partialTick;
          double pz = zo + (z - zo) * partialTick;
-         // The collision point is smaller than the visible fragment. Transfer support
-         // to its lower edge over the last step and the first tick of rest.
-         float t = Math.clamp((elapsed + 1) * 0.5F, 0, 1);
+         // The box position is already the foot of the fragment. Only ease the tiny
+         // separation between layers, never the distance from the centre to the edge.
+         float t = Math.clamp(elapsed + 1, 0, 1);
          float blend = t * t * (3 - 2 * t);
          double lift = getQuadSize(partialTick) * landing.height(rotation);
          if (honey == null) {
-            py += blend * (lift + wetOffset);
+            py += lift + blend * wetOffset;
          } else {
-            px += blend * (honey.point().x + honey.face().getStepX() * lift - x);
-            py += blend * (honey.point().y + honey.face().getStepY() * lift - y);
-            pz += blend * (honey.point().z + honey.face().getStepZ() * lift - z);
+            var point = honey.point();
+            var face = honey.face();
+            py += (1 - blend) * getQuadSize(partialTick) * FragmentLanding.floorHeight(rotation, kind != null && kind.openLink());
+            px += blend * (point.x - x);
+            py += blend * (point.y - y);
+            pz += blend * (point.z - z);
+            double distance = (px - point.x) * face.getStepX() + (py - point.y) * face.getStepY() + (pz - point.z) * face.getStepZ();
+            double push = Math.max(0, lift - distance);
+            px += face.getStepX() * push;
+            py += face.getStepY() * push;
+            pz += face.getStepZ() * push;
          }
          Vec3 view = camera.getPosition();
          float rx = (float)(px - view.x), ry = (float)(py - view.y), rz = (float)(pz - view.z);

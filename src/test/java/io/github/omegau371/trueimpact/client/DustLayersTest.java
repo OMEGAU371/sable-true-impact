@@ -55,7 +55,7 @@ class DustLayersTest {
       for (DustProfile profile : DustProfile.values()) {
          for (int layer = 0; layer < 12; layer++) {
             if (profile.supports(SMALL)) assertEquals(SMALL, layers.next(profile, SMALL, layer, 12, 0));
-            var expected = profile == DustProfile.ROCK && (layer & 1) != 0 ? SMALL : MEDIUM;
+            var expected = (profile == DustProfile.ROCK || profile == DustProfile.WOOD) && (layer & 1) != 0 ? SMALL : MEDIUM;
             assertEquals(expected, layers.next(profile, MEDIUM, layer, 12, 0));
          }
       }

@@ -62,7 +62,8 @@ public final class ImpactDust extends TextureSheetParticle {
       for (DustProfile profile : DustProfile.values()) {
          for (Size size : Size.values()) {
             if (!profile.supports(size)) continue;
-            sprites[profile.ordinal()][size.ordinal()] = loadFrames(atlas, profile, size, "");
+            boolean mask = profile == DustProfile.WOOD || profile == DustProfile.FINES;
+            sprites[profile.ordinal()][size.ordinal()] = loadFrames(atlas, profile, size, mask ? "neutral/" : "");
             if (profile == DustProfile.SAND || profile == DustProfile.ROCK || profile == DustProfile.SNOW) {
                neutral[profile.ordinal()][size.ordinal()] = loadFrames(atlas, profile, size, "neutral/");
             }
@@ -78,6 +79,15 @@ public final class ImpactDust extends TextureSheetParticle {
          if (frames[i].contents().name().equals(MissingTextureAtlasSprite.getLocation())) return null;
       }
       return frames;
+   }
+
+   // A recipe containing a stick or a wooden sound alone is insufficient for composite devices.
+   static boolean timber(BlockState state, boolean vanilla) {
+      return state.is(BlockTags.PLANKS) || state.is(BlockTags.LOGS) || state.is(BlockTags.BAMBOO_BLOCKS)
+         || state.is(BlockTags.WOODEN_STAIRS) || state.is(BlockTags.WOODEN_SLABS) || state.is(BlockTags.WOODEN_FENCES)
+         || state.is(BlockTags.WOODEN_DOORS) || state.is(BlockTags.WOODEN_TRAPDOORS)
+         || vanilla && state.is(BlockTags.FENCE_GATES)
+         || state.is(Blocks.BAMBOO_MOSAIC) || state.is(Blocks.BAMBOO_MOSAIC_STAIRS) || state.is(Blocks.BAMBOO_MOSAIC_SLAB);
    }
 
    static DustProfile profile(BlockState state) {
@@ -118,7 +128,7 @@ public final class ImpactDust extends TextureSheetParticle {
       } else if (profile == DustProfile.SNOW) {
          setColor(1F, 1F, 1F);
       } else {
-         float light = (matched ? 1F : 1.06F + random.nextFloat() * 0.18F) / 255;
+         float light = (matched || profile == DustProfile.WOOD || profile == DustProfile.FINES ? 1F : 1.06F + random.nextFloat() * 0.18F) / 255;
          setColor(Math.min(1, (color >> 16 & 255) * light), Math.min(1, (color >> 8 & 255) * light),
             Math.min(1, (color & 255) * light));
       }
@@ -158,6 +168,8 @@ public final class ImpactDust extends TextureSheetParticle {
    }
 
    private float opacity(float progress) {
+      if (profile == DustProfile.FINES) return DustProfile.opacity(progress) * (size == Size.SMALL ? 0.56F : 0.84F);
+      if (profile == DustProfile.WOOD) return DustProfile.opacity(progress) * 0.56F;
       if (profile == DustProfile.REDSTONE) return DustProfile.opacity(progress) * 0.74F;
       if (profile == DustProfile.SNOW) return DustProfile.opacity(progress) * 0.86F;
       return DustProfile.opacity(progress) * (profile == DustProfile.ROCK ? 0.68F : 1F);

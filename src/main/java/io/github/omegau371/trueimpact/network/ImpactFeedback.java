@@ -63,9 +63,12 @@ public final class ImpactFeedback {
         if (!b.valid()) return;
         int limit = Math.min(BurstPacket.MAX, ImpactRuntimeConfig.FEEDBACK_BUDGET_PER_TICK);
         if (limit <= 0) return;
+        boolean dustOnly = (flags & ImpactBurst.DUST_ONLY) != 0;
         for (ServerPlayer viewer : level.players()) {
             if (viewer.distanceToSqr(point) > 48 * 48) continue;
             var batch = pending.get(viewer);
+            if (dustOnly && (batch != null && batch.level == level && batch.items.size() >= limit
+                    || !NetworkRegistry.hasChannel(viewer.connection, BurstPacket.TYPE.id()))) continue;
             if (batch == null || batch.level != level) {
                 batch = new Batch(level, viewer, limit);
                 pending.put(viewer, batch);
@@ -86,8 +89,7 @@ public final class ImpactFeedback {
     }
 
     private static double priority(ServerPlayer player, ImpactBurst b) {
-        double base = (b.flags() & ImpactBurst.BREAK) != 0 ? 4 : (b.flags() & ImpactBurst.SCRAPE) == 0 ? 1 : 0.1;
-        return base * (1 + Math.min(1, b.energy()/2000)) / (1 + player.distanceToSqr(b.x(), b.y(), b.z()) / 144);
+        return FeedbackOrder.priority(b.flags(), b.energy(), player.distanceToSqr(b.x(), b.y(), b.z()));
     }
 
     public static void flush() {
@@ -122,6 +124,7 @@ public final class ImpactFeedback {
                 } else {
                     // Older clients have no local budget. Use one small vanilla burst at most.
                     var b = entry.getValue().items.getFirst();
+                    if ((b.flags() & ImpactBurst.DUST_ONLY) != 0) continue;
                     player.serverLevel().sendParticles(player, new BlockParticleOption(ParticleTypes.BLOCK, b.state()),
                         false, b.x(), b.y(), b.z(), 3, .1, .1, .1, .02);
                 }

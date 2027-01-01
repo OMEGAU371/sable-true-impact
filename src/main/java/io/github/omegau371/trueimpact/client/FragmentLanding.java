@@ -54,9 +54,21 @@ final class FragmentLanding {
 
    float height(Quaternionf q) {
       q.transformInverse(support, axis);
-      if (!link) return Math.abs(axis.x) + Math.abs(axis.y);
+      return extent(axis.x, axis.y, link);
+   }
+
+   // World Y projected on the two billboard axes. Use the same lower edge while bouncing,
+   // sliding and settling, without moving the collision box or querying the world at draw time.
+   static float floorHeight(Quaternionfc q, boolean link) {
+      float x = 2 * (q.x() * q.y() + q.w() * q.z());
+      float y = 1 - 2 * (q.x() * q.x() + q.z() * q.z());
+      return extent(x, y, link);
+   }
+
+   private static float extent(float x, float y, boolean link) {
+      if (!link) return Math.abs(x) + Math.abs(y);
       // The open link occupies columns 1..3 and rows 1..4 in a 6x6 mask.
-      return Math.abs(axis.x) * (axis.x > 0 ? 2F / 3 : 1F / 3) + Math.abs(axis.y) * (2F / 3);
+      return Math.abs(x) * (x > 0 ? 2F / 3 : 1F / 3) + Math.abs(y) * (2F / 3);
    }
 
    boolean fromBehind(float x, float y, float z) {

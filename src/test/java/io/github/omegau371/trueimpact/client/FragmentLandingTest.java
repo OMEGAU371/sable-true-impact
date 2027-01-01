@@ -11,6 +11,32 @@ class FragmentLandingTest {
    private static final int[][] FACES = {{1,0,0},{-1,0,0},{0,1,0},{0,-1,0},{0,0,1},{0,0,-1}};
    private static final float EPS = 1e-5F;
 
+   @Test void theLowestEdgeTracksTheBoxFootThroughTheLastStepAndRebound() {
+      var random = new Random(414);
+      for (boolean link : new boolean[]{false, true}) {
+         for (int i = 0; i < 120; i++) {
+            var camera = new Quaternionf().rotationYXZ(random.nextFloat() * 6, random.nextFloat() * 3 - 1.5F, 0);
+            float roll = random.nextFloat() * 6;
+            var contact = new FragmentLanding(camera, roll, 0.12F, 0, 1, 0, i % 3, random.nextFloat(), link);
+            for (float part : new float[]{0, 0.25F, 0.5F, 0.99F, 1}) {
+               var q = new Quaternionf(camera).rotateZ(roll + 0.12F * (part - 1));
+               float extent = FragmentLanding.floorHeight(q, link);
+               assertEquals(contact.height(q), extent, EPS);
+               float low = Float.MAX_VALUE;
+               for (float x : new float[]{-1, 1}) for (float y : new float[]{-1, 1}) {
+                  var corner = new Vector3f(link ? x * (x < 0 ? 2F / 3 : 1F / 3) : x, link ? y * 2F / 3 : y, 0);
+                  low = Math.min(low, q.transform(corner).y);
+               }
+               assertEquals(0, extent + low, EPS);
+               if (part == 1) {
+                  contact.advance(0);
+                  assertEquals(extent, contact.height(contact.frame), EPS);
+               }
+            }
+         }
+      }
+   }
+
    @Test void oneFlatChoiceAndTwoDistinctSlopesEvenLookingStraightAtTheSurface() {
       for (int[] face : FACES) {
          var n = new Vector3f(face[0], face[1], face[2]);

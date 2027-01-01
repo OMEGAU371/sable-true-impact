@@ -7,6 +7,13 @@ import java.util.function.ToDoubleBiFunction;
 final class FeedbackOrder {
     private FeedbackOrder() {}
 
+    static double priority(int flags, float energy, double distanceSquared) {
+        // A nearby speck must rank below even a distant scrape, including on a one-slot budget.
+        if ((flags & ImpactBurst.DUST_ONLY) != 0) return 0;
+        double base = (flags & ImpactBurst.BREAK) != 0 ? 4 : (flags & ImpactBurst.SCRAPE) == 0 ? 1 : 0.1;
+        return base * (1 + Math.min(1, energy/2000)) / (1 + distanceSquared / 144);
+    }
+
     /** Reserve ground and moving breaks separately. A wall behind the nearest
      * corner needs a representative too. Only thin out the oversubscribed side. */
     static <T> T insert(ArrayList<T> list, T b, int index, int limit, Predicate<T> ground,

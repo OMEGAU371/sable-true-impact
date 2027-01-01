@@ -12,6 +12,9 @@ enum DustProfile {
    SNOW("powder",        5, 1.08, 0.56, 0.86, 0.018),
    // Use the powder cloud's shaded billows at their native resolutions, with a separate charge ramp.
    REDSTONE("powder",    2, 0.97, 0.79, 0.87, 0.025),
+   // Fine sawdust uses the neutral 8/16 px masks, with less weight and more lift than stone.
+   WOOD("rock",          1, 0.82, 0.44, 0.85, 0.045),
+   FINES("powder",       2, 1.05, 0.58, 0.85, 0.055),
    ROCK("rock",          0, 0.54, 0.23, 0.76, 0.15);
 
    static final int FRAMES = 12;
@@ -51,11 +54,13 @@ enum DustProfile {
    }
 
    boolean supports(Size size) {
+      if (this == WOOD) return size == Size.SMALL || size == Size.MEDIUM;
       if (this == REDSTONE) return size == Size.MEDIUM || size == Size.LARGE || size == Size.WIDE;
       return this != ROCK || size != Size.HEAVY;
    }
 
    Size size(double energy, double scale) {
+      if (this == WOOD) return energy >= 180 ? Size.MEDIUM : Size.SMALL;
       if (this == REDSTONE) {
          if (scale >= 1) return Size.WIDE;
          return scale >= 0.5 ? Size.LARGE : Size.MEDIUM;

@@ -83,6 +83,15 @@ public final class StressPropagator {
    public static List<StressPropagator.FractureCandidate> propagate(
       int lx, int ly, int lz, double kImpactJ, StressPropagator.BlockSampler sampler, int maxRadius, double impactDx, double impactDy, double impactDz
    ) {
+      return propagateWithWork(lx, ly, lz, kImpactJ, sampler, maxRadius, impactDx, impactDy, impactDz).stream()
+         .map(c -> new FractureCandidate(c.lx(), c.ly(), c.lz())).toList();
+   }
+
+   // The visual energy of a secondary fracture is the local work deducted before propagation.
+   record FractureWork(int lx, int ly, int lz, double joules) {}
+
+   static List<FractureWork> propagateWithWork(int lx, int ly, int lz, double kImpactJ, BlockSampler sampler,
+                                               int maxRadius, double impactDx, double impactDy, double impactDz) {
       if (!(kImpactJ > 0) || !Double.isFinite(kImpactJ) || maxRadius <= 0) return List.of();
       boolean crash = isCrashImpact(kImpactJ);
       double length = Math.hypot(Math.hypot(impactDx,impactDy),impactDz);
@@ -94,7 +103,7 @@ public final class StressPropagator {
       var visited = new LongOpenHashSet();
       var front = new Long2ObjectLinkedOpenHashMap<Pending>();
       var next = new Long2ObjectLinkedOpenHashMap<Pending>();
-      List<FractureCandidate> candidates = new ArrayList<>();
+      List<FractureWork> candidates = new ArrayList<>();
       long seed = pack(lx,ly,lz);
       front.put(seed,new Pending(lx,ly,lz,effectiveSeed(kImpactJ)));
       // Each frontier receives a complete round before testing thresholds. A cell can
@@ -124,7 +133,7 @@ public final class StressPropagator {
                   * vulnerabilityMultiplier(faces);
                if (cost > 0 && work > cost && (material == MaterialThresholdProfile.MaterialClass.BRITTLE
                      || faces <= 1 || crash && faces <= 4)) {
-                  candidates.add(new FractureCandidate(cur.x,cur.y,cur.z));
+                  candidates.add(new FractureWork(cur.x,cur.y,cur.z,cost));
                   work -= cost;
                }
             }

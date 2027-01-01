@@ -6,6 +6,18 @@ Version scheme: `MAJOR.MINOR.PATCH-PHASE[-build]`
 
 ---
 
+## [0.6.12-delta] — 2027-01-01
+
+### Changed
+
+- Dry solids can release a little dust on impact. A broken block sheds fewer large pieces and more dust as the received energy rises. Extreme breaks leave only a layered cloud. Wet blocks and liquids keep their own effects.
+- Ordinary breaks of planks, logs and wooden building parts can shed up to three small puffs of sawdust. The active resource pack supplies the colour. Larger stone and concrete powder puffs use the existing pixel grid and particle budgets.
+
+### Fixed
+
+- Secondary stress fractures now use the energy spent at each break for visual feedback. Previously each piece reused the full initial impact.
+- Solid fragments now draw from the bottom of their collision box during flight, bounces, sliding and settling. Their lower edge could briefly dip into the floor and pop back up. Tilted fragments still sink away at the end of their ground lifetime.
+
 ## [0.6.11-delta] — 2027-01-01
 
 ### Changed

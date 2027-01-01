@@ -242,7 +242,8 @@ public class TrueImpactMod {
       ImpactPerformance.beginDamage();
       try {
          DamageSession.beforeDamage();
-         processDamage(event);
+         var lightContacts = new ArrayList<DeferredDamageEvent>();
+         processDamage(event, lightContacts);
          // Re-evaluate supports after all terrain, penetration and structure mutations this tick.
          if (DistInfo.isSableLoaded()) StaticStressSystem.tick(event.getServer());
          if (DistInfo.isSableLoaded()) {
@@ -251,6 +252,15 @@ public class TrueImpactMod {
          }
          DamageSession.tick();
          if (DistInfo.isSableLoaded()) SableFeedback.emitSlides(event.getServer());
+         // Give damage, breaks and scrapes first choice of both server and per-viewer budgets.
+         if (!lightContacts.isEmpty()) {
+            int tick = event.getServer().getTickCount();
+            int probes = 2 * DamageFeedbackTracker.remainingBudget(tick);
+            for (var hit : lightContacts) {
+               if (probes-- <= 0 || DamageFeedbackTracker.remainingBudget(tick) == 0) break;
+               emitContactDust(event.getServer(), hit);
+            }
+         }
          ImpactFeedback.flush();
       } finally {
          ImpactFeedback.clear();
@@ -261,7 +271,7 @@ public class TrueImpactMod {
       }
    }
 
-   private void processDamage(Post event) {
+   private void processDamage(Post event, List<DeferredDamageEvent> lightContacts) {
       STRIKER_FACE_BREAK_J.clear();
       if (DistInfo.isSableLoaded()) {
          shearCellsLeft = SectionShear.MAX_CELLS;
@@ -359,6 +369,8 @@ public class TrueImpactMod {
                double strikerBreakJ = faceStrength(level, e);
                if (strikerBreakJ > 0.0) {
                   if (victimBaseBreakJ > strikerBreakJ * ImpactRuntimeConfig.STRIKER_YIELD_TOLERANCE) {
+                     // A weak striker can still brush dust off the stronger surface.
+                     collectContactDust(level, e, lightContacts);
                      if (ImpactRuntimeConfig.LOG_PATH1) {
                         LOGGER.info(
                            "[TI-P1] yieldSkip block={} pos=({},{},{}) victimBase={} > striker={}×{}",
@@ -407,6 +419,9 @@ public class TrueImpactMod {
                }
 
                DeferredDamageQueue.recordApplyResult(e, outcome);
+               if (snap == null || snap.damageState() == DamageState.INTACT || snap.damageState() == DamageState.BRUISED) {
+                  collectContactDust(level, e, lightContacts);
+               }
                if (ImpactRuntimeConfig.LOG_PATH1 && snap != null) {
                   LOGGER.info(
                      "[TI-P1] snap block={} pos=({},{},{}) accumulated={}J ratio={} state={} hitCount={}",
@@ -1567,6 +1582,32 @@ public class TrueImpactMod {
          DamageState.CRITICAL, level.getServer().getTickCount())) {
          SableFeedback.cell(level, sl, abs, state, event, event.kImpact(), 0);
       }
+   }
+
+   private static void collectContactDust(ServerLevel level, DeferredDamageEvent hit, List<DeferredDamageEvent> contacts) {
+      if (level == null || level.players().isEmpty() || !(hit.kImpact() > 0)
+            || contacts.size() >= 2 * DamageFeedbackTracker.remainingBudget(level.getServer().getTickCount())) return;
+      for (var viewer : level.players()) {
+         if (viewer.distanceToSqr(hit.posX() + 0.5, hit.posY() + 0.5, hit.posZ() + 0.5) <= 48 * 48) {
+            contacts.add(hit);
+            return;
+         }
+      }
+   }
+
+   private static void emitContactDust(MinecraftServer server, DeferredDamageEvent hit) {
+      ServerLevel level = findLevel(server, hit.levelKey());
+      if (level == null || level.players().isEmpty()) return;
+      BlockPos pos = new BlockPos(hit.posX(), hit.posY(), hit.posZ());
+      if (!level.hasChunkAt(pos)) return;
+      // Recheck after compaction, penetration or another strike may have changed the target.
+      BlockState state = level.getBlockState(pos);
+      if (!state.getFluidState().isEmpty() || !BuiltInRegistries.BLOCK.getKey(state.getBlock()).toString().equals(hit.victimBlock())) return;
+      BlockState surface = DisguisedMaterialResolver.resolve(level, pos, state);
+      if (!ImpactBurst.drySolid(surface) || !surface.shouldSpawnTerrainParticles()
+            || !DamageFeedbackTracker.shouldEmitDust(hit, server.getTickCount())) return;
+      ImpactFeedback.offer(level, surface, Vec3.atCenterOf(pos), null, -hit.impactDirX(), -hit.impactDirY(),
+         -hit.impactDirZ(), hit.kImpact(), ImpactBurst.DUST_ONLY | (hit.fastImpact() ? ImpactBurst.FAST_IMPACT : 0));
    }
 
    private static void emitDamageFeedback(ServerLevel level, DeferredDamageEvent hit) {

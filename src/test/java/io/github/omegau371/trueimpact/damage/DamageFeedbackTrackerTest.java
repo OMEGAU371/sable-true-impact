@@ -21,6 +21,54 @@ class DamageFeedbackTrackerTest {
     @AfterEach
     void restoreDefaults() {
         ImpactRuntimeConfig.ENABLE_DAMAGE_FEEDBACK = true;
+        DamageFeedbackTracker.clear();
+    }
+
+    private static DeferredDamageEvent contact(int x, double energy) {
+        return new DeferredDamageEvent(1, "overworld", "minecraft:stone", x, 64, 2,
+                MaterialThresholdProfile.MaterialClass.STONE, energy, 490,
+                VictimInfo.Source.CONTACT_POINT_SAMPLE, VictimInfo.Confidence.EXACT);
+    }
+
+    @Test
+    void dustObservesBothCooldownsButCannotHideTheNextCrack() {
+        var hit = contact(1, 45);
+        assertTrue(DamageFeedbackTracker.shouldEmitDust(hit, 1));
+        assertFalse(DamageFeedbackTracker.shouldEmitDust(hit, 2));
+        assertTrue(DamageFeedbackTracker.shouldEmit("overworld", 1, 64, 2, DamageState.CRACKED, 3));
+        assertFalse(DamageFeedbackTracker.shouldEmitDust(hit, 4));
+        assertTrue(DamageFeedbackTracker.shouldEmitDust(hit, 3 + ImpactRuntimeConfig.FEEDBACK_COOLDOWN_TICKS));
+        assertEquals(1, DamageFeedbackTracker.trackedPositions());
+    }
+
+    @Test
+    void onlyLeftoverSlotsAreAvailableForDust() {
+        int budget = ImpactRuntimeConfig.FEEDBACK_BUDGET_PER_TICK;
+        for (int i = 0; i < budget - 1; i++) {
+            assertTrue(DamageFeedbackTracker.shouldEmit(i, 64, 2, DamageState.CRITICAL, 1));
+        }
+        assertEquals(1, DamageFeedbackTracker.remainingBudget(1));
+        assertTrue(DamageFeedbackTracker.shouldEmitDust(contact(31, 60), 1));
+        assertEquals(0, DamageFeedbackTracker.remainingBudget(1));
+        assertFalse(DamageFeedbackTracker.shouldEmitDust(contact(32, 60), 1));
+        assertEquals(budget, DamageFeedbackTracker.currentTickFeedbackCount());
+        assertEquals(budget, DamageFeedbackTracker.remainingBudget(2));
+        assertTrue(DamageFeedbackTracker.shouldEmitDust(contact(32, 60), 2));
+        assertTrue(DamageFeedbackTracker.shouldEmitDust(contact(32, 60), 1));
+        DamageFeedbackTracker.clear();
+        assertEquals(0, DamageFeedbackTracker.trackedPositions());
+    }
+
+    @Test
+    void disabledOrInvalidContactDustNeverChargesTheBudget() {
+        for (double energy : new double[]{0, -1, Double.NaN, Double.POSITIVE_INFINITY, Double.MAX_VALUE, Double.MIN_VALUE}) {
+            assertFalse(DamageFeedbackTracker.shouldEmitDust(contact(3, energy), 1));
+        }
+        ImpactRuntimeConfig.ENABLE_DAMAGE_FEEDBACK = false;
+        assertEquals(0, DamageFeedbackTracker.remainingBudget(1));
+        assertFalse(DamageFeedbackTracker.shouldEmitDust(contact(3, 60), 1));
+        assertEquals(0, DamageFeedbackTracker.currentTickFeedbackCount());
+        assertEquals(0, DamageFeedbackTracker.trackedPositions());
     }
 
     @Test

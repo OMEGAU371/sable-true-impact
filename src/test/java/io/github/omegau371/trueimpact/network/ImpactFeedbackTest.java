@@ -9,6 +9,18 @@ class ImpactFeedbackTest {
    private record Source(int x, boolean terrainBreak) {}
 
    @Test
+   void contactDustFitsTheExistingFlagsAndRanksBelowAllRegularFeedback() {
+      int regular = ImpactBurst.BREAK | ImpactBurst.MOVING | ImpactBurst.SHEAR | ImpactBurst.SCRAPE
+         | ImpactBurst.ROPE | ImpactBurst.FAST_IMPACT;
+      assertEquals(0, regular & ImpactBurst.DUST_ONLY);
+      int dust = ImpactBurst.DUST_ONLY | ImpactBurst.FAST_IMPACT;
+      assertEquals(dust, Byte.toUnsignedInt((byte)dust));
+      for (int flags : new int[]{0, ImpactBurst.SCRAPE, ImpactBurst.BREAK, ImpactBurst.BREAK | ImpactBurst.MOVING}) {
+         assertTrue(FeedbackOrder.priority(flags, 1, 48 * 48) > FeedbackOrder.priority(dust, Float.MAX_VALUE, 0));
+      }
+   }
+
+   @Test
    void aSecondWallDisplacesTheWeakerDuplicateAtTheNearestCorner() {
       var list = new ArrayList<Source>();
       var corner = new Source(0, false);

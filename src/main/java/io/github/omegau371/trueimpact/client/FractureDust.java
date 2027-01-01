@@ -10,6 +10,8 @@ import io.github.omegau371.trueimpact.damage.MaterialThresholdProfile.MaterialCl
 record FractureDust(DustProfile.Size size, double fraction) {
    static FractureDust plan(DustProfile profile, Family family, String path, MaterialClass material,
                             float hardness, float resistance, double energy, double area) {
+      if (profile == DustProfile.WOOD) return new FractureDust(profile.size(energy, 0), 0.095);
+      if (profile == DustProfile.FINES) return new FractureDust(Size.SMALL, 0);
       if (profile == DustProfile.REDSTONE) {
          return new FractureDust(profile.size(energy, area), path.equals("redstone_wire") ? 0.40 : 0.08);
       }
@@ -36,16 +38,23 @@ record FractureDust(DustProfile.Size size, double fraction) {
       if (energy * fines < 28) return null;
       double impact = Math.min(1, Math.sqrt(energy / 1800));
       double spread = fines * (0.15 + 0.85 * impact + 0.45 * area);
-      var size = spread >= 1.30 ? DustProfile.Size.WIDE : spread >= 0.82 ? DustProfile.Size.LARGE
-         : spread >= 0.36 ? DustProfile.Size.MEDIUM : DustProfile.Size.SMALL;
+      var size = spread >= 0.96 ? DustProfile.Size.WIDE : spread >= 0.50 ? DustProfile.Size.LARGE
+         : spread >= 0.28 ? DustProfile.Size.MEDIUM : DustProfile.Size.SMALL;
       return new FractureDust(size, Math.min(0.38, fines * (0.080 + 0.180 * impact + 0.07 * area)));
    }
 
    // Only part of a full cube's extra detail feeds the dust calculation. The rest stays solid.
-   int amount(DustProfile profile, Budget rock, boolean broken, boolean gentle, int count, int extra,
+   int amount(DustProfile profile, Budget fines, boolean broken, boolean gentle, int count, int extra,
               int secondary, double scale, boolean collapse, int sources) {
       int grant = count + Math.min(12, extra / 6);
-      if (profile == DustProfile.ROCK) return rock.take(grant, fraction);
+      if (profile == DustProfile.FINES) return !broken || grant >= 3 ? 1 : 0;
+      if (profile == DustProfile.WOOD) {
+         if (!broken || grant < 3) return 0;
+         // Carry fractional puffs across a group of small grants without spending the rock remainder.
+         int puffs = sources == 1 ? Math.max(1, (int)Math.round(grant * fraction)) : fines.take(grant, fraction);
+         return Math.min(puffs, size == Size.SMALL ? 1 : 3);
+      }
+      if (profile == DustProfile.ROCK) return fines.take(grant, fraction);
       if (profile == DustProfile.REDSTONE) return RedstonePowder.amount(grant, fraction);
       if (gentle) return gentleAmount(broken, grant, secondary);
       int shared = collapse ? Math.min(count, sources > 24 ? 4 : 9) : Math.min(grant, secondary + (grant - count));
@@ -84,7 +93,7 @@ record FractureDust(DustProfile.Size size, double fraction) {
       Size next(DustProfile profile, Size peak, int layer, int amount, long tick) {
          // Keep the old 8/16px dust distribution, including small stone puffs and individual wires.
          if (peak == Size.SMALL || peak == Size.MEDIUM) {
-            return profile == DustProfile.ROCK && (layer & 1) != 0 ? Size.SMALL : peak;
+            return (profile == DustProfile.ROCK || profile == DustProfile.WOOD) && (layer & 1) != 0 ? Size.SMALL : peak;
          }
          int key = profile.ordinal() * TIERS + peak.ordinal();
          if (tick < last[key] || tick - last[key] > 4) {

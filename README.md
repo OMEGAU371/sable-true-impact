@@ -2,7 +2,7 @@
 
 **Structural damage for [Sable](https://github.com/ryanhcode/sable) · 为 Sable 物理结构与地形加入碰撞破坏**
 
-[![Download 0.6.11-delta](https://img.shields.io/badge/Download-0.6.11--delta-26834a)](https://github.com/OMEGAU371/sable-true-impact/releases/latest)
+[![Download 0.6.12-delta](https://img.shields.io/badge/Download-0.6.12--delta-26834a)](https://github.com/OMEGAU371/sable-true-impact/releases/latest)
 [![Discord](https://img.shields.io/badge/Discord-Join-5865F2)](https://discord.com/invite/QrRpR8XMHs)
 **QQ 交流群 / QQ Group** · `775113798` · [Changelog / 更新日志](CHANGELOG.md)
 
@@ -156,8 +156,8 @@ shed more powder when fractured. Soil dust spreads along the impact surface and 
 ricochet while others follow the descending structure.
 
 With All particles and default TI density, a single full cube broken by TI within
-12 blocks gets 76–92 particles at 45 FPS or above. Most are solid fragments. The first
-64 chips each come from a different cell in a 4×4×4 grid. This extra detail requires
+12 blocks has 76–92 slots at 45 FPS or above. Pulverization may use fewer. The first
+64 chips, when present, each come from a different cell in a 4×4×4 grid. This extra detail requires
 a fresh tick and frame, respects `burstLimit` and pauses after a slow frame.
 Ordinary groups still share 48 particles per tick and frame, or 72 at 90 FPS or
 above. Decreased allows 16 and Minimal disables TI effects. Distance and slow frames
@@ -358,6 +358,19 @@ the world can clear particles earlier.
 
 ### Impact dust
 
+Dry solids can shed a small puff on contact, even before cracking. These light
+terrain contacts use spare feedback slots and the normal cooldown. Waterlogged
+blocks, wet sponges and liquids do not generate dry powder. Scrapes and mining
+keep their own effects.
+
+On a confirmed break, the energy delivered to that block determines how much of
+it turns into dust. The visual threshold uses the local break energy, with a
+400 J floor and higher thresholds for wood and tough metals. The fraction rises
+logarithmically to complete pulverization at 32 times the onset energy. The
+largest clouds combine a 48-pixel core with smaller puffs. One isolated block
+can produce up to 24 puffs. Secondary stress fractures use the work consumed
+at each point. The effect does not change damage, drops or the solver.
+
 A low spray moves along the contact while a slower cloud rises behind it. Dirt lifts in
 clumps, sand rises in a central plume with smaller puffs around it, gravel throws more
 chips, and all 16 concrete powders leave a coloured cloud. The client samples the block's particle texture, including resource
@@ -372,8 +385,11 @@ powder have five sizes with twelve frames each. Rock dust appears on fracture an
 four sizes from 8 to 32 pixels. Brittleness, toughness, ductility, block hardness and
 grain determine how easily a material produces fines. Impact energy and nearby breaks
 affect the number and size of the puffs. At the same energy, sandstone releases more
-dust than stone, and deepslate releases less. Glass keeps its shards and wood keeps
-its splinters. Each bundled texel spans 1/16 of a block. Larger clouds disperse more slowly.
+dust than stone, and deepslate releases less. Glass keeps its shards. Planks, logs
+and wooden building parts under ordinary impacts can shed one to three translucent puffs of sawdust alongside
+their splinters. Sawdust uses the block's particle texture for its colour and only
+the 8 and 16 pixel sizes. Ordinary concrete powder breaks now mix 24 pixel cores
+with smaller puffs. Each bundled texel spans 1/16 of a block. Larger clouds disperse more slowly.
 Big impacts mix smaller, separately drawn puffs around the main cloud. Consecutive
 single-puff breaks can alternate sizes within four ticks.
 All effects share the existing particle budget.
@@ -726,13 +742,17 @@ modParticles = ["create=generic"]
 
 原版锁链破坏时，沿链条方向最多散出五个单独的方环，每个环有一像素的断口。干燥环境下高速撞断还可能溅出火星。
 
-开启粒子物理后，固态碎屑顺着原来的转向，在接触面上用 5 刻逐渐停稳。每片有三分之一概率贴平，其余与表面成 12° 到 72° 的夹角。停稳后转动镜头不会改变碎片的姿态。硬墙可以反弹，蜂蜜块会把碎片黏在外表面。停止弹跳和滑动后，默认各自停留 5 秒（100 刻），接下来 18 刻内，倾斜的落地碎屑逐渐下沉，贴平或黏住的碎屑原地缩小。支撑被拆掉时可以继续下落。默认持续悬空 600 刻后，浮空石碎片会用 80 刻缩小消失，其他碎片用 24 刻。碎屑、烟尘、火星和火丝共用同时存活上限，原版还对每个渲染层限制 16,384 个粒子。重载资源或退出世界可能提前清除粒子。
+开启粒子物理后，固态碎屑的下缘跟随碰撞盒底部，弹跳和滑行时也保持对齐。碎屑顺着原来的转向，在接触面上用 5 刻逐渐停稳。每片有三分之一概率贴平，其余与表面成 12° 到 72° 的夹角。停稳后转动镜头不会改变碎片的姿态。硬墙可以反弹，蜂蜜块会把碎片黏在外表面。停止弹跳和滑动后，默认各自停留 5 秒（100 刻），接下来 18 刻内，倾斜的落地碎屑逐渐下沉，贴平或黏住的碎屑原地缩小。支撑被拆掉时可以继续下落。默认持续悬空 600 刻后，浮空石碎片会用 80 刻缩小消失，其他碎片用 24 刻。碎屑、烟尘、火星和火丝共用同时存活上限，原版还对每个渲染层限制 16,384 个粒子。重载资源或退出世界可能提前清除粒子。
 
 ### 撞击扬尘
 
+干燥固体受撞时能扬起一小团粉尘。尚未开裂的地形方块只用反馈预算的剩余名额，并遵守冷却时间。含水方块、湿海绵和液体不产生干粉。刮擦和挖掘沿用各自的效果。
+
+确认破坏后，按该方块收到的能量分配碎屑和粉尘。粉化起点参考材料破坏能量，最低 400 J，木材和韧性高的金属需要更多能量。超过起点后粉化比例随能量对数上升，达到起点的 32 倍时只剩粉尘。最大尘云由 48 像素的主团和更小的尘团组成，单个方块最多 24 团。应力传递引起的次生断裂按各点消耗的能量出尘。该效果不改变伤害、掉落或物理求解。
+
 撞击处先有碎屑和贴地喷出的尘土，后方的尘团再缓慢升起。泥土成团，沙尘从中心隆起，周围散开小尘团，砂砾带出更多碎块，16 色混凝土粉末各自扬起对应颜色的粉雾。颜色取自方块的粒子贴图，随资源包变化。硬化混凝土在破裂时产生岩粉，浸水的松散方块不扬尘。撞击尘云由 TI 撞击和破坏触发，普通行走和挖掘不会扬起这种尘云。尘土沿移动路径检测碰撞，大尘团贴墙时可能提前隐藏，以免画面穿墙。移动重板下的尘土按世界位置采光。
 
-泥土、沙子、砂砾、雪和混凝土粉末普通破坏时最多扬起 6 团烟尘，高速强撞击时可以扬起更大的尘云。泥土、沙子、砂砾和混凝土粉末各有五档尺寸，每档 12 帧。岩粉只在破裂时出现，分 8、16、24、32 像素四档。脆性、韧性、延展性、方块硬度与颗粒结构共同决定材料有多容易起尘，冲击能量和邻近破坏范围也影响尘团数量和大小。相同能量下，砂岩比石头更容易起尘，深板岩更少。玻璃仍以碎片为主，木头保留木屑。烟尘与碎块共用原有的粒子预算。内置贴图的每个像素始终占 1/16 格，动画靠换帧扩散。
+泥土、沙子、砂砾、雪和混凝土粉末普通破坏时最多扬起 6 团烟尘，高速强撞击时可以扬起更大的尘云。泥土、沙子、砂砾和混凝土粉末各有五档尺寸，每档 12 帧。岩粉只在破裂时出现，分 8、16、24、32 像素四档。脆性、韧性、延展性、方块硬度与颗粒结构共同决定材料有多容易起尘，冲击能量和邻近破坏范围也影响尘团数量和大小。相同能量下，砂岩比石头更容易起尘，深板岩更少。玻璃仍以碎片为主。木板、原木和木制建材在普通冲击下破坏时，木屑间能看到 1～3 团半透明木粉，按方块的粒子贴图取色，只用 8 和 16 像素两档。普通混凝土粉末破坏时，24 像素的主尘团周围还会出现较小的尘团。烟尘与碎块共用原有的粒子预算。内置贴图的每个像素始终占 1/16 格，动画靠换帧扩散。
 
 | 贴图宽度（像素） | 8 | 16 | 24 | 32 | 48 |
 | --- | --- | --- | --- | --- | --- |

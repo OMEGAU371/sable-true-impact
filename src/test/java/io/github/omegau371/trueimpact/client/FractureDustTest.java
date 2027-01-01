@@ -6,6 +6,34 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 class FractureDustTest {
+   @Test void sawdustStaysSmallAndLeavesRoomForSplinters() {
+      var wood = DustProfile.WOOD;
+      var weak = FractureDust.plan(wood, Family.BOARD, "oak_planks", MaterialClass.WOOD, 2, 3, 90, 0);
+      var normal = FractureDust.plan(wood, Family.LOG, "birch_log", MaterialClass.WOOD, 2, 2, 360, 0);
+      var strong = FractureDust.plan(wood, Family.BAMBOO, "bamboo_block", MaterialClass.WOOD, 2, 2, 9000, 1);
+      assertEquals(DustProfile.Size.SMALL, weak.size());
+      assertEquals(DustProfile.Size.MEDIUM, normal.size());
+      assertEquals(normal.size(), strong.size());
+      assertFalse(wood.supports(DustProfile.Size.LARGE));
+      var budget = new FractureDust.Budget();
+      assertEquals(0, normal.amount(wood, budget, false, false, 11, 0, 8, 0, false, 1));
+      assertEquals(0, normal.amount(wood, budget, true, false, 2, 0, 2, 0, false, 1));
+      assertEquals(1, normal.amount(wood, budget, true, false, 4, 0, 4, 0, false, 1));
+      int shared = 0;
+      for (int i = 0; i < 12; i++) shared += normal.amount(wood, budget, true, false, 4, 0, 4, 0, false, 12);
+      assertEquals(5, shared);
+      assertEquals(0, normal.amount(wood, budget, true, false, 2, 0, 2, 0, false, 24));
+      assertEquals(1, weak.amount(wood, budget, true, false, 10, 69, 7, 0, false, 1));
+      assertEquals(2, normal.amount(wood, budget, true, false, 11, 72, 8, 0, false, 1));
+      assertEquals(3, strong.amount(wood, budget, true, false, 48, 144, 12, 1, false, 1));
+      // Each packet starts a new budget. Check both the first allocation and its group total.
+      var collapse = new FractureDust.Budget();
+      int total = strong.amount(wood, collapse, true, false, 19, 0, 4, 1, true, 36);
+      assertEquals(2, total);
+      for (int i = 1; i < 36; i++) total += strong.amount(wood, collapse, true, false, 19, 0, 4, 1, true, 36);
+      assertEquals(65, total);
+   }
+
    @Test void ordinaryLooseBreaksLeaveMostSlotsForFragments() {
       assertEquals(0, FractureDust.gentleAmount(false, 30, 12));
       assertEquals(0, FractureDust.gentleAmount(true, 2, 2));
@@ -47,10 +75,10 @@ class FractureDustTest {
       var sand = sample("sandstone", 0.8F, 2000, 0);
       assertTrue(shale.fraction() < stone.fraction() && stone.fraction() < brick.fraction()
          && brick.fraction() < sand.fraction());
-      assertEquals(16, shale.size().pixels);
-      assertEquals(24, stone.size().pixels);
+      assertEquals(24, shale.size().pixels);
+      assertEquals(32, stone.size().pixels);
       assertEquals(32, sand.size().pixels);
-      assertEquals(16, new FractureDust.Layers().next(DustProfile.ROCK, stone.size(), 1, 2, 0).pixels);
+      assertEquals(24, new FractureDust.Layers().next(DustProfile.ROCK, stone.size(), 1, 2, 0).pixels);
    }
 
    @Test
@@ -69,7 +97,7 @@ class FractureDustTest {
       var rock = sample("stone", 1.5F, 360, 0);
       var budget = new FractureDust.Budget();
       assertEquals(4, rock.amount(DustProfile.ROCK, budget, true, false, 11, 72, 8, 0, false, 1));
-      assertEquals(DustProfile.Size.MEDIUM, rock.size());
+      assertEquals(DustProfile.Size.LARGE, rock.size());
       var loose = new FractureDust(DustProfile.Size.LARGE, 1);
       for (var p : new DustProfile[]{DustProfile.SAND, DustProfile.DIRT, DustProfile.SNOW, DustProfile.GRAVEL, DustProfile.POWDER}) {
          assertEquals(0, loose.amount(p, budget, false, true, 11, 0, 8, 0, false, 1));

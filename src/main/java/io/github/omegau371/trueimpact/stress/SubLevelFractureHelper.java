@@ -71,7 +71,7 @@ public final class SubLevelFractureHelper {
             }
             return cached.material();
          };
-         var candidates = StressPropagator.propagate(localX, localY, localZ, kImpact, sampler,
+         var candidates = StressPropagator.propagateWithWork(localX, localY, localZ, kImpact, sampler,
             StressPropagator.DEFAULT_MAX_RADIUS, dirX, dirY, dirZ);
 
          if (FractureRepair.preferPieces()) {
@@ -95,7 +95,7 @@ public final class SubLevelFractureHelper {
             var tool = TrueImpactMod.resolveDropTool(kImpact);
             BlockState state = original.state();
             var entity = state.hasBlockEntity() ? hostLevel.getBlockEntity(abs) : null;
-            if (!SableFeedback.destroy(hostLevel, parent, abs, original.cover(), hit, kImpact, 0)) continue;
+            if (!SableFeedback.destroy(hostLevel, parent, abs, original.cover(), hit, candidate.joules(), 0)) continue;
             clearDamage(parent.getRuntimeId(), local, abs, hostLevel);
 
             if (tool != null) Block.dropResources(state, hostLevel, abs, entity, null, tool);
