@@ -6,6 +6,14 @@ Version scheme: `MAJOR.MINOR.PATCH-PHASE[-build]`
 
 ---
 
+## [0.6.11-delta] — 2027-01-01
+
+### Changed
+
+- Breaking a single full cube nearby now scatters chips throughout a 4×4×4 grid. At default density with All particles, a healthy client gets 76–92 particles within 12 blocks. Most are fragments. Spark and splash budgets stay the same.
+- Stone and brick shed powder more readily. Soil, sand, gravel, snow and concrete powder can shed up to six puffs on an ordinary break. High-speed impacts on loose ground also kick up denser dust.
+- Single breaks share the configured burst limit with later impacts in the same tick or frame. Multi-block events, partial shapes, mining feedback and low particle settings keep their existing budgets.
+
 ## [0.6.10-delta] — 2027-01-01
 
 ### Changed

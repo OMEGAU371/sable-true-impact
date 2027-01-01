@@ -2,7 +2,7 @@
 
 **Structural damage for [Sable](https://github.com/ryanhcode/sable) · 为 Sable 物理结构与地形加入碰撞破坏**
 
-[![Download 0.6.10-delta](https://img.shields.io/badge/Download-0.6.10--delta-26834a)](https://github.com/OMEGAU371/sable-true-impact/releases/latest)
+[![Download 0.6.11-delta](https://img.shields.io/badge/Download-0.6.11--delta-26834a)](https://github.com/OMEGAU371/sable-true-impact/releases/latest)
 [![Discord](https://img.shields.io/badge/Discord-Join-5865F2)](https://discord.com/invite/QrRpR8XMHs)
 **QQ 交流群 / QQ Group** · `775113798` · [Changelog / 更新日志](CHANGELOG.md)
 
@@ -151,11 +151,17 @@ break positions in one batch. Older clients and distant impacts use up to 12 pos
 within 48 blocks. Setting the server's `feedbackBudgetPerTick` below 12 also disables
 the extra samples. Even at full settings a large collapse can exceed the sample count.
 
-Soil dust spreads along the impact surface and rises at the edges. Some moving splinters
-ricochet while others follow the descending structure. Ordinary nearby breaks keep
-their previous limits of 48 per tick and frame, or 72 at 90 FPS or above. Decreased
-allows 16 and Minimal disables TI effects. Distance and slow frames can reduce the
-budget further. Particle settings do not change damage.
+Loose blocks release up to six puffs in an ordinary break. Rock and brick
+shed more powder when fractured. Soil dust spreads along the impact surface and rises at the edges. Some moving splinters
+ricochet while others follow the descending structure.
+
+With All particles and default TI density, a single full cube broken by TI within
+12 blocks gets 76–92 particles at 45 FPS or above. Most are solid fragments. The first
+64 chips each come from a different cell in a 4×4×4 grid. This extra detail requires
+a fresh tick and frame, respects `burstLimit` and pauses after a slow frame.
+Ordinary groups still share 48 particles per tick and frame, or 72 at 90 FPS or
+above. Decreased allows 16 and Minimal disables TI effects. Distance and slow frames
+can reduce the budget further. Particle settings do not change damage.
 
 True Impact groups the sounds of its own breaks and replaces their vanilla debris event.
 Mods that customize that event may show different effects for these breaks. Normal mining
@@ -645,7 +651,9 @@ True Impact 为 Sable 物理结构和地形加入结构性伤害。材料阈值�
 
 重板落地时，反作用力由撞击面背后的方块承受。原版铁块和石头的抗爆值都是 6。按默认设置，地形正向撞击中铁块的基础破坏阈值约为石头的 **1.83 倍**。金属撞上较弱地板时，自身损伤以地板单元充分支撑时能承受的功为上限，再按材料分摊。反复撞击仍会累积损伤。剪切与穿透保留各自的强度规则。穿透探测即使在玻璃后方找到硬层，也会等到实际接触后才结算该层的反作用力。
 
-普通碎屑沿用原版方块粒子的纹理、染色和渲染层，每片截取 2×2 像素，宽 1/8 格。部分材料有专属贴图。碎屑继承移动结构断裂处的平移和旋转速度。静止地面不会继承撞击物的速度。受撞开裂或接近破坏时会掉少量碎片。铁、钢等部件高速擦碰（切向速度大于 4 格/秒且法向速度绝对值小于 2 格/秒），或沿接触法线以至少 10 格/秒相对接近并确认撞击时，才可能迸出金属火星。混合铁件火星更少。单纯压碎、纯铜、黄铜和金块不会产生钢铁火星。铁火星在 24～32 刻内由亮黄冷却为暗红。16 格内可见微光和沿上一刻真实轨迹绘制的至多三道残影，不会照亮周围方块。原版粒子选“全部”时，近处大面积高速撞击默认每刻、每帧各最多新增 768 个粒子。普通破坏保持 48 个，近处达到 90 FPS 时可用 72 个。“少量”和“最少”分别限制为 16 和 0。远处和卡顿时会进一步减量。
+普通碎屑沿用原版方块粒子的纹理、染色和渲染层，每片截取 2×2 像素，宽 1/8 格。部分材料有专属贴图。碎屑继承移动结构断裂处的平移和旋转速度。静止地面不会继承撞击物的速度。受撞开裂或接近破坏时会掉少量碎片。铁、钢等部件高速擦碰（切向速度大于 4 格/秒且法向速度绝对值小于 2 格/秒），或沿接触法线以至少 10 格/秒相对接近并确认撞击时，才可能迸出金属火星。混合铁件火星更少。单纯压碎、纯铜、黄铜和金块不会产生钢铁火星。铁火星在 24～32 刻内由亮黄冷却为暗红。16 格内可见微光和沿上一刻真实轨迹绘制的至多三道残影，不会照亮周围方块。原版粒子选“全部”时，近处大面积高速撞击默认每刻、每帧各最多新增 768 个粒子。普通多块破坏共享 48 个名额，近处达到 90 FPS 时可用 72 个。“少量”和“最少”分别限制为 16 和 0。远处和卡顿时会进一步减量。
+
+原版粒子设为“全部”、TI 密度为默认时，在 12 格内单独撞碎一个完整方块，帧率稳定在 45 FPS 以上时会生成 76～92 个粒子。大部分是实物碎屑，前 64 片从 4×4×4 网格中的不同位置飞出。只有本刻和本帧尚未生成其他 TI 撞击粒子时才能获得这次加量，仍受 `burstLimit` 限制。
 
 服务端为地面和移动结构分别保留取样位置。双方更新后，24 格内的高速破坏每刻每位玩家最多收到 96 个真实位置。更远的撞击和旧客户端仍在 48 格内最多取 12 处。把服务端 `feedbackBudgetPerTick` 调到 12 以下也会关闭额外取样。超过取样数量的超大碰撞仍可能有个别方块没有独立粒子。受压泥土沿接触面向外喷出，部分木屑在受力面弹开。画质选项不影响伤害。
 
@@ -724,7 +732,7 @@ modParticles = ["create=generic"]
 
 撞击处先有碎屑和贴地喷出的尘土，后方的尘团再缓慢升起。泥土成团，沙尘从中心隆起，周围散开小尘团，砂砾带出更多碎块，16 色混凝土粉末各自扬起对应颜色的粉雾。颜色取自方块的粒子贴图，随资源包变化。硬化混凝土在破裂时产生岩粉，浸水的松散方块不扬尘。撞击尘云由 TI 撞击和破坏触发，普通行走和挖掘不会扬起这种尘云。尘土沿移动路径检测碰撞，大尘团贴墙时可能提前隐藏，以免画面穿墙。移动重板下的尘土按世界位置采光。
 
-粉末类方块受到高速强撞击时可以扬起更大的尘云。泥土、沙子、砂砾和混凝土粉末各有五档尺寸，每档 12 帧。岩粉只在破裂时出现，分 8、16、24、32 像素四档。脆性、韧性、延展性、方块硬度与颗粒结构共同决定材料有多容易起尘，冲击能量和邻近破坏范围也影响尘团数量和大小。相同能量下，砂岩比石头更容易起尘，深板岩更少。玻璃仍以碎片为主，木头保留木屑。烟尘与碎块共用原有的粒子预算。内置贴图的每个像素始终占 1/16 格，动画靠换帧扩散。
+泥土、沙子、砂砾、雪和混凝土粉末普通破坏时最多扬起 6 团烟尘，高速强撞击时可以扬起更大的尘云。泥土、沙子、砂砾和混凝土粉末各有五档尺寸，每档 12 帧。岩粉只在破裂时出现，分 8、16、24、32 像素四档。脆性、韧性、延展性、方块硬度与颗粒结构共同决定材料有多容易起尘，冲击能量和邻近破坏范围也影响尘团数量和大小。相同能量下，砂岩比石头更容易起尘，深板岩更少。玻璃仍以碎片为主，木头保留木屑。烟尘与碎块共用原有的粒子预算。内置贴图的每个像素始终占 1/16 格，动画靠换帧扩散。
 
 | 贴图宽度（像素） | 8 | 16 | 24 | 32 | 48 |
 | --- | --- | --- | --- | --- | --- |

@@ -96,6 +96,7 @@ final class BlockVolume {
 
    // Cubes sample their entire interior. Unknown models still use the contact fallback.
    boolean canSample() { return this != UNKNOWN; }
+   boolean isCube() { return this == CUBE; }
 
    private static BlockVolume bake(BlockState state) {
       var renderer = Minecraft.getInstance().getBlockRenderer();

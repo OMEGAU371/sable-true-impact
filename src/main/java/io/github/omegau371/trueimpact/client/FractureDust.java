@@ -33,17 +33,30 @@ record FractureDust(DustProfile.Size size, double fraction) {
             default -> 1;
          };
       double fines = Math.clamp(yield / 0.51 * grain * Math.sqrt(2.5 / (1 + hardness)), 0, 1.7);
-      if (energy * fines < 35) return null;
+      if (energy * fines < 28) return null;
       double impact = Math.min(1, Math.sqrt(energy / 1800));
       double spread = fines * (0.15 + 0.85 * impact + 0.45 * area);
       var size = spread >= 1.30 ? DustProfile.Size.WIDE : spread >= 0.82 ? DustProfile.Size.LARGE
          : spread >= 0.36 ? DustProfile.Size.MEDIUM : DustProfile.Size.SMALL;
-      return new FractureDust(size, Math.min(0.29, fines * (0.055 + 0.124 * impact + 0.05 * area)));
+      return new FractureDust(size, Math.min(0.38, fines * (0.080 + 0.180 * impact + 0.07 * area)));
+   }
+
+   // Only part of a full cube's extra detail feeds the dust calculation. The rest stays solid.
+   int amount(DustProfile profile, Budget rock, boolean broken, boolean gentle, int count, int extra,
+              int secondary, double scale, boolean collapse, int sources) {
+      int grant = count + Math.min(12, extra / 6);
+      if (profile == DustProfile.ROCK) return rock.take(grant, fraction);
+      if (profile == DustProfile.REDSTONE) return RedstonePowder.amount(grant, fraction);
+      if (gentle) return gentleAmount(broken, grant, secondary);
+      int shared = collapse ? Math.min(count, sources > 24 ? 4 : 9) : Math.min(grant, secondary + (grant - count));
+      int loose = profile.looseAmount(shared, scale);
+      // Increase the ground plume without losing the last solid fragment in a small allocation.
+      return Math.min(Math.max(1, grant - 1), (int)Math.round(loose * fraction * 1.25));
    }
 
    static int gentleAmount(boolean broken, int count, int budget) {
       if (!broken || count <= 2) return 0;
-      return Math.min(Math.min(5, Math.max(1, count / 4)), Math.min(budget, count - 2));
+      return Math.min(Math.min(6, (count + 1) / 3), Math.min(budget, count - 2));
    }
 
    static boolean gentle(DustProfile profile, boolean broken, boolean fast, double energy) {

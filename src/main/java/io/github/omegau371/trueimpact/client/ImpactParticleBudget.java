@@ -14,16 +14,20 @@ final class ImpactParticleBudget {
    private long backoffUntil;
    private int frameSpent;
    private int tickSpent;
+   private int frameBonus;
+   private int tickBonus;
    private int peak;
 
    void beginFrame(long now) {
       if (lastFrame != 0 && now - lastFrame >= 50_000_000L) backoffUntil = now + 500_000_000L;
       lastFrame = now;
       frameSpent = 0;
+      frameBonus = 0;
    }
 
    int take(long gameTick, long now, int limit, int fps, double distanceSquared, int requested, boolean strong, boolean scrape) {
-      return grant(gameTick, Math.min(FULL, limit), distanceSquared, requested, strong, scrape, stressed(now, fps), 1, false);
+      return grant(gameTick, Math.min(FULL, limit), distanceSquared, requested, strong, scrape, stressed(now, fps), 1, false,
+         ParticleSettings.DEFAULT_BURST);
    }
 
    int takeImpact(long gameTick, long now, int limit, int fps, double distanceSquared, double power,
@@ -57,8 +61,7 @@ final class ImpactParticleBudget {
       boolean slow = stressed(now, fps);
       int cap = Math.min(FULL, limit);
       int requested = scrape ? 2 : (broken ? 6 : 2) + (int)(power * 6);
-      // Only a spatially coherent high-speed crash can use the extended budget.
-      // Do not make mining, single breaks, sparks or distant debris denser.
+      // Only a spatially coherent high-speed crash can raise the allowance for all effects.
       boolean broad = collapse && broken && !scrape && limit == FULL && distanceSquared <= 24 * 24;
       if (broad) {
          cap = configuredLimit;
@@ -77,7 +80,20 @@ final class ImpactParticleBudget {
       }
       // Limit thin materials before charging the shared allowance, leaving room for other sources.
       return grant(gameTick, Math.min(cap, configuredLimit), distanceSquared,
-         Math.min(density.amount(volume.amount(requested)), sourceLimit), strong || broken, scrape, slow, sources, broad);
+         Math.min(density.amount(volume.amount(requested)), sourceLimit), strong || broken, scrape, slow, sources, broad, configuredLimit);
+   }
+
+   // Called immediately after the ordinary grant. Only debris and fracture dust use these slots.
+   // A second packet in the same frame OR tick must still fit the user's total burst limit.
+   int singleBreakBonus(long now, int limit, int fps, double distanceSquared, double power, int granted,
+                        Density density, int configuredLimit) {
+      if (granted <= 0 || limit != FULL || fps < 45 || stressed(now, fps) || !(distanceSquared >= 0 && distanceSquared <= CLOSE_SQUARED)
+         || !Double.isFinite(power) || frameSpent != granted || tickSpent != granted || frameBonus != 0 || tickBonus != 0) return 0;
+      int target = density.amount(76 + (int)(16 * Math.clamp(power, 0, 1)));
+      int extra = Math.max(0, Math.min(target, configuredLimit) - granted);
+      frameBonus = tickBonus = extra;
+      peak = Math.max(peak, granted + extra);
+      return extra;
    }
 
    private boolean stressed(long now, int fps) {
@@ -86,10 +102,11 @@ final class ImpactParticleBudget {
    }
 
    private int grant(long gameTick, int limit, double distanceSquared, int requested,
-                     boolean strong, boolean scrape, boolean stressed, int sources, boolean broad) {
+                     boolean strong, boolean scrape, boolean stressed, int sources, boolean broad, int configuredLimit) {
       if (tick != gameTick) {
          tick = gameTick;
          tickSpent = 0;
+         tickBonus = 0;
       }
       if (!(distanceSquared <= 48 * 48) || limit <= 0 || requested <= 0) return 0;
       if (stressed) limit /= 2;
@@ -106,18 +123,20 @@ final class ImpactParticleBudget {
       } else if (!strong) {
          limit = limit * 3 / 4;
       }
-      // Share one pair of counters across settings, packets and both entry points.
+      // Keep ordinary shares available for later packets, but charge the bonus against the hard cap.
       int spent = Math.max(tickSpent, frameSpent);
+      int total = Math.max(tickSpent + tickBonus, frameSpent + frameBonus);
       if (sources > 1) {
          // Give the first remainder shares one extra particle, e.g. 72 / 5 -> 15,15,14,14,14.
          int share = limit / sources;
          if (spent < (share + 1) * (limit % sources)) share++;
          requested = Math.min(requested, share);
       }
-      int granted = Math.max(0, Math.min(requested, limit - spent));
+      int available = Math.min(limit - spent, (broad ? limit : configuredLimit) - total);
+      int granted = Math.max(0, Math.min(requested, available));
       tickSpent += granted;
       frameSpent += granted;
-      peak = Math.max(peak, spent + granted);
+      peak = Math.max(peak, total + granted);
       return granted;
    }
 

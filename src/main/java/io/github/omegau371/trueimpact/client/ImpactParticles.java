@@ -231,7 +231,9 @@ public final class ImpactParticles {
          && pieces[DebrisKind.SPARK.ordinal()] != null && state.getFluidState().isEmpty() && !submerged(b.x(), b.y(), b.z());
       if (links) sourceLimit = UtilityFragments.LINKS + (linkSparks ? 2 : 0);
       boolean collapse = !mining && ImpactCloud.collapse(b, events);
-      int count = budget.takeImpact(level.getGameTime(), System.nanoTime(), limit, mc.getFps(),
+      long now = System.nanoTime();
+      int fps = mc.getFps();
+      int count = budget.takeImpact(level.getGameTime(), now, limit, fps,
          distance, power, broken, scrape, broken || b.energy() >= 500, events.size(),
          mining ? 5 : sourceLimit, volume, options.density(), options.burstLimit(), collapse);
       if (count == 0) {
@@ -316,7 +318,7 @@ public final class ImpactParticles {
             return;
          }
       }
-      // Put extra slots into solid pieces. Share the original allowance with loose dust and sparks.
+      // Sparks and splashes use the ordinary grant even on a detailed single break.
       int secondary = Math.min(count, Math.min(6 + (int)(power * 6), Math.max(1, ImpactParticleBudget.FULL / events.size())));
       // Bulk velocity can be zero for struck terrain, or large for two bodies travelling together.
       // Only the server knows the relative approach at the actual point of contact.
@@ -326,21 +328,20 @@ public final class ImpactParticles {
       boolean spark = hotCount > 0 && (links ? linkSparks
          : state.getFluidState().isEmpty() && !submerged(b.x(), b.y(), b.z()));
       if (links) count = Math.min(count, UtilityFragments.LINKS + (spark ? hotCount : 0));
+      boolean singleCube = broken && !mining && events.size() == 1 && geometry != null && geometry.isCube()
+         && sourceLimit == ImpactParticleBudget.FULL && fire == null && !links && !cake;
+      int extra = singleCube ? budget.singleBreakBonus(now, limit, fps, distance, power, count, options.density(), options.burstLimit()) : 0;
       int effects = 0;
       if (splash != null) effects = Math.max(1, count / 4);
       else if (spark) {
          effects = hotCount;
          profile = null;
       }
-      else if (profile == DustProfile.REDSTONE) effects = RedstonePowder.amount(count, plan.fraction());
-      else if (profile == DustProfile.ROCK) effects = rockBudget.take(count, plan.fraction());
-      else if (profile != null && gentle) effects = FractureDust.gentleAmount(broken, count, secondary);
       else if (profile != null) {
-         // A shared ground plume gets its own share of the existing slots.
-         // Keep extra sparks and single-block powder puffs at their old ceilings.
-         int loose = profile.looseAmount(collapse ? Math.min(count, events.size() > 24 ? 4 : 9) : secondary, scale);
-         effects = Math.min(Math.max(1, count - 1), (int)Math.round(loose * plan.fraction()));
+         effects = plan.amount(profile, rockBudget, broken, gentle, count, extra, secondary, scale, collapse, events.size());
       }
+      int seed = extra > 0 ? random.nextInt(64) : 0;
+      count += extra;
       boolean clothOrPaper = family == DebrisKind.Family.CARDBOARD || family == DebrisKind.Family.BOUND_BOARD
          || family == DebrisKind.Family.SAIL || family == DebrisKind.Family.ENVELOPE
          || family == DebrisKind.Family.ENVELOPE_SHAFT || family == DebrisKind.Family.CLOTH
@@ -414,7 +415,8 @@ public final class ImpactParticles {
          }
          else if (geometry != null && geometry.canSample() && !plume && (splash == null || i < count - effects)) {
             boolean contents = fill > 0 && (kind == DebrisKind.UTIL_COMPOST || kind == DebrisKind.UTIL_MEAL);
-            offset = b.pose().rotate(contents ? ModelGrid.compostSample(fill, random) : shell.sample(random));
+            offset = b.pose().rotate(contents ? ModelGrid.compostSample(fill, random)
+               : extra > 0 && i < count - effects ? FragmentVolume.cubeSample(i, seed, random) : shell.sample(random));
             if (shift != Vec3.ZERO) offset = new FragmentMotion(offset.x() + shift.x, offset.y() + shift.y, offset.z() + shift.z);
          } else if (wire) offset = basis.sample(lineOffset, 0.10, plume ? 0 : 0.04, random);
          else offset = rotaryPart ? rotor.offset(random) : launch.sample(FragmentMotion.STILL, 0.14, plume ? 0 : 0.14, random);

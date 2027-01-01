@@ -11,7 +11,8 @@ class FractureDustTest {
       assertEquals(0, FractureDust.gentleAmount(true, 2, 2));
       assertEquals(1, FractureDust.gentleAmount(true, 4, 4));
       assertEquals(1, FractureDust.gentleAmount(true, 24, 1));
-      assertEquals(5, FractureDust.gentleAmount(true, 30, 12));
+      assertEquals(4, FractureDust.gentleAmount(true, 11, 8));
+      assertEquals(6, FractureDust.gentleAmount(true, 30, 12));
    }
 
    @Test void onlyFastEnergeticBreaksCanProduceLargeLooseClouds() {
@@ -61,7 +62,24 @@ class FractureDustTest {
       assertTrue(light.fraction() < strong.fraction() && strong.fraction() < broad.fraction());
       assertEquals(16, light.size().pixels);
       assertEquals(32, broad.size().pixels);
-      assertEquals(4, new FractureDust.Budget().take(24, strong.fraction()));
+      assertEquals(6, new FractureDust.Budget().take(24, strong.fraction()));
+   }
+
+   @Test void extraChipsFeedAFewMorePuffsButDoNotChangeTheSizeTier() {
+      var rock = sample("stone", 1.5F, 360, 0);
+      var budget = new FractureDust.Budget();
+      assertEquals(4, rock.amount(DustProfile.ROCK, budget, true, false, 11, 72, 8, 0, false, 1));
+      assertEquals(DustProfile.Size.MEDIUM, rock.size());
+      var loose = new FractureDust(DustProfile.Size.LARGE, 1);
+      for (var p : new DustProfile[]{DustProfile.SAND, DustProfile.DIRT, DustProfile.SNOW, DustProfile.GRAVEL, DustProfile.POWDER}) {
+         assertEquals(0, loose.amount(p, budget, false, true, 11, 0, 8, 0, false, 1));
+         assertEquals(6, loose.amount(p, budget, true, true, 11, 72, 8, 0, false, 1));
+         assertEquals(6, loose.amount(p, budget, true, true, 24, 144, 12, 0, false, 1));
+      }
+      assertEquals(4, loose.amount(DustProfile.DIRT, budget, true, false, 19, 0, 4, .65, true, 36));
+      for (int n = 2; n < 32; n++) {
+         assertTrue(loose.amount(DustProfile.POWDER, budget, true, false, n, 0, n, 1, true, 7) < n);
+      }
    }
 
    @Test
