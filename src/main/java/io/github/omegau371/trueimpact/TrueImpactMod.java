@@ -13,6 +13,8 @@ import io.github.omegau371.trueimpact.command.StressCommand;
 import io.github.omegau371.trueimpact.glue.GlueContent;
 import io.github.omegau371.trueimpact.glue.GlueRule;
 import io.github.omegau371.trueimpact.sable.StaticStressSystem;
+import io.github.omegau371.trueimpact.sable.DiagramServer;
+import io.github.omegau371.trueimpact.network.DiagramRequest;
 import io.github.omegau371.trueimpact.storage.DamageSession;
 import io.github.omegau371.trueimpact.storage.GlueStore;
 import io.github.omegau371.trueimpact.damage.GameplayMode;
@@ -179,6 +181,11 @@ public class TrueImpactMod {
       modBus.addListener(TrueImpactMod::onConfigLoad);
       modBus.addListener(TrueImpactMod::onConfigReload);
       modBus.addListener(BurstPacket::register);
+      if (DistInfo.isDiagramLoaded()) {
+         modBus.addListener(DiagramRequest::register);
+         NeoForge.EVENT_BUS.addListener(net.neoforged.bus.api.EventPriority.LOWEST, TrueImpactMod::afterPhysics);
+         DiagnosticStateManager.registerFlushHook(DiagramServer::clear);
+      }
       DiagnosticStateManager.registerFlushHook(ImpactFeedback::clear);
       if (DistInfo.isSableLoaded()) DiagnosticStateManager.registerFlushHook(SableFeedback::clear);
       DamageSession.install();
@@ -242,6 +249,10 @@ public class TrueImpactMod {
       if (DiagnosticConfig.ENABLED) {
          ExperimentLog.logDroppedSummaryIfNeeded();
       }
+   }
+
+   private static void afterPhysics(Post event) {
+      DiagramServer.tick(event.getServer());
    }
 
    private void onServerTickPost(Post event) {

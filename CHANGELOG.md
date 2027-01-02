@@ -6,6 +6,20 @@ Version scheme: `MAJOR.MINOR.PATCH-PHASE[-build]`
 
 ---
 
+## [0.7.4-delta] — 2027-01-02
+
+### Added
+
+- Simulated 1.3.3 contraption diagrams have an optional **Structural stress** tab. Check self-weight
+  utilization, locate the critical joint or support and compare two readings on a selected seam.
+  The main drawing and magnified note use their own camera and clipping area.
+- Simulated 1.3.3 的结构图解新增可选的**结构应力**纸签。可查看静载承载率、定位危险接缝或支点，
+  对照选中接缝的两次读数。主图和放大便笺各自使用原有视角和裁剪范围。
+- Server-side inspection shares the operator command's sampling budget. It stops when the tab closes.
+  Invalid readings hide the overlay and explain why. Automatic self-weight damage remains off by default.
+- 图解按需读取服务端数据，与管理员命令共用查询预算。关页停止请求，读数失效时隐藏标记并说明原因。
+  自动静载破坏仍默认关闭。
+
 ## [0.7.3-delta] — 2027-01-02
 
 ### Added

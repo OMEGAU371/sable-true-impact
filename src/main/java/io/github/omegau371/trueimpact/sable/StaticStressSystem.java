@@ -21,6 +21,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.level.block.Block;
 import net.minecraft.world.phys.Vec3;
 
 /** One bounded round-robin scan across all dimensions. All access is on the server thread. */
@@ -36,9 +37,14 @@ public final class StaticStressSystem {
       }
    }
    public record Reading(int id, String status, int blocks, int supports, double ratio, SupportStress.Peak peak,
-                         SupportStress.Snapshot sample) {
+                         SupportStress.Snapshot sample, long geometry) {
+      public Reading(int id, String status, int blocks, int supports, double ratio, SupportStress.Peak peak,
+                     SupportStress.Snapshot sample) {
+         this(id, status, blocks, supports, ratio, peak, sample, 0);
+      }
+
       public Reading(int id, String status, int blocks, int supports, double ratio, SupportStress.Peak peak) {
-         this(id, status, blocks, supports, ratio, peak, null);
+         this(id, status, blocks, supports, ratio, peak, null, 0);
       }
    }
 
@@ -244,14 +250,23 @@ public final class StaticStressSystem {
          }
       }
       if (chosen == null) return new Reading(id, "missing", 0, 0, 0, null);
+      return inspect(chosen, collectJoints, null);
+   }
+
+   /** An already authenticated body needs neither a nearest-body search nor a runtime-ID lookup. */
+   static Reading inspectJoints(ServerSubLevel body, Map<SupportStress.Cell, Block> materials) {
+      return inspect(body, true, materials);
+   }
+
+   private static Reading inspect(ServerSubLevel chosen, boolean collectJoints, Map<SupportStress.Cell, Block> materials) {
       int cost = StaticStressScan.cost(chosen);
       var settings = ImpactRuntimeConfig.STATIC_STRESS;
       if (cost == 0 || cost > settings.maxCells()) return new Reading(chosen.getRuntimeId(), "oversize", 0, 0, 0, null);
-      if (!reserve(level.getServer().getTickCount(), cost, settings, true))
+      if (!reserve(chosen.getLevel().getServer().getTickCount(), cost, settings, true))
          return new Reading(chosen.getRuntimeId(), "budget", 0, 0, 0, null);
       var result = StaticStressScan.read(chosen, settings, cost,
-         collectJoints ? StaticStressScan.Purpose.JOINTS : StaticStressScan.Purpose.INSPECT);
+         collectJoints ? StaticStressScan.Purpose.JOINTS : StaticStressScan.Purpose.INSPECT, materials);
       return new Reading(chosen.getRuntimeId(), result.status(), result.blocks(), result.supports(), result.ratio(),
-         result.peak(), result.sample());
+         result.peak(), result.sample(), result.geometry());
    }
 }

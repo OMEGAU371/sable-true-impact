@@ -14,6 +14,7 @@ import io.github.omegau371.trueimpact.stress.JointShape;
 import io.github.omegau371.trueimpact.stress.SubLevelReinforcement;
 import io.github.omegau371.trueimpact.stress.SupportStress;
 import java.util.ArrayList;
+import java.util.Map;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.world.level.ChunkPos;
@@ -42,6 +43,11 @@ final class StaticStressScan {
    enum Purpose { DAMAGE, INSPECT, JOINTS }
 
    static Result read(ServerSubLevel body, StaticStress settings, int volume, Purpose purpose) {
+      return read(body, settings, volume, purpose, null);
+   }
+
+   static Result read(ServerSubLevel body, StaticStress settings, int volume, Purpose purpose,
+                      Map<SupportStress.Cell, Block> materials) {
       if (SableEventBridge.staffProtected(body)) return Result.skipped("held");
       var handle = RigidBodyHandle.of(body);
       if (handle == null || !handle.isValid()) return Result.skipped("inactive");
@@ -103,13 +109,17 @@ final class StaticStressScan {
                boolean supported = contact > 1e-5;
                if (!supported) contact = 0;
                if (supported) supports++;
-               cells.add(new SupportStress.Cell(lx, ly, lz, mass, capacity, mc, supported, contact, joint));
-               // Exclude subpixel changes in contact area from the continuity key.
+               var cell = new SupportStress.Cell(lx, ly, lz, mass, capacity, mc, supported, contact, joint);
+               cells.add(cell);
+               // The diagram needs the resolved cover, which can differ from the client-side host block.
+               if (materials != null) materials.put(cell, material.getBlock());
+               // Inspection aligns readings by structure, even after the load leaves its support.
+               // Damage additionally resets on lost/gained supports, ignoring subpixel area changes.
                geometry = 31 * geometry + BlockPos.asLong(lx, ly, lz);
                geometry = 31 * geometry + Block.getId(state);
                geometry = 31 * geometry + Block.getId(material);
                if (joint != JointShape.FULL) geometry = 31 * geometry + joint.hashCode();
-               geometry = 31 * geometry + (supported ? 1 : 0);
+               if (purpose == Purpose.DAMAGE) geometry = 31 * geometry + (supported ? 1 : 0);
             }
          }
       }

@@ -20,6 +20,13 @@ public final class TrueImpactMixinPlugin implements IMixinConfigPlugin {
    private static final Set<String> SIMULATED_MIXINS = Set.of("io.github.omegau371.trueimpact.mixin.SimulatedHandleMassMixin");
 
    public boolean shouldApplyMixin(String targetClassName, String mixinClassName) {
+      if (mixinClassName.equals("io.github.omegau371.trueimpact.mixin.DiagramScreenMixin")) {
+         // The screen has no public extension API. Only attach to the version with
+         // the verified two-viewport renderArrows contract.
+         var simulated = FMLLoader.getLoadingModList().getModFileById(MOD_ID_SIMULATED);
+         return simulated != null && isModLoaded(MOD_ID_SABLE) && simulated.getMods().stream()
+            .anyMatch(mod -> MOD_ID_SIMULATED.equals(mod.getModId()) && "1.3.3".equals(mod.getVersion().toString()));
+      }
       if (SABLE_MIXINS.contains(mixinClassName)) {
          return isModLoaded(MOD_ID_SABLE);
       } else {

@@ -14,6 +14,7 @@
     "SimulatedHandleMassMixin"
   ],
   "client": [
+    "DiagramScreenMixin",
     "TrueImpactOptionsScreenMixin"
   ],
   "minVersion": "0.8"

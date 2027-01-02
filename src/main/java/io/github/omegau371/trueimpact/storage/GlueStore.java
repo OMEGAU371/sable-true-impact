@@ -124,7 +124,7 @@ public final class GlueStore {
 
     /** A caller with no damage context may assume only unconditional protection. */
     public static boolean protectedAt(ServerLevel level, BlockPos pos) {
-        return matches(level, pos, 0, 0);
+        return matches(level, pos, 0, 0, true);
     }
 
     public static boolean protectedLocal(ServerSubLevel body, int x, int y, int z, int type, double energy) {
@@ -135,10 +135,15 @@ public final class GlueStore {
     }
 
     public static boolean protectedAt(ServerLevel level, BlockPos pos, int type, double energy) {
-        return type != 0 && matches(level, pos, type, energy);
+        return type != 0 && matches(level, pos, type, energy, true);
     }
 
-    private static boolean matches(ServerLevel level, BlockPos pos, int type, double energy) {
+    /** Diagram inspection must leave even a stale coating untouched. */
+    public static boolean inspectWeightProtection(ServerLevel level, BlockPos pos) {
+        return matches(level, pos, GlueRule.WEIGHT, 0, false);
+    }
+
+    private static boolean matches(ServerLevel level, BlockPos pos, int type, double energy, boolean cleanStale) {
         var data = data(level);
         if (data == null || !data.index.anyCreative()) return false;
         var at = data.address(level, pos);
@@ -150,7 +155,7 @@ public final class GlueStore {
             var rule = data.index.rule(low, axis);
             if (type == 0 ? !rule.equals(GlueRule.DEFAULT) : !rule.protects(type, energy)) continue;
             if (!separated(level, pos, face)) return true;
-            data.change(low, axis, 0, GlueRule.DEFAULT);
+            if (cleanStale) data.change(low, axis, 0, GlueRule.DEFAULT);
         }
         return false;
     }

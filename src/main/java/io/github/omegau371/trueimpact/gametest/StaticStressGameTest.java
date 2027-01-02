@@ -9,8 +9,11 @@ import io.github.omegau371.trueimpact.damage.ImpactRuntimeConfig;
 import io.github.omegau371.trueimpact.damage.ImpactRuntimeConfig.StaticStress;
 import io.github.omegau371.trueimpact.damage.MaterialThresholdProfile.MaterialClass;
 import io.github.omegau371.trueimpact.damage.SublevelDamageAccumulator;
+import io.github.omegau371.trueimpact.glue.GlueRule;
 import io.github.omegau371.trueimpact.sable.StaticStressSystem;
+import io.github.omegau371.trueimpact.storage.GlueStore;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.world.level.block.Blocks;
@@ -56,12 +59,25 @@ public final class StaticStressGameTest {
                         "Expected a supported overloaded body, got " + reading);
                     var detailed = StaticStressSystem.inspectJoints(level, Vec3.ZERO, id);
                     helper.assertTrue(reading.sample() == null && detailed.sample() != null
+                        && detailed.geometry() == reading.geometry()
                         && detailed.ratio() == reading.ratio() && detailed.peak().equals(reading.peak()),
                         "Sampling changed the governing load");
                     var sample = detailed.sample();
                     helper.assertTrue(sample.unsupportedCells() == 0 && sample.joints().stream().anyMatch(j ->
                         j.low().x() == 0 && j.low().y() == 0 && j.low().z() == 0 && j.axis() == 1
                         && j.area() == 1 && j.loadN() > 0 && j.ratio() > 0), "Missing loaded glass joint");
+                    inspectCoatings(detailed);
+                    // A missing support invalidates this reading, not the last known geometry.
+                    var support = level.getBlockState(pad);
+                    try {
+                        level.setBlock(pad, Blocks.AIR.defaultBlockState(), 2);
+                        var airborne = StaticStressSystem.inspectJoints(level, Vec3.ZERO, id);
+                        helper.assertTrue(airborne.status().equals("unsupported") && airborne.sample() == null
+                                && airborne.geometry() == detailed.geometry(),
+                            "Losing the support changed the structure identity or reported a safe reading");
+                    } finally {
+                        level.setBlock(pad, support, 2);
+                    }
                     boolean[] success = {false};
                     var source = level.getServer().createCommandSourceStack().withPermission(2).withSuppressedOutput()
                         .withCallback((ok, result) -> success[0] = ok && result == 1);
@@ -83,6 +99,31 @@ public final class StaticStressGameTest {
                     scheduled = true;
                 } finally {
                     if (!scheduled) cleanup();
+                }
+            }
+
+            void inspectCoatings(StaticStressSystem.Reading bare) {
+                var foot = body.getPlot().getCenterBlock();
+                try {
+                    GlueStore.set(level, foot, Direction.UP, 3, new GlueRule(true, 0, GlueRule.DIRECT));
+                    helper.assertTrue(!GlueStore.inspectWeightProtection(level, foot),
+                        "Impact-only coating was reported as weight protection");
+                    GlueStore.set(level, foot, Direction.UP, 3);
+                    var locked = StaticStressSystem.inspectJoints(level, Vec3.ZERO, id);
+                    helper.assertTrue(GlueStore.inspectWeightProtection(level, foot)
+                            && GlueStore.inspectWeightProtection(level, foot.above())
+                            && locked.geometry() == bare.geometry() && locked.ratio() == bare.ratio()
+                            && locked.peak().equals(bare.peak()),
+                        "Weight protection hid the measured load or changed the comparison geometry");
+                    GlueStore.set(level, foot, Direction.UP, 0);
+                    // Deliberately seed a stale seam against air. Observation must not repair the save.
+                    GlueStore.set(level, foot, Direction.EAST, 3);
+                    helper.assertTrue(!GlueStore.inspectWeightProtection(level, foot)
+                            && GlueStore.get(level, foot, Direction.EAST) == 3,
+                        "Diagram inspection honoured or deleted a separated seam");
+                } finally {
+                    GlueStore.set(level, foot, Direction.UP, 0);
+                    GlueStore.set(level, foot, Direction.EAST, 0);
                 }
             }
 

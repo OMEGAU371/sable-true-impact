@@ -2,7 +2,7 @@
 
 **Structural damage for [Sable](https://github.com/ryanhcode/sable) · 为 Sable 物理结构与地形加入碰撞破坏**
 
-[![Download 0.7.3-delta](https://img.shields.io/badge/Download-0.7.3--delta-26834a)](https://github.com/OMEGAU371/sable-true-impact/releases/latest)
+[![Download 0.7.4-delta](https://img.shields.io/badge/Download-0.7.4--delta-26834a)](https://github.com/OMEGAU371/sable-true-impact/releases/latest)
 [![Discord](https://img.shields.io/badge/Discord-Join-5865F2)](https://discord.com/invite/QrRpR8XMHs)
 **QQ 交流群 / QQ Group** · `775113798` · [Changelog / 更新日志](CHANGELOG.md)
 
@@ -76,6 +76,32 @@ Use `/trueimpact stress joints` to check where the next weak point lies. Static 
 两种生存胶都能将局部抗拉、抗剪和抗弯的静载上限提高最多 50%。增韧款在冲击下的接缝强度最高可达两倍。
 弱材料会限制增益。涂胶不提高抗压或材料本体强度，不修复已有裂纹，也不会自动组装刚体。
 用 `/trueimpact stress joints` 可检查下一处薄弱点。默认关闭静载破坏。
+
+### Structural stress · 结构应力
+
+Open a **Contraption Diagram** mounted on a Sable structure and click the bar chart tab on the left.
+This optional page requires Simulated 1.3.3 and matching TI support on both ends. The diamond marks the
+critical joint or ground support. Hover or click a visible seam to inspect it. Click the legend to return
+to the peak. Drag on the drawing to magnify a section in the original sticky note.
+
+- **100%** means the joint has reached its limit in the displayed mode. Red hatching marks overload.
+  The two values in J are equivalent demand and capacity. Coordinates are local to the structure.
+  The two T rows show the server tick of each reading for the same joint and mode.
+  The diagram colours visible seams. The diamond can also locate a hidden joint. Hover over the
+  legend for full material names. A narrow window may clip the far edge of Simulated's zoom note.
+- The page estimates self-weight on terrain. Motion, missing support and incomplete data hide the overlay.
+  An old value is labelled separately. A predicted first break assumes sustained load and no protection.
+  **Opening the page never enables damage.** Other Simulated versions retain their original diagram.
+
+打开挂在 Sable 物理结构上的**结构图解**，点左侧柱状图纸签。客户端和服务端都需要 Simulated 1.3.3
+及支持此功能的 TI。菱形标出最危险的接缝或地面支点。悬停查看接缝，单击锁定，点击图例回到峰值。
+在图上拖框仍可用原有便笺放大查看。
+
+- **100%** 表示接缝达到当前失效模式的承载上限。红色斜纹表示超载。两个 J 值依次为等效需求和承力。
+  坐标相对当前刚体。两行 T 用服务端刻数标出同一接缝、同一模式的前后两次读数。
+  只给可见接缝着色，菱形也可定位内部弱点。悬停图例查看完整材料名。窄屏下原版便笺右侧可能超出屏幕。
+- 这里只估算地形支撑下的静态自重。运动、无支撑或数据不全时会隐藏覆盖层，旧值单独标明。
+  预计首断以持续超载且无保护为前提。**打开页面不会启用静载破坏。** 其他版本的 Simulated 保留原图解。
 
 ### Recipes · 配方
 
@@ -536,7 +562,9 @@ Use `/trueimpact stress joints <id> <x> <y> <z>` for up to six joints touching o
 The solver uses the overlap of the two collision faces. A gap between two slabs carries no load.
 Area, equivalent demand and capacity (J) refer to the joint. Force (N) and moment (N·m)
 refer to the whole cross section. The summary can also identify a ground support as the weak point.
-Operator queries share their own per-tick allowance, equal to the automatic scan budget.
+Operator queries and diagram viewers share a per-tick allowance separate from the automatic scan budget.
+While the tab is open it requests one reading every 20 client ticks. The server batches requests for the
+same structure every five ticks and checks the diagram, dimension, tracking and eight-block range.
 
 To monitor without breaking blocks, edit the existing section in `config/true_impact-server.toml`.
 
@@ -902,7 +930,8 @@ True Impact 会按 Create、Copycats+ 和 FramedBlocks 支持的覆面材料计�
 `/trueimpact stress joints <运行时ID> <x> <y> <z>` 查看其周围最多六条接缝。
 按两侧碰撞面的实际重叠计算接触面积，相邻但侧面错开的上下半砖之间不传力。
 面积、等效需求与承载上限（J）对应单条接缝，力（N）和弯矩（N·m）对应整个截面。总览也会检查接地支点。
-手动查询共用一份独立的每刻预算，额度与自动扫描相同。
+管理员命令和图解共用一份独立的每刻查询预算，额度与自动扫描相同。
+纸签打开时每 20 个客户端刻请求一次。服务端每 5 刻合并同一结构的请求，校验图解、维度、追踪状态和 8 格距离。
 
 只监测时，在 `config/true_impact-server.toml` 已有的配置段中修改这些值。
 

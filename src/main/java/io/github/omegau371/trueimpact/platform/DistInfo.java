@@ -16,6 +16,10 @@ public final class DistInfo {
       return ModList.get().isLoaded("sable");
    }
 
+   public static boolean isDiagramLoaded() {
+      return isSableLoaded() && "1.3.3".equals(modVersion("simulated"));
+   }
+
    public static String modVersion(String modId) {
       return ModList.get().getModContainerById(modId).map(c -> c.getModInfo().getVersion().toString()).orElse(null);
    }
