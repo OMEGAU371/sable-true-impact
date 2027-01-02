@@ -21,18 +21,18 @@ Tap Use in the air to cancel. Holding a tube shows up to 192 coated seams within
 
 | Tube · 胶管 | Max per axis · 每轴上限 | Use · 用法 |
 | --- | --- | --- |
-| Structural Glue · 灰蓝结构胶 | 9 blocks · 9 格 | 64 uses · 可用 64 次 |
-| Toughened Structural Glue · 古铜增韧结构胶 | 16 blocks · 16 格 | 128 uses, stronger impact bonds · 可用 128 次，抗冲击更强 |
-| Creative Structural Glue · 艳粉创造结构胶 | No side limit · 不限边长 | Overwrite protection in Creative · 创造模式直接覆盖保护规则 |
+| Structural Glue · 结构胶 | 9 blocks · 9 格 | 64 uses · 可用 64 次 |
+| Toughened Structural Glue · 增韧结构胶 | 16 blocks · 16 格 | 128 uses, stronger impact bonds · 可用 128 次，抗冲击更强 |
+| Creative Structural Glue · 创造结构胶 | No side limit · 不限边长 | Overwrite protection in Creative · 创造模式直接覆盖保护规则 |
 | Empty tube · 空胶管 | No side limit · 不限边长 | Clear seams in Creative · 创造模式清除胶缝 |
 
-Blue and bronze fill empty seams. Sneak while confirming to replace coatings, or right-click a coated edge to swap one seam.
+Structural Glue and Toughened Structural Glue fill empty seams by default. Sneak while confirming to replace coatings, or right-click a coated edge to swap one seam.
 **One successful edit costs 1 durability in Survival**, even if it changes a whole wall. Unchanged selections and Creative edits are free.
 The last use returns an empty tube. Survival players cannot change creative protection.
 
-灰蓝和古铜默认只补空缝，潜行确认可批量换胶，对准已涂胶的边缘右键可单独换胶。
+结构胶和增韧结构胶默认只补空缝，潜行确认可批量换胶，对准已涂胶的边缘右键可单独换胶。
 **生存模式每次成功涂胶只扣 1 点耐久**，一次涂整面墙也一样。没有改动或处于创造模式时免费，用尽返还空管。
-生存玩家不能改动创造胶。
+生存玩家不能改动创造结构胶的保护设置。
 
 For boxes over 4,096 cells the server previews and applies changes in batches. Keep holding the same tube.
 Reach, loaded chunks and build permissions still apply. If work stops, completed batches remain in place.
@@ -40,7 +40,7 @@ Reach, loaded chunks and build permissions still apply. If work stops, completed
 超过 4,096 格的选区会分批预览和施工，请一直手持同一支胶管。仍需满足交互距离、区块加载和建造权限要求。
 中途停止时，已完成的批次会保留。
 
-### Creative protection · 创造胶保护
+### Creative protection · 创造结构胶保护
 
 - **Hold Use in the air for 6 ticks** to open the energy slider. Release to save or press Esc to cancel.
   The leftmost stop is ∞. Finite thresholds decrease to the right. The server sets the range under
@@ -57,7 +57,7 @@ Reach, loaded chunks and build permissions still apply. If work stops, completed
 - **Shift + 右键**选择保护类型。直接撞击、冲击剪切和冲击波共用阈值，自重超载和松动脱块各有独立开关。
   所选冲击的局部入射能量小于或等于阈值时免伤，超过后按整次冲击正常结算。
 - 每支胶管独立保存设置，**已有接缝需要重涂才会更新**。保护覆盖接缝两端，同一方块有多条胶缝时，各类阈值分别取最高值。
-  新管和旧存档中的创造胶默认开启全部五项保护，冲击阈值为 ∞。保护仅限 TI 伤害，普通挖掘和原版爆炸仍可破坏方块。
+  新管和旧存档中的创造结构胶默认开启全部五项保护，冲击阈值为 ∞。保护仅限 TI 伤害，普通挖掘和原版爆炸仍可破坏方块。
 
 With Create installed, TI uses the Super Glue outline and first-click particles. The energy slider uses Create's
 `ValueSettingsScreen`, and the protection panel pairs a purple schedule background with custom controls.
@@ -69,11 +69,11 @@ Seams and their settings survive saves and follow both blocks during assembly. S
 胶缝与规则会随存档保留，组装时跟随两端方块，拆开两端或替换方块会移除旧缝。
 
 Both survival glues raise local tension, shear and bending capacity by up to 50% under self-weight.
-Toughened glue can double impact bond strength. Weak materials limit the gain. Compression,
+Toughened Structural Glue can double impact bond strength. Weak materials limit the gain. Compression,
 direct material strength and existing cracks are unchanged. TI glue does not assemble builds.
 Use `/trueimpact stress joints` to check where the next weak point lies. Static damage defaults to off.
 
-两种生存胶都能将局部抗拉、抗剪和抗弯的静载上限提高最多 50%。增韧款在冲击下的接缝强度最高可达两倍。
+两种生存胶都能将局部抗拉、抗剪和抗弯的静载上限提高最多 50%。增韧结构胶在冲击下的接缝强度最高可达两倍。
 弱材料会限制增益。涂胶不提高抗压或材料本体强度，不修复已有裂纹，也不会自动组装刚体。
 用 `/trueimpact stress joints` 可检查下一处薄弱点。默认关闭静载破坏。
 
