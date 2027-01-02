@@ -2,6 +2,7 @@ package io.github.omegau371.trueimpact.storage;
 
 import dev.ryanhcode.sable.sublevel.ServerSubLevel;
 import io.github.omegau371.trueimpact.glue.GlueContact;
+import io.github.omegau371.trueimpact.glue.GlueRule;
 import io.github.omegau371.trueimpact.platform.DistInfo;
 import io.github.omegau371.trueimpact.sable.DamageBodies;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
@@ -34,7 +35,11 @@ public final class GlueStore {
     private static boolean sable;
 
     private GlueStore() {}
-    public record Seam(BlockPos pos, Direction face, int kind) {}
+    public record Seam(BlockPos pos, Direction face, int kind, GlueRule rule) {
+        public Seam(BlockPos pos, Direction face, int kind) {
+            this(pos, face, kind, GlueRule.DEFAULT);
+        }
+    }
 
     public static void install() {
         sable = DistInfo.isSableLoaded();
@@ -68,6 +73,11 @@ public final class GlueStore {
         return data != null && data.index.anyCreative(DamageBodies.id(body));
     }
 
+    public static boolean anyCreative(ServerLevel level) {
+        var data = data(level);
+        return data != null && data.index.anyCreative();
+    }
+
     public static int getLocal(ServerSubLevel body, int x, int y, int z, int axis) {
         var data = data(body.getLevel());
         return data == null ? 0 : data.index.get(DamageBodies.id(body), x, y, z, axis);
@@ -96,21 +106,51 @@ public final class GlueStore {
         return kindAt(data.index, at, face);
     }
 
-    /** Interaction code has validated both endpoints, contact, permissions and cost. */
-    public static boolean set(ServerLevel level, BlockPos pos, Direction face, int kind) {
+    public static GlueRule rule(ServerLevel level, BlockPos pos, Direction face) {
         var data = data(level);
-        return data != null && data.change(lower(data.address(level, pos), face), face.getAxis().ordinal(), kind);
+        if (data == null || !data.index.anyCreative()) return GlueRule.DEFAULT;
+        return data.index.rule(lower(data.address(level, pos), face), face.getAxis().ordinal());
     }
 
+    /** Interaction code has validated both endpoints, contact, permissions and cost. */
+    public static boolean set(ServerLevel level, BlockPos pos, Direction face, int kind) {
+        return set(level, pos, face, kind, GlueRule.DEFAULT);
+    }
+
+    public static boolean set(ServerLevel level, BlockPos pos, Direction face, int kind, GlueRule rule) {
+        var data = data(level);
+        return data != null && data.change(lower(data.address(level, pos), face), face.getAxis().ordinal(), kind, rule);
+    }
+
+    /** A caller with no damage context may assume only unconditional protection. */
     public static boolean protectedAt(ServerLevel level, BlockPos pos) {
+        return matches(level, pos, 0, 0);
+    }
+
+    public static boolean protectedLocal(ServerSubLevel body, int x, int y, int z, int type, double energy) {
+        var level = body.getLevel();
+        var data = data(level);
+        return data != null && data.index.protectedAt(DamageBodies.id(body), x, y, z, type, energy)
+                && protectedAt(level, DamageBodies.plotPos(body, x, y, z), type, energy);
+    }
+
+    public static boolean protectedAt(ServerLevel level, BlockPos pos, int type, double energy) {
+        return type != 0 && matches(level, pos, type, energy);
+    }
+
+    private static boolean matches(ServerLevel level, BlockPos pos, int type, double energy) {
         var data = data(level);
         if (data == null || !data.index.anyCreative()) return false;
         var at = data.address(level, pos);
         if (!data.index.anyCreative(at.section().body())) return false;
         for (var face : FACES) {
             if (kindAt(data.index, at, face) != 3) continue;
+            var low = lower(at, face);
+            int axis = face.getAxis().ordinal();
+            var rule = data.index.rule(low, axis);
+            if (type == 0 ? !rule.equals(GlueRule.DEFAULT) : !rule.protects(type, energy)) continue;
             if (!separated(level, pos, face)) return true;
-            data.change(lower(at, face), face.getAxis().ordinal(), 0);
+            data.change(low, axis, 0, GlueRule.DEFAULT);
         }
         return false;
     }
@@ -128,7 +168,7 @@ public final class GlueStore {
         if (!data.index.bodies().contains(at.section().body())) return;
         for (var face : FACES) {
             if (kindAt(data.index, at, face) != 0 && (replaced || separated(level, pos, face))) {
-                data.change(lower(at, face), face.getAxis().ordinal(), 0);
+                data.change(lower(at, face), face.getAxis().ordinal(), 0, GlueRule.DEFAULT);
             }
         }
     }
@@ -147,7 +187,7 @@ public final class GlueStore {
                 if (kind == 0) continue;
                 var face = POSITIVE[axis];
                 if (moved.contains(pos.relative(face).asLong()) && GlueContact.touches(source, pos, face)) {
-                    seams.add(new Seam(pos.immutable(), face, kind));
+                    seams.add(new Seam(pos.immutable(), face, kind, data.index.rule(lower, axis)));
                 }
             }
         }
@@ -161,7 +201,7 @@ public final class GlueStore {
             // Direction.fromDelta also accepts larger collinear offsets.
             if (a.distManhattan(b) != 1) continue;
             var face = Direction.fromDelta(b.getX() - a.getX(), b.getY() - a.getY(), b.getZ() - a.getZ());
-            if (face != null && GlueContact.touches(target, a, face)) set(target, a, face, seam.kind());
+            if (face != null && GlueContact.touches(target, a, face)) set(target, a, face, seam.kind(), seam.rule());
         }
     }
 
@@ -194,7 +234,8 @@ public final class GlueStore {
                 var face = POSITIVE[axis];
                 if (!GlueContact.touches(level, pos, face)) return;
                 if (hits.size() >= limit) hits.poll();
-                hits.add(new Hit(new Seam(pos, face, kind), distance));
+                var rule = kind == 3 ? data.index.rule(CellAddress.at(data.dimension, id, x, y, z), axis) : GlueRule.DEFAULT;
+                hits.add(new Hit(new Seam(pos, face, kind, rule), distance));
             });
         }
         return hits.stream().sorted(order).map(Hit::seam).toList();
@@ -220,8 +261,8 @@ public final class GlueStore {
             return CellAddress.at(dimension, null, pos.getX(), pos.getY(), pos.getZ());
         }
 
-        boolean change(CellAddress lower, int axis, int kind) {
-            if (!index.set(lower, axis, kind)) return false;
+        boolean change(CellAddress lower, int axis, int kind, GlueRule rule) {
+            if (!index.set(lower, axis, kind, rule)) return false;
             setDirty();
             return true;
         }
@@ -232,7 +273,8 @@ public final class GlueStore {
                 var section = sections.getCompound(i);
                 if (section.contains("Body") && !section.hasUUID("Body")) continue;
                 UUID body = section.hasUUID("Body") ? section.getUUID("Body") : null;
-                index.restore(body, section.getInt("X"), section.getInt("Y"), section.getInt("Z"), section.getIntArray("Faces"));
+                index.restore(body, section.getInt("X"), section.getInt("Y"), section.getInt("Z"),
+                        section.getIntArray("Faces"), section.getLongArray("Rules"));
             }
             return this;
         }
@@ -240,13 +282,14 @@ public final class GlueStore {
         @Override
         public CompoundTag save(CompoundTag tag, HolderLookup.Provider registries) {
             var sections = new ListTag();
-            index.save((key, faces) -> {
+            index.save((key, faces, rules) -> {
                 var section = new CompoundTag();
                 if (key.body() != null) section.putUUID("Body", key.body());
                 section.putInt("X", key.x());
                 section.putInt("Y", key.y());
                 section.putInt("Z", key.z());
                 section.putIntArray("Faces", faces);
+                if (rules.length != 0) section.putLongArray("Rules", rules);
                 sections.add(section);
             });
             tag.put("Sections", sections);

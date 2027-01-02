@@ -6,6 +6,40 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 class FractureDustTest {
+   @Test void glassRetainsShardsAtLowWorkEvenWhenAWholePaneBreaksAtSpeed() {
+      var light = FractureDust.glass(false, 45, 0);
+      assertEquals(DustProfile.Size.SMALL, light.size());
+      var budget = new FractureDust.Budget();
+      assertEquals(0, light.amount(DustProfile.FINES, budget, true, false, 2, 0, 2, 0, false, 12));
+      for (var plan : new FractureDust[]{FractureDust.glass(true, 45, 0),
+            FractureDust.glass(false, 45, 0.2), FractureDust.glass(false, 360, 0)}) {
+         assertEquals(DustProfile.Size.MEDIUM, plan.size());
+         for (int n = 1; n <= 72; n++) {
+            int puffs = plan.amount(DustProfile.FINES, budget, true, false, n, 0, n, 0, false, 1);
+            if (n == 1) assertEquals(0, puffs);
+            else assertTrue(puffs >= 1 && puffs <= 2 && puffs < n);
+            var intact = ImpactPowder.split(n, puffs, 0, 0, 12);
+            assertEquals(n, intact.chips() + intact.dust());
+            assertTrue(intact.chips() >= 1);
+            assertEquals(0, ImpactPowder.split(n, puffs, 0, 1, 12).chips());
+         }
+      }
+   }
+
+   @Test void overloadedGlassWallsShareFinesEvenWithOneSlotPerCell() {
+      var plan = FractureDust.glass(true, 45, 0);
+      for (int slots = 1; slots <= 2; slots++) {
+         var budget = new FractureDust.Budget();
+         int puffs = 0;
+         for (int i = 0; i < 48; i++) {
+            int count = plan.amount(DustProfile.FINES, budget, true, false, slots, 0, slots, 0, false, 48);
+            assertTrue(count >= 0 && count <= 1);
+            puffs += count;
+         }
+         assertEquals(Math.round(48 * slots * 0.12), puffs);
+      }
+   }
+
    @Test void sawdustStaysSmallAndLeavesRoomForSplinters() {
       var wood = DustProfile.WOOD;
       var weak = FractureDust.plan(wood, Family.BOARD, "oak_planks", MaterialClass.WOOD, 2, 3, 90, 0);

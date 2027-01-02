@@ -8,8 +8,11 @@ import java.util.List;
 import java.util.Set;
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.fml.ModList;
 
@@ -18,10 +21,10 @@ import net.neoforged.fml.ModList;
 final class CreateGluePreview {
     private final Object outliner, glue, checker;
     private final Method box, cluster, search, keep, remove, colored, textures, unlit, width;
+    private Method glueParticles;
     private final Object selectionKey = new Object(), clusterKey = new Object();
     private BlockPos start, end;
     private Set<?> selected;
-    private boolean ready;
     private int cooldown;
     private List<Region> regions = List.of();
 
@@ -59,6 +62,29 @@ final class CreateGluePreview {
         unlit = params.getMethod("disableLineNormals");
         width = params.getMethod("lineWidth", float.class);
         search = helper.getMethod("searchGlueGroup", Level.class, BlockPos.class, BlockPos.class, boolean.class);
+        try {
+            glueParticles = Class.forName("com.simibubi.create.content.contraptions.glue.SuperGlueItem")
+                    .getMethod("spawnParticles", Level.class, BlockPos.class, Direction.class, boolean.class);
+        } catch (ReflectiveOperationException | LinkageError ignored) {
+            // Particle support is optional and independent of the selection renderer.
+        }
+    }
+
+    void firstPoint(Minecraft mc, BlockPos pos, Direction face) {
+        if (glueParticles == null) return;
+        // Only older servers need the crosshair fallback. The player may already
+        // have turned towards the other corner when the acknowledgement arrives.
+        if (face == null) {
+            if (!(mc.hitResult instanceof BlockHitResult hit)
+                    || hit.getType() != HitResult.Type.BLOCK || !pos.equals(hit.getBlockPos())) return;
+            face = hit.getDirection();
+        }
+        try {
+            glueParticles.invoke(null, mc.level, pos, face, true);
+        } catch (ReflectiveOperationException | LinkageError | RuntimeException e) {
+            glueParticles = null;
+            LogUtils.getLogger().warn("Create glue particles unavailable", e);
+        }
     }
 
     private record Region(int kind, Set<BlockPos> cells, AABB bounds) {
@@ -94,14 +120,12 @@ final class CreateGluePreview {
 
     void tick(Minecraft mc, GlueView view, BlockPos hit, int[] colors) throws ReflectiveOperationException {
         if (view.anchor() == null) {
-            if (ready && selected != null && view.tube() != 0 && regions.stream().anyMatch(region ->
-                    region.kind == view.tube() && region.cells.contains(start) && region.cells.contains(end))) {
+            if ("applied".equals(view.status()) && selected != null && view.tube() != 0) {
                 style(cluster.invoke(outliner, clusterKey, selected), colors[view.tube()], glue, checker, 1f / 24);
                 cooldown = 40;
             }
             start = end = null;
             selected = null;
-            ready = false;
             if (cooldown > 0) {
                 keep.invoke(outliner, clusterKey);
                 cooldown--;
@@ -120,10 +144,17 @@ final class CreateGluePreview {
         }
 
         cooldown = 0;
-        ready = "ready".equals(view.status());
         if (hit == null) {
             end = null;
             selected = null;
+            return;
+        }
+        if (GlueView.batched(view.anchor(), hit)) {
+            // Never run an unbounded client flood fill for an oversized creative selection.
+            selected = null;
+            end = null;
+            var bounds = new AABB(view.anchor()).minmax(new AABB(hit));
+            style(box.invoke(outliner, selectionKey, bounds), colors[view.tube()], glue, glue, 1f / 16);
             return;
         }
         if (!view.anchor().equals(start) || !hit.equals(end)) {
@@ -151,7 +182,6 @@ final class CreateGluePreview {
         regions = List.of();
         start = end = null;
         selected = null;
-        ready = false;
         cooldown = 0;
     }
 }

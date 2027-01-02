@@ -3,6 +3,8 @@ package io.github.omegau371.trueimpact.stress;
 import dev.ryanhcode.sable.sublevel.ServerSubLevel;
 import dev.ryanhcode.sable.sublevel.plot.EmbeddedPlotLevelAccessor;
 import io.github.omegau371.trueimpact.TrueImpactMod;
+import io.github.omegau371.trueimpact.glue.GlueRule;
+import io.github.omegau371.trueimpact.storage.GlueStore;
 import io.github.omegau371.trueimpact.damage.DeferredSublevelDamageEvent;
 import io.github.omegau371.trueimpact.sable.SableFeedback;
 import io.github.omegau371.trueimpact.sable.FractureRepair;
@@ -76,12 +78,15 @@ public final class SubLevelFractureHelper {
 
          if (FractureRepair.preferPieces()) {
             var failed = new java.util.LinkedHashMap<BlockPos,BlockState>();
+            boolean guarded = GlueStore.anyCreative(parent);
+            java.util.Map<BlockPos,Double> incident = guarded ? new java.util.HashMap<>() : java.util.Map.of();
             for (var c : candidates) {
                BlockPos pos = plotCenter.offset(c.lx(), c.ly(), c.lz());
                Sample original = samples.get(pos);
                if (original != null && original.breakable()) failed.put(pos, original.state());
+               if (guarded) incident.put(pos,c.incidentJ());
             }
-            FractureRepair.separate(hostLevel, parent, failed, hit);
+            FractureRepair.separate(hostLevel, parent, failed, hit, incident);
          }
          // Re-read every candidate after separations and any native splitting.
          for (var candidate : candidates) {
@@ -95,7 +100,8 @@ public final class SubLevelFractureHelper {
             var tool = TrueImpactMod.resolveDropTool(kImpact);
             BlockState state = original.state();
             var entity = state.hasBlockEntity() ? hostLevel.getBlockEntity(abs) : null;
-            if (!SableFeedback.destroy(hostLevel, parent, abs, original.cover(), hit, candidate.joules(), 0)) continue;
+            if (!SableFeedback.destroy(hostLevel, parent, abs, original.cover(), hit, candidate.joules(), 0,
+                  GlueRule.SHOCK, candidate.incidentJ())) continue;
             clearDamage(parent.getRuntimeId(), local, abs, hostLevel);
 
             if (tool != null) Block.dropResources(state, hostLevel, abs, entity, null, tool);

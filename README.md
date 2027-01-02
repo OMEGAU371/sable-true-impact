@@ -2,7 +2,7 @@
 
 **Structural damage for [Sable](https://github.com/ryanhcode/sable) · 为 Sable 物理结构与地形加入碰撞破坏**
 
-[![Download 0.7.2-delta](https://img.shields.io/badge/Download-0.7.2--delta-26834a)](https://github.com/OMEGAU371/sable-true-impact/releases/latest)
+[![Download 0.7.3-delta](https://img.shields.io/badge/Download-0.7.3--delta-26834a)](https://github.com/OMEGAU371/sable-true-impact/releases/latest)
 [![Discord](https://img.shields.io/badge/Discord-Join-5865F2)](https://discord.com/invite/QrRpR8XMHs)
 **QQ 交流群 / QQ Group** · `775113798` · [Changelog / 更新日志](CHANGELOG.md)
 
@@ -12,44 +12,66 @@ Minecraft 1.21.1 · NeoForge 21.1.228+ · Java 21 · Sable 2.0.7 (tested / 实�
 
 ## Structural glue · 结构胶
 
-Right-click a block, aim at the opposite corner and wait for the joint count. Right-click again
-to fill empty joints inside the box. Only touching faces with both ends selected on the same
-body or terrain count. The selection can span up to 16 blocks per axis and 512 cells in total.
-Right-click the air to cancel. Hold a tube to see nearby coatings, up to 192 seams within 12 blocks.
+**Right-click one corner, aim at the opposite corner and right-click again to apply.**
+Both blocks must be inside the box, touch across a face and belong to the same Sable body or terrain.
+Tap Use in the air to cancel. Holding a tube shows up to 192 coated seams within 12 blocks.
 
-**右键起点，瞄准对角，看到接缝数量后再右键确认。** 默认只补空缝。只计算两端都在框内且真正接触的面，
-两端须同属地形或同一刚体。选区每边最多 16 格，总计最多 512 格。对空右键取消。持胶可看到 12 格内最多 192 条胶缝。
+**右键选定起点，瞄准对角后再次右键确认。** 只计算两端都在选区内、实际接触且同属地形或同一刚体的接缝。
+对空短按右键取消选区。持胶时可看到 12 格内最多 192 条胶缝。
 
-With Create installed, the selection uses the Super Glue renderer and texture in your tube's colour.
-The thick frame shows the box and the thin contour follows connected blocks. There is no grid of
-individual joints. Without Create, a standalone frame slides into position with a repeating pixel pattern.
-The server calculates TI's joint count and cost, which can trail the frame briefly as you aim.
+| Tube · 胶管 | Max per axis · 每轴上限 | Use · 用法 |
+| --- | --- | --- |
+| Structural Glue · 灰蓝结构胶 | 9 blocks · 9 格 | 64 uses · 可用 64 次 |
+| Toughened Structural Glue · 古铜增韧结构胶 | 16 blocks · 16 格 | 128 uses, stronger impact bonds · 可用 128 次，抗冲击更强 |
+| Creative Structural Glue · 艳粉创造结构胶 | No side limit · 不限边长 | Overwrite protection in Creative · 创造模式直接覆盖保护规则 |
+| Empty tube · 空胶管 | No side limit · 不限边长 | Clear seams in Creative · 创造模式清除胶缝 |
 
-安装机械动力后，框选直接使用强力胶的渲染器和纹理，按胶种着色。粗框表示选区，细轮廓沿相连方块的边缘绘制，
-框内不逐缝画网格。未安装机械动力时，使用独立的平滑选框和像素密铺纹理。接缝数量和消耗仍由 TI 服务端计算，
-快速移动准星时可能稍晚更新。
+Blue and bronze fill empty seams. Sneak while confirming to replace coatings, or right-click a coated edge to swap one seam.
+**One successful edit costs 1 durability in Survival**, even if it changes a whole wall. Unchanged selections and Creative edits are free.
+The last use returns an empty tube. Survival players cannot change creative protection.
 
-| Action · 操作 | Effect · 效果 |
-| --- | --- |
-| Right-click an existing seam · 对准已有胶缝右键 | Swap one coating · 单独换胶 |
-| Confirm while sneaking · 潜行时确认终点 | Replace other coatings in the box · 框内批量换胶 |
-| Empty tube in Creative · 创造模式持空管 | Clear a seam or a box for free · 免费清除单缝或整框 |
-| Blue · 灰蓝 | 64 joints per tube · 每管 64 处 |
-| Bronze · 古铜 | 128 joints and stronger impact bonds · 每管 128 处，抗冲击更强 |
-| Pink · 艳粉 | Creative only. Protects both ends from TI damage · 仅创造，保护两端方块免受 TI 损伤 |
+灰蓝和古铜默认只补空缝，潜行确认可批量换胶，对准已涂胶的边缘右键可单独换胶。
+**生存模式每次成功涂胶只扣 1 点耐久**，一次涂整面墙也一样。没有改动或处于创造模式时免费，用尽返还空管。
+生存玩家不能改动创造胶。
 
-Survival costs one durability point per changed joint. An identical coating costs nothing.
-The last charge returns an empty tube. If the tube is short, the whole operation is skipped.
-Creative edits are free. Survival players cannot replace or clear creative protection.
-Joints survive saves and assembly. Splitting the two ends or replacing a block removes the joint.
+For boxes over 4,096 cells the server previews and applies changes in batches. Keep holding the same tube.
+Reach, loaded chunks and build permissions still apply. If work stops, completed batches remain in place.
+
+超过 4,096 格的选区会分批预览和施工，请一直手持同一支胶管。仍需满足交互距离、区块加载和建造权限要求。
+中途停止时，已完成的批次会保留。
+
+### Creative protection · 创造胶保护
+
+- **Hold Use in the air for 6 ticks** to open the energy slider. Release to save or press Esc to cancel.
+  The leftmost stop is ∞. Finite thresholds decrease to the right. The server sets the range under
+  `[creativeGlue]` in `true_impact-server.toml` with `minJoules` and `maxJoules`, defaulting to 100–100,000,000 J.
+- **Shift + right-click** to choose protection types. Direct impact, shear and shock waves share the threshold.
+  Self-weight overload and loose block detachment have separate switches. At or below the threshold the selected
+  impact is blocked. Above it, TI evaluates the full hit normally.
+- Each tube remembers its settings. **Reapply glue to update existing seams.** Both endpoints are protected.
+  Where seams meet, the highest threshold for each type wins. New tubes and older creative seams default to all five types at ∞.
+  Protection covers TI damage only. Mining and vanilla explosions can still break blocks.
+
+- **对空长按右键 6 刻**打开能量滑块，松开保存，按 Esc 取消。最左端为 ∞，向右阈值逐渐降低。
+  服务端可在 `true_impact-server.toml` 的 `[creativeGlue]` 下设置 `minJoules` 和 `maxJoules`，默认范围为 100～100,000,000 J。
+- **Shift + 右键**选择保护类型。直接撞击、冲击剪切和冲击波共用阈值，自重超载和松动脱块各有独立开关。
+  所选冲击的局部入射能量小于或等于阈值时免伤，超过后按整次冲击正常结算。
+- 每支胶管独立保存设置，**已有接缝需要重涂才会更新**。保护覆盖接缝两端，同一方块有多条胶缝时，各类阈值分别取最高值。
+  新管和旧存档中的创造胶默认开启全部五项保护，冲击阈值为 ∞。保护仅限 TI 伤害，普通挖掘和原版爆炸仍可破坏方块。
+
+With Create installed, TI uses the Super Glue outline and first-click particles. The energy slider uses Create's
+`ValueSettingsScreen`, and the protection panel pairs a purple schedule background with custom controls.
+Without Create, TI provides its own screens and selection frame. Normal use shows no status text or durability counts.
+Seams and their settings survive saves and follow both blocks during assembly. Separating the ends or replacing a block removes the seam.
+
+安装机械动力后，TI 调用强力胶的选框和首点粒子。能量滑块使用机械动力的 `ValueSettingsScreen`，保护面板使用调成紫色的时刻表底图和自绘控件。
+未安装时仍可使用独立的设置界面和平滑选框。正常操作不显示状态文字或耐久消耗。
+胶缝与规则会随存档保留，组装时跟随两端方块，拆开两端或替换方块会移除旧缝。
 
 Both survival glues raise local tension, shear and bending capacity by up to 50% under self-weight.
 Toughened glue can double impact bond strength. Weak materials limit the gain. Compression,
 direct material strength and existing cracks are unchanged. TI glue does not assemble builds.
 Use `/trueimpact stress joints` to check where the next weak point lies. Static damage defaults to off.
-
-生存每成功改动一条缝扣 1 点耐久，同种胶不叠加、不扣费。耐久不足整次取消，用尽返还空管。
-创造模式免费操作，生存不能改动创造胶。存档、组装保留接缝，拆开两端或换掉方块会移除旧缝。
 
 两种生存胶都能将局部抗拉、抗剪和抗弯的静载上限提高最多 50%。增韧款在冲击下的接缝强度最高可达两倍。
 弱材料会限制增益。涂胶不提高抗压或材料本体强度，不修复已有裂纹，也不会自动组装刚体。
@@ -119,8 +141,8 @@ Watch the last sparks fade above the campfires, then compare the chunky gear tee
 
 ## Quick start · 快速上手
 
-1. Install NeoForge and Sable, then put the [True Impact JAR](https://github.com/OMEGAU371/sable-true-impact/releases/latest) in `mods/`. Replace older copies. For multiplayer, use the same version on the server and clients. Create is optional.<br>
-   安装 NeoForge 和 Sable，将 [True Impact 发布包](https://github.com/OMEGAU371/sable-true-impact/releases/latest)中的 JAR 放进 `mods/`，移除旧版。联机时服务端与客户端使用同一版本。机械动力为可选依赖。
+1. Install NeoForge and put the [True Impact JAR](https://github.com/OMEGAU371/sable-true-impact/releases/latest) in `mods/`. Replace older copies. Install Sable for moving structures. For multiplayer, update both the server and clients to the same version.<br>
+   安装 NeoForge，将 [True Impact 发布包](https://github.com/OMEGAU371/sable-true-impact/releases/latest)中的 JAR 放进 `mods/`，移除旧版。移动结构需要 Sable。联机时服务端与客户端请更新至同一版本。
 2. In a test world, drop a Sable structure onto glass, then try the same drop onto stone. Change the angle to see how the first point of contact affects the break.<br>
    在测试世界里，让同一个 Sable 结构从相同高度分别砸向玻璃和石头。再让它倾斜着地，观察裂口从哪里开始。
 3. Tune particles locally in `config/true_impact-client.toml` under `[particles]`. Server damage settings live in `config/true_impact-server.toml`.<br>
@@ -195,6 +217,16 @@ A metal cell hitting a weaker floor takes at most its share of the work that a f
 supported floor cell can resist. Repeated hits still accumulate damage. Shear and penetration
 keep their own strength rules. A penetration probe can find a harder layer beyond glass.
 It does not charge the striker for that deeper layer before the actual contact.
+
+Fast approaches can temporarily raise the Sable step count for that dimension. The target is
+0.4 blocks of relative travel per substep, with at most 10 automatic steps per tick. A higher
+server setting is preserved. Very fast projectiles can still skip thin shapes.
+
+Fast hits accelerate ordinary fragments over their first four ticks. Landing chips can skid
+until surface friction slows them. Broken sculk, soul sand and soul soil share a limit of two
+rising wisps per batch. The wisps fade over the last part of their flight. Sculk blocks and
+devices also shed dark teal dust and hovering specks. Each speck pulses independently for
+2.5–4 seconds at the default lifetime. Its glow never changes the surrounding light level.
 
 Ordinary chips use the vanilla block particle texture, tint and render layer. Each 2 × 2
 crop spans 1/8 of a block. Other materials have dedicated sprites. Moving debris inherits both
@@ -575,8 +607,8 @@ occupied minecart contraptions are destroyed outright on sufficiently high-speed
 |---|---|---|
 | Minecraft | 1.21.1 | Yes |
 | NeoForge | 21.1.228+ | Yes |
-| Sable | 2.0.7 (tested) | Yes (mod loads without it, but does nothing) |
-| Create | 6.0.10+ | Optional (enables contraption anchor damage) |
+| Sable | 2.0.7 (tested) | Required for moving structures. Terrain glue works without it. |
+| Create | 6.0.10 | Optional. Adds glue recipes, native selection and settings controls, and contraption anchor damage. |
 
 ## Commands
 
@@ -741,6 +773,10 @@ True Impact 为 Sable 物理结构和地形加入结构性伤害。材料阈值�
 材料分摊限制撞击物自身的损伤。剩余速度按法向动能扣除破坏消耗计算。默认 40,000 J 预算限制单次开孔和厚地形中的速度恢复。单层后方是空气时，只扣除计入损耗倍率的破坏功，恢复速度仍受默认 30 格/秒上限约束。若 Sable 未报告高速接触，这套计算不会触发。
 
 这套近似适用于水平地形。单个底面最多扫描 2048 格，每侧最多选取 64 格。超出预算的能量不会转给剩余方块。大平面受压时不会沿某个角点向下钻孔。
+
+高速接近时，TI 会临时增加当前维度的 Sable 物理子步，目标是每步相对移动不超过 0.4 格。自动调整最多增至每刻 10 步，保留服务器原先更高的设置。极高速物体仍可能穿过薄碰撞体。
+
+高速撞碎时，普通碎屑会在前 4 刻逐步加速，落地后随摩擦减速滑停。幽匿、灵魂沙和灵魂土破碎时，每批合计最多飘出两缕灵魂，升空后逐渐淡出。幽匿系列还有暗青色烟尘和悬浮光点。光点各自闪烁，默认持续 2.5～4 秒，不会照亮周围方块。
 
 重板落地时，反作用力由撞击面背后的方块承受。原版铁块和石头的抗爆值都是 6。按默认设置，地形正向撞击中铁块的基础破坏阈值约为石头的 **1.83 倍**。金属撞上较弱地板时，自身损伤以地板单元充分支撑时能承受的功为上限，再按材料分摊。反复撞击仍会累积损伤。剪切与穿透保留各自的强度规则。穿透探测即使在玻璃后方找到硬层，也会等到实际接触后才结算该层的反作用力。
 
@@ -926,8 +962,8 @@ logStaticStress = false
 |---|---|---|
 | Minecraft | 1.21.1 | 是 |
 | NeoForge | 21.1.228+ | 是 |
-| Sable | 2.0.7（实测） | 是(没装也能进游戏,但不会有任何效果) |
-| Create | 6.0.10+ | 可选(启用契约装置锚点伤害) |
+| Sable | 2.0.7（实测） | 移动结构需要。未安装时仍可给地形涂胶。 |
+| Create | 6.0.10 | 可选。提供制胶配方、原生选框与设置控件，并启用机械装置锚点伤害。 |
 
 ## 命令
 

@@ -10,10 +10,13 @@ import io.github.omegau371.trueimpact.damage.ImpactRuntimeConfig;
 import io.github.omegau371.trueimpact.damage.MaterialThresholdProfile;
 import io.github.omegau371.trueimpact.damage.MaterialThresholdProfile.MaterialClass;
 import io.github.omegau371.trueimpact.damage.SublevelDamageAccumulator;
+import io.github.omegau371.trueimpact.glue.GlueRule;
+import io.github.omegau371.trueimpact.storage.GlueStore;
 import io.github.omegau371.trueimpact.network.ImpactBurst;
 import io.github.omegau371.trueimpact.sable.SableFeedback;
 import io.github.omegau371.trueimpact.sable.FractureRepair;
 import java.util.HashMap;
+import java.util.Map;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import java.util.ArrayList;
 import java.util.List;
@@ -87,9 +90,12 @@ public final class SubLevelShockHelper {
       }
 
       if (cells.size() < StructuralShock.MIN_STRUCTURE_BLOCKS) return 0;
+      boolean guarded = GlueStore.anyCreative(sl);
+      Map<BlockPos,Double> incident = guarded ? new HashMap<>() : Map.of();
       // Grid direction points out of the striking face. Propagation travels inward.
       var wave = ImpactWave.solve(cells,originX,originY,originZ,-event.gridDirX(),-event.gridDirY(),
-         -event.gridDirZ(),speedMs,work,1.0,supports,SubLevelReinforcement.of(sl));
+         -event.gridDirZ(),speedMs,work,1.0,supports,SubLevelReinforcement.of(sl),
+         guarded ? (c,j) -> incident.put(center.offset(c.lx(),c.ly(),c.lz()),j) : null);
       double spent = ImpactBudget.consumed(work,wave.fractureJ(),wave.dissipatedJ(),wave.residualJ());
       List<StructuralShock.Cell> victims = wave.failures();
       if (ImpactRuntimeConfig.LOG_PHASE3A) {
@@ -103,7 +109,7 @@ public final class SubLevelShockHelper {
          for (var v : victims) {
             failed.put(center.offset(v.lx(), v.ly(), v.lz()), stateMap.get(StressPropagator.pack(v.lx(), v.ly(), v.lz())));
          }
-         FractureRepair.separate(level, sl, failed, event);
+         FractureRepair.separate(level, sl, failed, event, incident);
       }
       var dropTool = TrueImpactMod.resolveDropTool(event.kImpact());
       int broken = 0;
@@ -116,7 +122,8 @@ public final class SubLevelShockHelper {
          BlockState orig = stateMap.get(key);
          if (current.isAir() || current != orig) continue;
          var be = dropTool != null && orig.hasBlockEntity() ? level.getBlockEntity(abs) : null;
-         if (!SableFeedback.destroy(level, sl, abs, coverMap.get(key), event, wave.fractureJ() / victims.size(), ImpactBurst.FAST_IMPACT)) {
+         if (!SableFeedback.destroy(level, sl, abs, coverMap.get(key), event, wave.fractureJ() / victims.size(),
+               ImpactBurst.FAST_IMPACT, GlueRule.SHOCK, guarded ? incident.get(abs) : 0)) {
             continue;
          }
          SublevelDamageAccumulator.resetChangedCover(levelKey, id, v.lx(), v.ly(), v.lz(), null,

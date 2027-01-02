@@ -4,6 +4,7 @@
   "package": "io.github.omegau371.trueimpact.mixin",
   "compatibilityLevel": "JAVA_21",
   "mixins": [
+    "AdaptiveSubstepsMixin",
     "DiagnosticCallbackWrapperMixin",
     "PlotColliderMixin",
     "DiagnosticContactCaptureMixin",

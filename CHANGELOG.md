@@ -6,6 +6,52 @@ Version scheme: `MAJOR.MINOR.PATCH-PHASE[-build]`
 
 ---
 
+## [0.7.3-delta] — 2027-01-02
+
+### Added
+
+- Sculk, veins, catalysts, shriekers and both sensors release dark teal dust and cyan motes.
+  The motes flicker independently and share the existing particle budget.
+  Calibrated sensors shed amethyst tips and flakes. Shriekers and catalysts shed bone fragments.
+- 幽匿块、幽匿脉络、催发体、尖啸体和两种感测体破碎时会出现暗青烟尘和独立闪烁的悬浮光点，沿用现有粒子预算。
+  校频幽匿感测体还会掉出紫水晶尖和薄片，尖啸体与催发体会飞出骨质碎片。
+- Hold Use in the air for 6 ticks with Creative Structural Glue. Release to save the energy threshold.
+  Shift + right-click opens five protection options. Direct impact, shear and shock waves share the threshold.
+  Self-weight overload and loose block detachment have independent switches.
+- Each tube stores its own settings. Repainting updates a seam and both endpoints. Settings follow the
+  seam through assembly and splits. Existing creative seams retain full protection against TI damage.
+- The purple energy slider uses Create's `ValueSettingsScreen`. The protection panel uses the schedule background and custom buttons.
+  Both screens also work without Create.
+- 手持创造结构胶对空长按右键 6 刻，松开保存能量阈值。Shift + 右键可选择五种保护。
+  直接撞击、冲击剪切和冲击波共用阈值，自重超载和松动脱块可独立开关。
+- 每支胶管独立保存设置，重涂后更新接缝两端的保护。组装或拆分时，仍相接的方块保留规则。
+  旧存档中的创造胶继续免疫全部 TI 伤害。
+- 安装机械动力时使用紫色调的 `ValueSettingsScreen`，保护面板采用时刻表底图和自绘按钮。未安装时保留独立界面。
+
+### Changed
+
+- Normal glue use no longer displays status messages or durability counts. Click sounds come from the selected block.
+  With Create installed, first-click particles appear on the clicked face and confirmed boxes briefly highlight.
+- Survival edits cost 1 durability per successful action, including a whole box. Unchanged selections are free.
+  Blue and bronze selections allow 9 and 16 blocks per axis respectively.
+- Creative glue overwrites existing coatings. Creative glue and empty tubes have no side limit.
+  Selections over 4,096 cells run in batches. If interrupted, completed batches stay in place.
+- 正常涂胶时不再显示状态文字或耐久消耗，点击声从选中的方块发出。安装机械动力后，首点在点击面产生粒子，确认涂胶后选区短暂高亮。
+- 生存模式每次成功涂胶扣 1 点耐久，批量涂胶也只扣 1 点，无改动免费。灰蓝、古铜每轴上限分别为 9 格和 16 格。
+- 创造胶直接覆盖原涂层。创造胶和空管不限选区边长，超过 4,096 格时分批处理，中断后保留已完成的批次。
+
+### Fixed
+
+- Fast structures use smaller physics steps near terrain or approaching bodies. A launch from rest
+  is checked on the first tick. The automatic increase is capped at 10 steps per tick.
+- Leaves, pumpkins and melons now break after the physics step and emit their own debris.
+  Ice uses the normal damage calculation. Snow yields more readily under structural shock.
+- Fast hits accelerate fragments over several ticks. Glass sheds fine dust. Sculk, soul sand and
+  soul soil release rising wisps that fade while solid fragments fall and skid.
+- 高速结构接近地形或其他结构时临时增加物理子步，覆盖静止发射的第一刻，自动调整最多增至每刻 10 步。
+- 树叶、南瓜和西瓜在物理解算结束后破坏并生成专属碎屑。冰按正常受力结算，雪块在结构冲击下更易碎。
+- 高速撞击时碎屑分几刻加速，落地后可滑停。玻璃恢复细尘。幽匿、灵魂沙和灵魂土会飘出逐渐淡去的灵魂。
+
 ## [0.7.2-delta] — 2027-01-02
 
 ### Added

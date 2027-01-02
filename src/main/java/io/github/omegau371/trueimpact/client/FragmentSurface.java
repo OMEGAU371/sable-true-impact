@@ -40,4 +40,9 @@ enum FragmentSurface {
    boolean glides(double vx, double vz) {
       return (this == ICE || this == BLUE_ICE) && vx * vx + vz * vz >= 0.01 * 0.01;
    }
+
+   /** Short dry skid after friction. Ice uses its own glide threshold and honey sticks immediately. */
+   boolean skids(double vx, double vz) {
+      return !adheres() && this != ICE && this != BLUE_ICE && vx * vx + vz * vz >= 0.025 * 0.025;
+   }
 }

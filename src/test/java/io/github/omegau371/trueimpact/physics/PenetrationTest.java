@@ -6,6 +6,15 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 class PenetrationTest {
+   @Test void incidentWorkCountsDistinctLoadedColumnsAndOnlyUnspentEnergy() {
+      assertEquals(100,Penetration.incident(500,5,1,0,500));
+      assertEquals(300,Penetration.incident(500,5,3,0,500));
+      assertEquals(70,Penetration.incident(500,5,1,30,355));
+      assertEquals(45,Penetration.incident(500,5,1,30,45));
+      assertEquals(0,Penetration.incident(500,5,1,130,355));
+      assertEquals(0,Penetration.incident(500,0,1,0,500));
+   }
+
    private static RigidMotion motion(double x, double y, double z) {
       return new RigidMotion(0, 0, 0, x, y, z, 0, 100, 0);
    }

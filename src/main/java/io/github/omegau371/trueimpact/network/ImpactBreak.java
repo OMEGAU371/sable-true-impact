@@ -1,6 +1,7 @@
 package io.github.omegau371.trueimpact.network;
 
 import io.github.omegau371.trueimpact.storage.GlueStore;
+import io.github.omegau371.trueimpact.glue.GlueRule;
 
 import io.github.omegau371.trueimpact.damage.BlockHardnessProfile;
 import io.github.omegau371.trueimpact.damage.ImpactRuntimeConfig;
@@ -115,7 +116,28 @@ public final class ImpactBreak {
     public static boolean destroy(ServerLevel level, BlockPos absolute, BlockState material, Vec3 visible,
                                   RigidMotion motion, double nx, double ny, double nz, double energy, int flags,
                                   UnaryOperator<Vec3> toWorld) {
-        if (GlueStore.protectedAt(level, absolute)) return false;
+        return destroy(level, absolute, material, visible, motion, nx, ny, nz, energy, flags,
+                GlueRule.DIRECT, energy, toWorld);
+    }
+
+    /** Particle work can be a failure cost or visual average. Keep the actual local impulse separate. */
+    public static boolean destroy(ServerLevel level, BlockPos absolute, BlockState material, Vec3 visible,
+                                  RigidMotion motion, double nx, double ny, double nz, double energy, int flags,
+                                  int type, double incidentJ, UnaryOperator<Vec3> toWorld) {
+        return destroy(level, absolute, material, visible, motion, nx, ny, nz, energy, flags, type, incidentJ, toWorld, false);
+    }
+
+    /** A Sable fragile break has its own vanilla loot. It shares the ordinary feedback budget. */
+    public static boolean fragile(ServerLevel level, BlockPos absolute, BlockState state, Vec3 center,
+                                  RigidMotion motion, Vec3 normal, double energy, UnaryOperator<Vec3> toWorld) {
+        return destroy(level, absolute, state, center, motion, normal.x, normal.y, normal.z, energy,
+                energy >= 50 ? ImpactBurst.FAST_IMPACT : 0, GlueRule.DIRECT, energy, toWorld, true);
+    }
+
+    private static boolean destroy(ServerLevel level, BlockPos absolute, BlockState material, Vec3 visible,
+                                   RigidMotion motion, double nx, double ny, double nz, double energy, int flags,
+                                   int type, double incidentJ, UnaryOperator<Vec3> toWorld, boolean drops) {
+        if (GlueStore.protectedAt(level, absolute, type, incidentJ)) return false;
         var old = active.get();
         var machine = MachineEffect.NONE;
         var pose = FragmentPose.IDENTITY;
@@ -144,7 +166,7 @@ public final class ImpactBreak {
         var target = new Target(level, absolute, feedback && ImpactRuntimeConfig.FEEDBACK_BUDGET_PER_TICK > 1 ? toWorld : null);
         active.set(target);
         try {
-            if (!level.destroyBlock(absolute, false, null, 512)) return false;
+            if (!level.destroyBlock(absolute, drops, null, 512)) return false;
         } finally {
             if (old == null) active.remove();
             else active.set(old);

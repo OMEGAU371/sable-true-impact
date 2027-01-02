@@ -154,6 +154,24 @@ class MaterialThresholdProfileTest {
         assertEquals(BRITTLE, classify("minecraft:ice"));
     }
 
+    @Test
+    void snowYieldsBeforeIceWithoutImplicitSoilConversion() {
+        for (String id : new String[]{"snow", "snow_block", "powder_snow"}) {
+            var snow = classify("minecraft:" + id);
+            assertEquals(SOFT_SOIL, snow);
+            assertEquals(snow, classify(id));
+            assertNull(ImpactBlockApplicator.compactionTarget("minecraft:" + id));
+            for (String iceId : new String[]{"ice", "frosted_ice", "packed_ice", "blue_ice"}) {
+                var ice = classify("minecraft:" + iceId);
+                assertEquals(BRITTLE, ice);
+                assertTrue(breakThreshold(snow) < breakThreshold(ice));
+                assertTrue(StrikerTerrainProtection.computeShare(ice, snow) < 1);
+                assertEquals(1.0, StrikerTerrainProtection.computeShare(snow, ice));
+            }
+        }
+        assertEquals(GENERIC, classify("example:snow"));
+    }
+
     // -- breakMultiplier values ------------------------------------------------
 
     @Test void brittle_multiplier_is_3()       { assertEquals(3.0,  breakMultiplier(BRITTLE),       1e-9); }

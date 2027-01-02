@@ -69,6 +69,32 @@ class FragmentSurfaceTest {
    }
 
    @Test
+   void solidChipsCanSkidAfterTheirLastBounceAndStopOnRoughGround() {
+      assertEquals(0, STONE.rebound(0.12, 0.1, GRAVITY));
+      for (var surface : List.of(STONE, WOOD, METAL, SOFT, SLIME)) {
+         assertTrue(surface.skids(0.018, -0.018));
+         assertTrue(surface.skids(-0.025, 0));
+         assertFalse(surface.skids(0, Math.nextDown(0.025)));
+         double speed = 0.4;
+         int ticks = 0;
+         do {
+            speed *= surface.retention(0.5) * 0.98;
+            if (++ticks == 20) fail("Skid did not stop on " + surface);
+         } while (surface.skids(speed, 0));
+         assertTrue(ticks > 1);
+      }
+      for (var surface : List.of(HONEY, ICE, BLUE_ICE)) assertFalse(surface.skids(1, 1));
+   }
+
+   @Test
+   void lightFragmentsCanReboundAboveTheirOwnOneTickGravityWithoutBouncingAtRest() {
+      double lightGravity = GRAVITY * 0.4;
+      assertEquals(0, STONE.rebound(0.15, 0.2, GRAVITY));
+      assertEquals(0.03, STONE.rebound(0.15, 0.2, lightGravity), 1e-9);
+      assertEquals(0, SLIME.rebound(lightGravity, 0.9, lightGravity));
+   }
+
+   @Test
    void blueIceRetainsSpeedLongerButBothIceTypesEventuallyStop() {
       assertTrue(BLUE_ICE.retention(0.5) > ICE.retention(0.5));
       assertTrue(ICE.retention(0.5) > STONE.retention(0.5));

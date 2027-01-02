@@ -1,6 +1,7 @@
 package io.github.omegau371.trueimpact.sable;
 
 import io.github.omegau371.trueimpact.storage.GlueStore;
+import io.github.omegau371.trueimpact.glue.GlueRule;
 
 import dev.ryanhcode.sable.api.SubLevelAssemblyHelper;
 import dev.ryanhcode.sable.companion.math.BoundingBox3i;
@@ -48,7 +49,12 @@ public final class FractureRepair {
     /** Direct failures only need a single neighbour check, even under sustained contact. */
     public static ServerSubLevel separateCell(ServerLevel level, ServerSubLevel body, BlockPos pos, BlockState state,
                                               DeferredSublevelDamageEvent hit) {
-        if (!preferPieces() || !eligible(level, body, pos, state)) return null;
+        return separateCell(level,body,pos,state,hit,hit == null ? GlueRule.WEIGHT : GlueRule.DIRECT,0);
+    }
+
+    public static ServerSubLevel separateCell(ServerLevel level, ServerSubLevel body, BlockPos pos, BlockState state,
+                                              DeferredSublevelDamageEvent hit, int type, double incidentJ) {
+        if (!preferPieces() || GlueStore.protectedAt(level,pos,type,incidentJ) || !eligible(level, body, pos, state)) return null;
         for (var side : SIDES) {
             if (solid(DamageBodies.state(body, pos.relative(side)))) {
                 return sever(level, body, List.of(pos), hit);
@@ -58,7 +64,6 @@ public final class FractureRepair {
     }
 
     private static boolean eligible(ServerLevel level, ServerSubLevel body, BlockPos pos, BlockState state) {
-        if (GlueStore.protectedAt(level, pos)) return false;
         // Separating only half of a door can break its other half and duplicate drops.
         if (!solid(state) || state.hasBlockEntity() || !state.getFluidState().isEmpty()
                 || state.hasProperty(BlockStateProperties.DOUBLE_BLOCK_HALF)
@@ -74,13 +79,20 @@ public final class FractureRepair {
      * so the normal break pass skips them without paying drops or break work a second time. */
     public static int separate(ServerLevel level, ServerSubLevel body, Map<BlockPos, BlockState> failed,
                                DeferredSublevelDamageEvent hit) {
+        return separate(level,body,failed,hit,Map.of());
+    }
+
+    public static int separate(ServerLevel level, ServerSubLevel body, Map<BlockPos, BlockState> failed,
+                               DeferredSublevelDamageEvent hit, Map<BlockPos,Double> incident) {
         // This is the damage commit, before the next native connectivity pass.
         // Like ordinary breaks it queues removals even while Sable fills a new plot.
         // Connectivity repair below must still wait for the native split to settle.
         if (!preferPieces() || failed.isEmpty() || body.isRemoved()) return 0;
         var remaining = new HashSet<BlockPos>();
         for (var entry : failed.entrySet()) {
-            if (eligible(level, body, entry.getKey(), entry.getValue())) remaining.add(entry.getKey());
+            var pos = entry.getKey();
+            if (eligible(level, body, pos, entry.getValue())
+                    && !GlueStore.protectedAt(level,pos,GlueRule.SHOCK,incident.getOrDefault(pos,0.0))) remaining.add(pos);
         }
 
         // Six faces only. Keep continuous members together and cut at changes of material.
@@ -108,7 +120,8 @@ public final class FractureRepair {
             if (!preferPieces() || body.isRemoved()) break;
             boolean linked = false, unchanged = true;
             for (var pos : group) {
-                if (DamageBodies.state(body,pos) != failed.get(pos)) { unchanged = false; break; }
+                if (DamageBodies.state(body,pos) != failed.get(pos)
+                        || GlueStore.protectedAt(level,pos,GlueRule.SHOCK,incident.getOrDefault(pos,0.0))) { unchanged = false; break; }
                 if (linked) continue;
                 for (var side : SIDES) {
                     var other = pos.relative(side);
@@ -143,7 +156,8 @@ public final class FractureRepair {
     public static void consider(ServerLevel level, ServerSubLevel body, BlockPos pos, BlockState state, double ratio, DeferredSublevelDamageEvent hit) {
         if (!enabled() || !(ratio > 0.25 && ratio < 1) || !solid(state) || state.hasBlockEntity()
             || !state.getFluidState().isEmpty() || state.getDestroySpeed(level,pos) < 0
-            || state.getCollisionShape(level,pos).isEmpty() || loose.size() >= 256) return;
+            || state.getCollisionShape(level,pos).isEmpty() || loose.size() >= 256
+            || GlueStore.protectedAt(level,pos,GlueRule.DETACH,0)) return;
         // An interior contact must not displace a weaker but exposed candidate.
         int mask = 0;
         for (Direction side : SIDES) {
@@ -198,7 +212,7 @@ public final class FractureRepair {
 
     private static boolean detach(Loose hit) {
         var level = hit.level;
-        if (GlueStore.protectedAt(level, hit.pos)) return false;
+        if (GlueStore.protectedAt(level, hit.pos, GlueRule.DETACH, 0)) return false;
         var body = DamageBodies.byId(level,hit.id);
         if (body == null || isHeatMapBusy(body) || DamageBodies.state(body,hit.pos) != hit.state) return false;
         var material = DisguisedMaterialResolver.resolve(level,hit.pos,hit.state).getBlock();

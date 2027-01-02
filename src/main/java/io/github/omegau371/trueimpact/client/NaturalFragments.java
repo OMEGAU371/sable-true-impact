@@ -88,6 +88,20 @@ final class NaturalFragments {
       return mix == null ? null : mix.cycle[index % mix.cycle.length];
    }
 
+   static boolean fleshy(String path) {
+      Mix kind = mix(path, DeviceState.EMPTY);
+      return kind == Mix.MELON || kind == Mix.CARVED || kind == Mix.CACTUS;
+   }
+
+   // Large breaks may leave only one or two slots per fruit. Vary the first part across
+   // neighbouring blocks so a whole row of melons does not emit rind alone.
+   static DebrisKind burstPiece(String path, DeviceState state, int index, int count, int cell) {
+      if (count < 3 && (path.equals("melon") || path.equals("pumpkin"))) {
+         return Mix.MELON.cycle[Math.floorMod(cell + index, 3)];
+      }
+      return piece(path, state, index);
+   }
+
    private static Mix mix(String path, DeviceState state) {
       return switch (path) {
          case "oak_sapling", "spruce_sapling", "birch_sapling", "acacia_sapling", "jungle_sapling",

@@ -1,6 +1,7 @@
 package io.github.omegau371.trueimpact.stress;
 
 import io.github.omegau371.trueimpact.damage.MaterialThresholdProfile.MaterialClass;
+import io.github.omegau371.trueimpact.glue.GlueRule;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -27,7 +28,11 @@ public final class SectionShear {
    }
 
    public record Load(double force, double[] normal, double[] low, double[] high) {}
-   public record Cut(int axis, int plane, double workJ, double capacityJ, List<Cell> cells) {}
+   public record Cut(int axis, int plane, double workJ, double capacityJ, List<Cell> cells, double incidentJ) {
+      public Cut(int axis, int plane, double workJ, double capacityJ, List<Cell> cells) {
+         this(axis,plane,workJ,capacityJ,cells,workJ/cells.size());
+      }
+   }
 
    public static Cut select(List<Cell> cells, Load load, double impactJ) {
       return select(cells, load, impactJ, null);
@@ -82,7 +87,8 @@ public final class SectionShear {
             List<Cell> section = new ArrayList<>(count[i]);
             for (Cell c : cells) if (c.index(axis) == plane) section.add(c);
             // A disconnected decorative piece cannot transmit the load between both sides.
-            if (!bridges(section, cells, axis, load.high[axis] <= plane - 3, glue)) continue;
+            double incidentJ = work / count[i];
+            if (!bridges(section, cells, axis, load.high[axis] <= plane - 3, glue, incidentJ)) continue;
             double threshold = capacity[i];
             if (glue != null) {
                // A protected strand still carries mass, but its share of the work remains
@@ -94,13 +100,14 @@ public final class SectionShear {
                if (score <= best || work < 0.2 * threshold) continue;
             }
             best = score;
-            result = new Cut(axis, plane, work, threshold, List.copyOf(section));
+            result = new Cut(axis, plane, work, threshold, List.copyOf(section), incidentJ);
          }
       }
       return result;
    }
 
-   private static boolean bridges(List<Cell> section, List<Cell> cells, int axis, boolean fromLow, JointReinforcement glue) {
+   private static boolean bridges(List<Cell> section, List<Cell> cells, int axis, boolean fromLow,
+                                  JointReinforcement glue, double incidentJ) {
       for (int i = section.size()-1; i >= 0; i--) {
          Cell c = section.get(i);
          Cell before = null, after = null;
@@ -114,7 +121,7 @@ public final class SectionShear {
          }
          if (before == null || after == null) return false;
          if (glue == null) continue;
-         if (glue.protectedAt(c.x,c.y,c.z)) {
+         if (glue.protectedAt(c.x,c.y,c.z,GlueRule.SHEAR,incidentJ)) {
             section.remove(i);
             continue;
          }

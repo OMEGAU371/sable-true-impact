@@ -96,10 +96,10 @@ final class RedstoneFragments {
             state.on("has_record") && state.on("ti_active") ? RED_VIBRATION : RED_NEEDLE, RED_SPEAKER);
          // UNSTABLE is a break rule. It does not mean a TNT entity has a lit fuse.
          case "tnt" -> cycle(slot, RED_WRAP, RED_FUSE, RED_WRAP, RED_WRAP);
-         case "sculk_sensor", "calibrated_sculk_sensor", "sculk_shrieker" -> sensor(path, state, slot);
+         case "sculk_sensor", "calibrated_sculk_sensor", "sculk_shrieker" -> sensor(path, state, index);
          case "sculk_catalyst" -> state.on("bloom")
-            ? cycle(slot, SOUL, RED_ECHO, null, RED_TENDRIL)
-            : cycle(slot, null, RED_TENDRIL, null, null);
+            ? cycle(slot, SOUL, RED_ECHO, bone(index), RED_TENDRIL)
+            : cycle(slot, null, RED_TENDRIL, bone(index), null);
          case "rail", "powered_rail", "detector_rail", "activator_rail", "controller_rail" -> rail(path, state, slot);
          case "light_weighted_pressure_plate" -> state.number("power") > 0 && slot == 0 ? GOLD_CURL : GOLD_FLAKE;
          // Power moves the iron, but does not add a redstone contact or a brass latch.
@@ -236,10 +236,20 @@ final class RedstoneFragments {
          state.on("short") ? STEEL_CHIP : RED_PISTON_ROD, base ? STONE_CHIP : STEEL_CHIP);
    }
 
-   private static DebrisKind sensor(String path, DeviceState state, int slot) {
+   private static DebrisKind bone(int index) {
+      return (index & 4) == 0 ? RED_SCULK_RIB : RED_SCULK_BONE;
+   }
+
+   private static DebrisKind sensor(String path, DeviceState state, int index) {
       boolean active = state.on("shrieking") || "active".equals(state.value("sculk_sensor_phase"));
-      return cycle(slot, active ? RED_ECHO : RED_TENDRIL, RED_TENDRIL,
-         path.equals("calibrated_sculk_sensor") ? CRYSTAL : null, active ? SOUL : null);
+      // Put the accented material near the front. Low-volume sensors may only get
+      // one cycle before the remaining slots go to wisps and dust.
+      boolean calibrated = path.equals("calibrated_sculk_sensor");
+      boolean shrieker = path.equals("sculk_shrieker");
+      var part = calibrated ? ((index & 4) == 0 ? RED_AMETHYST_TIP : RED_AMETHYST_FLAKE)
+         : shrieker ? bone(index) : RED_TENDRIL;
+      return cycle(index & 3, active ? RED_ECHO : RED_TENDRIL, part,
+         active ? RED_TENDRIL : calibrated ? RED_AMETHYST_FLAKE : null, active ? SOUL : null);
    }
 
    private static DebrisKind rail(String path, DeviceState state, int slot) {

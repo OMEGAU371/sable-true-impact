@@ -67,6 +67,15 @@ public record FragmentMotion(double x, double y, double z) {
          return sample(source, strength, strength, random);
       }
 
+      /** Fast fractures. Some fragments leave through the back of a struck wall,
+       * others rebound from the impact face. Limit through-spray into a floor.
+       * Local speeds are in blocks/tick, before the user's force and spread scales. */
+      public FragmentMotion impact(FragmentMotion source, double strength, double power, RandomGenerator random) {
+         double speed = Math.min(0.62, strength + 0.08 + 0.22 * Math.clamp(power, 0, 1));
+         boolean through = random.nextDouble() < 0.55 * (1 - Math.abs(normal.y));
+         return sample(source, speed, through ? -speed : speed * 0.86, random);
+      }
+
       public FragmentMotion sample(FragmentMotion source, double spread, double lift, RandomGenerator random) {
          double angle = random.nextDouble() * 2 * Math.PI;
          double radius = spread * Math.sqrt(random.nextDouble());

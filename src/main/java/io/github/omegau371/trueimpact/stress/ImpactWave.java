@@ -1,11 +1,13 @@
 package io.github.omegau371.trueimpact.stress;
 
 import io.github.omegau371.trueimpact.damage.MaterialThresholdProfile.MaterialClass;
+import io.github.omegau371.trueimpact.glue.GlueRule;
 import io.github.omegau371.trueimpact.physics.LoadCell;
 import io.github.omegau371.trueimpact.stress.StructuralShock.Cell;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.ObjDoubleConsumer;
 
 /**
  * Two bounded sweeps of a face-connected contact graph. A round advances one
@@ -13,7 +15,13 @@ import java.util.List;
  * forward pulse and an echo. Echoes traverse only surviving return paths.
  */
 public final class ImpactWave {
-    private ImpactWave() {}
+    private final JointReinforcement glue;
+    private final ObjDoubleConsumer<Cell> onFailure;
+
+    private ImpactWave(JointReinforcement glue, ObjDoubleConsumer<Cell> onFailure) {
+        this.glue = glue;
+        this.onFailure = onFailure;
+    }
 
     public record Result(List<Cell> failures, double fractureJ, double dissipatedJ, double residualJ, int rounds) {}
 
@@ -73,10 +81,17 @@ public final class ImpactWave {
         double cost = JointReinforcement.fractureCost(node.cost, incoming, node.relief);
         if (!node.broken && failures.size() < StructuralShock.MAX_BREAKS_PER_SHOCK
                 && cost > 0 && cost <= Math.min(incoming, intensity)) {
-            node.broken = true;
-            failures.add(node.cell);
-            fracture += cost;
-            incoming -= cost;
+            // The frontier has pooled every branch. A returning echo may include the very
+            // same joules, so count the larger local pulse once, never their sum.
+            double incidentJ = Math.max(node.pulse, incoming);
+            Cell c = node.cell;
+            if (glue == null || !glue.protectedAt(c.lx(), c.ly(), c.lz(), GlueRule.SHOCK, incidentJ)) {
+                if (onFailure != null) onFailure.accept(c, incidentJ);
+                node.broken = true;
+                failures.add(node.cell);
+                fracture += cost;
+                incoming -= cost;
+            }
         }
         double loss = incoming * switch (node.cell.material()) {
             case SOFT_SOIL -> 0.36;
@@ -170,6 +185,12 @@ public final class ImpactWave {
     public static Result solve(List<Cell> cells, int x, int y, int z, double dx, double dy, double dz,
                                double speed, double work, double scale, List<LoadCell> contacts,
                                JointReinforcement glue) {
+        return solve(cells,x,y,z,dx,dy,dz,speed,work,scale,contacts,glue,null);
+    }
+
+    static Result solve(List<Cell> cells, int x, int y, int z, double dx, double dy, double dz,
+                        double speed, double work, double scale, List<LoadCell> contacts,
+                        JointReinforcement glue, ObjDoubleConsumer<Cell> onFailure) {
         if (!(work > 0) || !Double.isFinite(work)) return new Result(List.of(),0,0,0,0);
         Result unused = new Result(List.of(),0,0,work,0);
         if (!(scale > 0 && speed > 0) || !Double.isFinite(scale) || !Double.isFinite(speed)
@@ -212,12 +233,7 @@ public final class ImpactWave {
             }
         }
         poolContactLayer(order);
-        for (int i = order.size()-1; i >= 0; i--) {
-            Node n = order.get(i);
-            n.resolveSection(Math.min(60,scale));
-            if (glue != null && glue.protectedAt(n.cell.lx(),n.cell.ly(),n.cell.lz()))
-                n.cost = Double.POSITIVE_INFINITY;
-        }
+        for (int i = order.size()-1; i >= 0; i--) order.get(i).resolveSection(Math.min(60,scale));
 
         double[] directional = new double[6];
         double length = Math.hypot(Math.hypot(dx,dy),dz);
@@ -226,7 +242,7 @@ public final class ImpactWave {
             directional[i] = length > 0 && Double.isFinite(length)
                 ? 1 + 0.45 * (dx*d[0] + dy*d[1] + dz*d[2]) / length : 1;
         }
-        ImpactWave wave = new ImpactWave();
+        ImpactWave wave = new ImpactWave(glue,onFailure);
         double drive = 0.5 * speed * speed;
         int rounds = 0;
         for (Node n : order) {

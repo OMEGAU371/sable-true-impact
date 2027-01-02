@@ -1,6 +1,7 @@
 package io.github.omegau371.trueimpact.stress;
 
 import io.github.omegau371.trueimpact.damage.MaterialThresholdProfile;
+import io.github.omegau371.trueimpact.glue.GlueRule;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import it.unimi.dsi.fastutil.longs.Long2ObjectLinkedOpenHashMap;
 import java.util.ArrayList;
@@ -88,7 +89,7 @@ public final class StressPropagator {
    }
 
    // The visual energy of a secondary fracture is the local work deducted before propagation.
-   record FractureWork(int lx, int ly, int lz, double joules) {}
+   record FractureWork(int lx, int ly, int lz, double joules, double incidentJ) {}
 
    static List<FractureWork> propagateWithWork(int lx, int ly, int lz, double kImpactJ, BlockSampler sampler,
                                                int maxRadius, double impactDx, double impactDy, double impactDz) {
@@ -141,8 +142,9 @@ public final class StressPropagator {
                   * vulnerabilityMultiplier(faces);
                double cost = JointReinforcement.fractureCost(bare, work, cur.relief);
                if (cost > 0 && work > cost && (source == MaterialThresholdProfile.MaterialClass.BRITTLE
-                     || faces <= 1 || crash && faces <= 4) && (glue == null || !glue.protectedAt(cur.x,cur.y,cur.z))) {
-                  candidates.add(new FractureWork(cur.x,cur.y,cur.z,cost));
+                     || faces <= 1 || crash && faces <= 4)
+                     && (glue == null || !glue.protectedAt(cur.x,cur.y,cur.z,GlueRule.SHOCK,work))) {
+                  candidates.add(new FractureWork(cur.x,cur.y,cur.z,cost,work));
                   work -= cost;
                }
             }

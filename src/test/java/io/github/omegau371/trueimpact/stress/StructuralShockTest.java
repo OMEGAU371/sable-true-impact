@@ -1,6 +1,8 @@
 package io.github.omegau371.trueimpact.stress;
 
+import io.github.omegau371.trueimpact.damage.MaterialThresholdProfile;
 import io.github.omegau371.trueimpact.damage.MaterialThresholdProfile.MaterialClass;
+import io.github.omegau371.trueimpact.physics.LoadCell;
 import io.github.omegau371.trueimpact.stress.StructuralShock.Cell;
 import java.util.*;
 import org.junit.jupiter.api.Test;
@@ -8,6 +10,28 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 class StructuralShockTest {
+   @Test
+   void equalThreeByThreeFaceLoadsBreakMoreSnowThanIce() {
+      var contacts = new ArrayList<LoadCell>();
+      for (int x = -1; x <= 1; x++) for (int z = -1; z <= 1; z++) {
+         contacts.add(new LoadCell(x, 0, z, 1.0 / 9, x, -1, z));
+      }
+      // Compare identical 27-cell cubes under the same work, independent of which body is the striker.
+      var snow = StructuralShock.selectFailures(cube("snow_block"), 0, 0, 0, 10, 1350, 1, contacts);
+      var ice = StructuralShock.selectFailures(cube("ice"), 0, 0, 0, 10, 1350, 1, contacts);
+      assertTrue(snow.size() > ice.size(), "snow " + snow.size() + ", ice " + ice.size());
+   }
+
+   private static List<Cell> cube(String block) {
+      var material = MaterialThresholdProfile.classify("minecraft:" + block);
+      double work = MaterialThresholdProfile.threshold(material) * MaterialThresholdProfile.breakMultiplier(material);
+      var cells = new ArrayList<Cell>();
+      for (int x = -1; x <= 1; x++) for (int z = -1; z <= 1; z++) for (int y = 0; y < 3; y++) {
+         cells.add(new Cell(x, y, z, material, true, work));
+      }
+      return cells;
+   }
+
    private static List<Cell> buildHouse() {
       // 9x6x9 hollow house: stone foundation, wood walls, glass windows, non-full roof stairs,
       // and a central 3x3x3 heavy metal/stone reinforced core.

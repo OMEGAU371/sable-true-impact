@@ -11,6 +11,7 @@ import io.github.omegau371.trueimpact.command.GameplayModeCommand;
 import io.github.omegau371.trueimpact.command.PerfCommand;
 import io.github.omegau371.trueimpact.command.StressCommand;
 import io.github.omegau371.trueimpact.glue.GlueContent;
+import io.github.omegau371.trueimpact.glue.GlueRule;
 import io.github.omegau371.trueimpact.sable.StaticStressSystem;
 import io.github.omegau371.trueimpact.storage.DamageSession;
 import io.github.omegau371.trueimpact.storage.GlueStore;
@@ -247,6 +248,7 @@ public class TrueImpactMod {
       ImpactPerformance.beginDamage();
       try {
          DamageSession.beforeDamage();
+         if (DistInfo.isSableLoaded()) SableFeedback.finishFragile();
          var lightContacts = new ArrayList<DeferredDamageEvent>();
          processDamage(event, lightContacts);
          // Re-evaluate supports after all terrain, penetration and structure mutations this tick.
@@ -340,9 +342,8 @@ public class TrueImpactMod {
                   lastLevel = findLevel(server, lastDimension);
                }
                ServerLevel level = lastLevel;
+               BlockPos checkPos = new BlockPos(raw.posX(), raw.posY(), raw.posZ());
                if (level != null) {
-                  BlockPos checkPos = new BlockPos(raw.posX(), raw.posY(), raw.posZ());
-                  if (GlueStore.protectedAt(level, checkPos)) continue;
                   if (level.hasChunkAt(checkPos)) {
                      BlockState current = level.getBlockState(checkPos);
                      String currentId = BuiltInRegistries.BLOCK.getKey(current.getBlock()).toString();
@@ -398,6 +399,8 @@ public class TrueImpactMod {
                      e = e.withKImpact(strikerBreakJ);
                   }
                }
+
+               if (level != null && GlueStore.protectedAt(level,checkPos,GlueRule.DIRECT,e.kImpact())) continue;
 
                if (ImpactRuntimeConfig.LOG_PATH1) {
                   LOGGER.info(
@@ -628,7 +631,7 @@ public class TrueImpactMod {
          // Debit the whole cut once. Only the damaging fraction enters the shared crack
          // ledger, so a later direct impact still meets the original material threshold.
          if (!state.isAir()) applySublevelCellDamage(level, sl, plot, plot.getEmbeddedLevelAccessor(), event,
-            cell.x(), cell.y(), cell.z(), state, cut.workJ() / cut.cells().size() / cell.gain(), hit.normal(), null);
+            cell.x(), cell.y(), cell.z(), state, cut.incidentJ() / cell.gain(), hit.normal(), null, cut.incidentJ());
       }
       return cut.workJ();
    }
@@ -864,7 +867,7 @@ public class TrueImpactMod {
                         work *= share;
                      }
                   }
-                  applySublevelCellDamage(level, sl, plot, accessor, event, cell.x(), cell.y(), cell.z(), sample, work, null, null);
+                  applySublevelCellDamage(level, sl, plot, accessor, event, cell.x(), cell.y(), cell.z(), sample, work, null, null, 0);
                }
             }
             return;
@@ -942,7 +945,7 @@ public class TrueImpactMod {
 
          for (int c = 0; c < cellCount; c++) {
             absorbedJ += applySublevelCellDamage(
-               level, sl, plot, accessor, event, cells[c][0], cells[c][1], cells[c][2], cellStates[c], effectiveKImpact * (cellWeights[c] / totalW), null, terrainVictim
+               level, sl, plot, accessor, event, cells[c][0], cells[c][1], cells[c][2], cellStates[c], effectiveKImpact * (cellWeights[c] / totalW), null, terrainVictim, 0
             );
          }
 
@@ -1103,6 +1106,23 @@ public class TrueImpactMod {
       }
       if (!columns.containsKey(hit)) return PenetrationResult.BLOCKED;
 
+      // The excavation solver spends one shared budget. Only a finite shield needs
+      // a local incident estimate. Do not let empty space dilute a measured strike,
+      // or test the same outer cell as several independent, smaller hits.
+      boolean guarded = GlueStore.anyCreative(level);
+      Map<BlockPos,Integer> spans = guarded ? new HashMap<>() : null;
+      int occupied = 0;
+      if (guarded) {
+         for (var entry : columns.entrySet()) {
+            var pos = entry.getKey();
+            if (!level.hasChunkAt(pos)) continue;
+            var state = level.getBlockState(pos);
+            if (state.isAir() || state.getCollisionShape(level,pos).isEmpty()) continue;
+            occupied++;
+            spans.merge(entry.getValue().local(),1,Integer::sum);
+         }
+      }
+
       ItemStack dropTool = resolveDropTool(event.kImpact());
       int surfaceY = sampleUndisturbedSurfaceY(level, hit.getX(), hit.getZ(), dy != 0);
       double ownCharged = 0, worldCharged = 0;
@@ -1111,9 +1131,10 @@ public class TrueImpactMod {
       for (var column : columns.entrySet()) {
          var cell = column.getValue();
          boolean clear = false;
+         double previous = 0;
          for (int step = 0; step <= 32; step++) {
             BlockPos wp = column.getKey().offset(step * dx, step * dy, step * dz);
-            if (!level.hasChunkAt(wp) || GlueStore.protectedAt(level, wp)) break;
+            if (!level.hasChunkAt(wp)) break;
             BlockState ws = level.getBlockState(wp);
             // Never drill across air. A second wall needs a new, measured collision.
             if (ws.isAir() || ws.getCollisionShape(level, wp).isEmpty()) {
@@ -1121,6 +1142,9 @@ public class TrueImpactMod {
                break;
             }
             if (step > 0) thin = false;
+            double remaining = budgetJ - ownCharged - worldCharged;
+            double incoming = guarded ? Penetration.incident(budgetJ,occupied,1,previous,remaining) : 0;
+            if (guarded && GlueStore.protectedAt(level,wp,GlueRule.DIRECT,incoming)) break;
             BlockState worldMaterial = DisguisedMaterialResolver.resolve(level, wp, ws);
             float wh = worldMaterial.getDestroySpeed(level, wp);
             float wb = worldMaterial.getBlock().getExplosionResistance();
@@ -1133,8 +1157,10 @@ public class TrueImpactMod {
                   && Penetration.affordable(budgetJ, ownCharged, worldCharged, cell.strength())
                   && StrikerTerrainProtection.canCrushOuterCell(cell.type(), victimClass, cell.strength(), victimBreakJ)
                   && destroyOuterCell(level, sl, accessor, event, plotCenter, cell.local(), cell.state(),
-                        cell.material(), dropTool, cell.strength())) {
+                        cell.material(), dropTool, cell.strength(), guarded
+                           ? Penetration.incident(budgetJ,occupied,spans.getOrDefault(cell.local(),1),0,remaining) : 0)) {
                ownCharged += cell.strength();
+               previous += cell.strength();
                ownBroken++;
             }
             if (wh < 0 || !Double.isFinite(victimBreakJ) || victimBreakJ == Double.MAX_VALUE) break;
@@ -1148,9 +1174,11 @@ public class TrueImpactMod {
             BlockEntity be = dropTool != null && ws.hasBlockEntity() ? level.getBlockEntity(wp) : null;
             if (!ImpactBreak.destroy(level, wp, worldMaterial, Vec3.atCenterOf(wp), null,
                   -event.impactDirX(), -event.impactDirY(), -event.impactDirZ(), effectiveBreakJ,
-                  event.fastImpact() ? ImpactBurst.FAST_IMPACT : 0)) break;
+                  event.fastImpact() ? ImpactBurst.FAST_IMPACT : 0,
+                  GlueRule.DIRECT, incoming, java.util.function.UnaryOperator.identity())) break;
             if (dropTool != null) Block.dropResources(ws, level, wp, be, null, dropTool);
             worldCharged += effectiveBreakJ;
+            previous += effectiveBreakJ;
             worldBroken++;
          }
          open &= clear;
@@ -1170,14 +1198,14 @@ public class TrueImpactMod {
 
    private static boolean destroyOuterCell(ServerLevel level, ServerSubLevel sl, EmbeddedPlotLevelAccessor accessor,
       DeferredSublevelDamageEvent event, BlockPos plotCenter, BlockPos local, BlockState state, BlockState material,
-      ItemStack dropTool, double work) {
+      ItemStack dropTool, double work, double incidentJ) {
       BlockPos pos = plotCenter.offset(local);
-      if (GlueStore.protectedAt(level, pos)) return false;
+      if (GlueStore.protectedAt(level, pos, GlueRule.DIRECT, incidentJ)) return false;
       if (sl.isRemoved() || level.getBlockState(pos) != state) return false;
-      if (FractureRepair.separateCell(level, sl, pos, state, event) != null) return true;
+      if (FractureRepair.separateCell(level, sl, pos, state, event, GlueRule.DIRECT, incidentJ) != null) return true;
       if (sl.isRemoved() || level.getBlockState(pos) != state) return false;
       BlockEntity be = dropTool != null && state.hasBlockEntity() ? accessor.getBlockEntity(local) : null;
-      if (!SableFeedback.destroy(level, sl, pos, material, event, work, 0)) return false;
+      if (!SableFeedback.destroy(level, sl, pos, material, event, work, 0, GlueRule.DIRECT, incidentJ)) return false;
       if (dropTool != null) Block.dropResources(state, level, pos, be, null, dropTool);
       if (TRACK_TEST_BREAKS) PHASE3A_BROKEN_SUBLEVELS.add(sl);
       SublevelDamageAccumulator.resetChangedCover(level.dimension().location().toString(),
@@ -1197,12 +1225,12 @@ public class TrueImpactMod {
       BlockState state,
       double cellK,
       double[] shearNormal,
-      TerrainVictim pointTarget
+      TerrainVictim pointTarget,
+      double shearIncidentJ
    ) {
       boolean shear = shearNormal != null;
       BlockPos target = plot.getCenterBlock().offset(localX, localY, localZ);
       // Earlier cells in the footprint may already have fractured this one.
-      if (GlueStore.protectedAt(level, target)) return 0.0;
       if (sl.isRemoved() || level.getBlockState(target) != state || state.getDestroySpeed(level, target) < 0) return 0.0;
       BlockState material = DisguisedMaterialResolver.resolve(level, target, state);
       String blockId = BuiltInRegistries.BLOCK.getKey(material.getBlock()).toString();
@@ -1210,6 +1238,10 @@ public class TrueImpactMod {
       if (pointTarget != null) {
          cellK = StrikerTerrainProtection.cellWork(cellK, mc, pointTarget.matClass(), pointTarget.breakJ());
       }
+      int type = shear ? GlueRule.SHEAR : GlueRule.DIRECT;
+      double incidentJ = shear ? shearIncidentJ : cellK;
+      boolean protectedHit = GlueStore.protectedAt(level,target,type,incidentJ);
+      if (protectedHit && shear) return 0;
       float hardness = material.getDestroySpeed(level, target);
       if (hardness < 0) return 0.0;
       float blastResist = material.getBlock().getExplosionResistance();
@@ -1218,7 +1250,7 @@ public class TrueImpactMod {
          : event.otherRuntimeId() < 0 ? BlockHardnessProfile.compressionThresholdJ(hardness, blastResist, blockId)
          : BlockHardnessProfile.breakThresholdJ(hardness, blastResist, blockId);
       String identity = state == material ? blockId : BuiltInRegistries.BLOCK.getKey(state.getBlock()) + "|" + blockId;
-      if (state.hasBlockEntity()) {
+      if (!protectedHit && state.hasBlockEntity()) {
          SublevelDamageAccumulator.resetChangedCover(event.levelKey(), sl.getRuntimeId(), localX, localY, localZ, identity,
             breaker -> {});
       }
@@ -1250,6 +1282,11 @@ public class TrueImpactMod {
          double adjustedBreakJ = baseBreakJ * (1.0 + confinement);
          if (!shear && !event.surface().isEmpty()) {
             recordStrikerFace(event.levelKey(), target.getX(), target.getY(), target.getZ(), adjustedBreakJ);
+         }
+         if (protectedHit) {
+            // The glue can prevent cracking while allowing an intact, weakly supported tip to fall.
+            if (cellK < adjustedBreakJ) FractureRepair.consider(level, sl, target, state, cellK / adjustedBreakJ, event);
+            return 0;
          }
          SublevelDamageAccumulator.AccKey accKey = new SublevelDamageAccumulator.AccKey(event.levelKey(), sl.getRuntimeId(), localX, localY, localZ, mc);
          SublevelDamageAccumulator.Snapshot snap = SublevelDamageAccumulator.accumulate(
@@ -1305,7 +1342,7 @@ public class TrueImpactMod {
          }
          // A primary failure passes only its excess into the local wave. Neither part
          // can subsequently restore the striker's penetration velocity.
-         boolean broken = finishCellDamage(level, sl, plot, accessor, state, cellK, snap, event, shear);
+         boolean broken = finishCellDamage(level, sl, plot, accessor, state, cellK, snap, event, type, incidentJ);
          return broken && ImpactRuntimeConfig.ENABLE_STRESS_FRACTURE ? cellK : Math.min(cellK, adjustedBreakJ);
       }
    }
@@ -1314,22 +1351,24 @@ public class TrueImpactMod {
    public static boolean finishCellDamage(ServerLevel level, ServerSubLevel sl, ServerLevelPlot plot,
          EmbeddedPlotLevelAccessor accessor, BlockState state, double cellK, SublevelDamageAccumulator.Snapshot snap,
          DeferredSublevelDamageEvent event) {
-      return finishCellDamage(level, sl, plot, accessor, state, cellK, snap, event, false);
+      return finishCellDamage(level, sl, plot, accessor, state, cellK, snap, event,
+         event == null ? GlueRule.WEIGHT : GlueRule.DIRECT, event == null ? 0 : cellK);
    }
 
    private static boolean finishCellDamage(ServerLevel level, ServerSubLevel sl, ServerLevelPlot plot,
          EmbeddedPlotLevelAccessor accessor, BlockState state, double cellK, SublevelDamageAccumulator.Snapshot snap,
-         DeferredSublevelDamageEvent event, boolean shear) {
+         DeferredSublevelDamageEvent event, int type, double incidentJ) {
+      boolean shear = type == GlueRule.SHEAR;
       var accKey = snap.key();
       int localX = accKey.localX(), localY = accKey.localY(), localZ = accKey.localZ();
       BlockPos center = plot.getCenterBlock();
       BlockPos absPos = new BlockPos(center.getX() + localX, center.getY() + localY, center.getZ() + localZ);
-      if (GlueStore.protectedAt(level, absPos)) return false;
+      if (GlueStore.protectedAt(level, absPos, type, incidentJ)) return false;
       if (snap.damageState() == DamageState.CRITICAL && ImpactRuntimeConfig.ENABLE_BLOCK_BREAKING) {
          BlockPos localBlockPos = new BlockPos(localX, localY, localZ);
          ItemStack dropTool = resolveDropTool(cellK);
          BlockEntity be = dropTool != null && state.hasBlockEntity() ? accessor.getBlockEntity(localBlockPos) : null;
-         var child = FractureRepair.separateCell(level, sl, absPos, state, event);
+         var child = FractureRepair.separateCell(level, sl, absPos, state, event, type, incidentJ);
          boolean broke;
          if (child != null) {
             // Sable's move hook has already migrated the critical hit to the new anchor.
@@ -1340,7 +1379,7 @@ public class TrueImpactMod {
          } else {
             if (sl.isRemoved() || level.getBlockState(absPos) != state) return false;
             broke = SableFeedback.destroy(level, sl, absPos, DisguisedMaterialResolver.resolve(level, absPos, state),
-               event, cellK, shear ? ImpactBurst.SHEAR : 0);
+               event, cellK, shear ? ImpactBurst.SHEAR : 0, type, incidentJ);
             if (broke && dropTool != null) Block.dropResources(state, level, absPos, be, null, dropTool);
          }
          if (ImpactRuntimeConfig.LOG_PHASE3A) {

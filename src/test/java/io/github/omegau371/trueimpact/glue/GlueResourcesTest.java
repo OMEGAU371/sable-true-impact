@@ -8,6 +8,8 @@ import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
+import java.util.Set;
 import javax.imageio.ImageIO;
 import org.junit.jupiter.api.Test;
 
@@ -28,6 +30,45 @@ class GlueResourcesTest {
             localized("item.true_impact." + id + ".tooltip");
         }
         localized("tooltip.true_impact.glue.preview");
+        localized("tooltip.true_impact.glue.rule");
+    }
+
+    @Test void confirmButtonKeepsNativePixelScaleInEveryState() throws IOException {
+        var check = png("gui/creative_glue/confirm");
+        assertEquals(10, check.getWidth());
+        assertEquals(10, check.getHeight());
+        assertTrue(check.getColorModel().hasAlpha());
+        for (var name : List.of("button", "button_down", "button_hover")) {
+            var art = png("gui/creative_glue/" + name);
+            int rim = name.equals("button_hover") ? 1 : 0;
+            assertEquals(62 + 2 * rim, art.getWidth(), name);
+            assertEquals(18 + 2 * rim, art.getHeight(), name);
+            // The middle has a two-pixel checker repeat. Cropping to a square must preserve its phase.
+            assertEquals(0, (art.getWidth() - art.getHeight()) % 2, name);
+        }
+    }
+
+    @Test void glueMessagesAreLimitedToWarningsAndLargeSelections() throws IOException {
+        for (var lang : List.of("zh_cn", "en_us")) {
+            var entries = json(ASSETS + "lang/" + lang + ".json");
+            var messages = new HashSet<String>();
+            String prefix = "message.true_impact.glue.";
+            for (var entry : entries.entrySet()) {
+                var key = entry.getKey();
+                assertFalse(key.startsWith("hud.true_impact.glue."), key);
+                if (!key.startsWith(prefix) && !key.startsWith("tooltip.true_impact.glue.")
+                        && !(key.startsWith("item.true_impact.") && key.contains("glue"))) continue;
+                String text = entry.getValue().getAsString().toLowerCase(Locale.ROOT);
+                if (key.startsWith(prefix)) {
+                    messages.add(key.substring(prefix.length()));
+                    assertFalse(text.isBlank(), key);
+                }
+                assertFalse(text.contains("耐久") || text.contains("消耗")
+                        || text.contains("durability") || text.contains("cost"), key);
+            }
+            assertEquals(Set.of("short", "large", "stale", "scanning", "applying",
+                    "stopped", "changed", "denied"), messages, lang);
+        }
     }
 
     @Test void resinSurfacesAndFlowsAreInTheBlockAtlasAndAnimateInSync() throws IOException {

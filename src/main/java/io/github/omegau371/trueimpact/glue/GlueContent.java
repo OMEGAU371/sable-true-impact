@@ -3,9 +3,15 @@ package io.github.omegau371.trueimpact.glue;
 import java.util.List;
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.protocol.game.ClientboundSoundPacket;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.sounds.SoundEvent;
+import net.minecraft.sounds.SoundEvents;
+import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.InteractionResultHolder;
@@ -27,6 +33,7 @@ import net.minecraft.world.level.material.FlowingFluid;
 import net.minecraft.world.level.material.Fluid;
 import net.minecraft.world.level.material.MapColor;
 import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.Vec3;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.neoforge.event.BuildCreativeModeTabContentsEvent;
 import net.neoforged.neoforge.fluids.BaseFlowingFluid;
@@ -65,6 +72,7 @@ public final class GlueContent {
         ITEMS.register(bus);
         bus.addListener(GlueContent::populateTab);
         bus.addListener(GlueView::register);
+        bus.addListener(GlueSettings::register);
     }
 
     private static void populateTab(BuildCreativeModeTabContentsEvent event) {
@@ -87,8 +95,16 @@ public final class GlueContent {
     }
 
     private static final class TubeItem extends Item {
+        private static final ResourceLocation GLUE_SOUND = ResourceLocation.fromNamespaceAndPath("create", "slime_added");
+
         TubeItem(Properties properties) {
             super(properties);
+        }
+
+        // Match Super Glue's local positional cues without broadcasting them to bystanders.
+        private static void playAt(ServerPlayer player, Vec3 point, SoundEvent sound, float volume, float pitch) {
+            player.connection.send(new ClientboundSoundPacket(BuiltInRegistries.SOUND_EVENT.wrapAsHolder(sound),
+                    SoundSource.BLOCKS, point.x, point.y, point.z, volume, pitch, player.getRandom().nextLong()));
         }
 
         // Consume the first click before an interactive block can open its own menu.
@@ -96,9 +112,18 @@ public final class GlueContent {
         public InteractionResult onItemUseFirst(ItemStack stack, UseOnContext context) {
             Player player = context.getPlayer();
             if (player == null || this == EMPTY.get() && !player.isCreative()) return InteractionResult.PASS;
+            if (this == CREATIVE.get() && player.isCreative() && player.isShiftKeyDown())
+                return InteractionResult.sidedSuccess(context.getLevel().isClientSide);
             if (player instanceof ServerPlayer server) {
                 var hit = new BlockHitResult(context.getClickLocation(), context.getClickedFace(), context.getClickedPos(), false);
-                GlueTool.click(server, context.getHand(), hit);
+                String result = GlueTool.click(server, context.getHand(), hit);
+                boolean first = result.equals("started") || result.equals("creative_start");
+                if (first || result.equals("applied") || result.equals("applying")) {
+                    var point = GlueContact.worldCenter(server.serverLevel(), hit.getBlockPos());
+                    var slime = BuiltInRegistries.SOUND_EVENT.getOptional(GLUE_SOUND).orElse(SoundEvents.SLIME_BLOCK_PLACE);
+                    playAt(server, point, slime, .5f, first ? .85f : .95f);
+                    playAt(server, point, SoundEvents.ITEM_FRAME_ADD_ITEM, .75f, 1);
+                }
             }
             // Holding RMB must not turn the first point into an automatic confirmation.
             if (player.getItemInHand(context.getHand()) == stack) player.startUsingItem(context.getHand());
@@ -114,7 +139,9 @@ public final class GlueContent {
         public InteractionResultHolder<ItemStack> use(Level level, Player player, InteractionHand hand) {
             ItemStack stack = player.getItemInHand(hand);
             if (this == EMPTY.get() && !player.isCreative()) return InteractionResultHolder.pass(stack);
-            if (player instanceof ServerPlayer server) GlueTool.cancel(server);
+            if (this == CREATIVE.get() && player.isCreative() && player.isShiftKeyDown())
+                return InteractionResultHolder.sidedSuccess(stack, level.isClientSide);
+            if (player instanceof ServerPlayer server) GlueTool.cancel(server, hand);
             player.startUsingItem(hand);
             return InteractionResultHolder.sidedSuccess(stack, level.isClientSide);
         }
@@ -122,7 +149,12 @@ public final class GlueContent {
         @Override
         public void appendHoverText(ItemStack stack, TooltipContext context, List<Component> lines, TooltipFlag flag) {
             lines.add(Component.translatable(getDescriptionId() + ".tooltip").withStyle(ChatFormatting.GRAY));
-            if (this != EMPTY.get()) {
+            if (this == CREATIVE.get()) {
+                var rule = GlueSettings.read(stack);
+                lines.add(Component.translatable("tooltip.true_impact.glue.rule",
+                        rule.unlimited() ? "∞" : rule.joules() + " J", Integer.bitCount(rule.mask()))
+                        .withStyle(ChatFormatting.LIGHT_PURPLE));
+            } else if (this != EMPTY.get()) {
                 lines.add(Component.translatable("tooltip.true_impact.glue.preview").withStyle(ChatFormatting.DARK_GRAY));
             }
         }

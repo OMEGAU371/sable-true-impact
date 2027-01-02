@@ -10,6 +10,7 @@ import io.github.omegau371.trueimpact.damage.ImpactRuntimeConfig.StaticStress;
 import io.github.omegau371.trueimpact.damage.SublevelDamageAccumulator;
 import io.github.omegau371.trueimpact.damage.SublevelDamageAccumulator.AccKey;
 import io.github.omegau371.trueimpact.diagnostic.ImpactPerformance;
+import io.github.omegau371.trueimpact.glue.GlueRule;
 import io.github.omegau371.trueimpact.storage.GlueStore;
 import io.github.omegau371.trueimpact.stress.SupportStress;
 import io.github.omegau371.trueimpact.stress.SustainedLoad;
@@ -195,7 +196,8 @@ public final class StaticStressSystem {
       BlockPos target = plot.getCenterBlock().offset(cell.x(), cell.y(), cell.z());
       var state = level.getBlockState(target);
       var material = DisguisedMaterialResolver.resolve(level, target, state);
-      if (state.isAir() || GlueStore.protectedAt(level, target) || state.getDestroySpeed(level, target) < 0 || material.getDestroySpeed(level, target) < 0
+      if (state.isAir() || GlueStore.protectedAt(level, target, GlueRule.WEIGHT, 0)
+            || state.getDestroySpeed(level, target) < 0 || material.getDestroySpeed(level, target) < 0
             || !(cell.capacityJ() > 0) || !Double.isFinite(cell.capacityJ())) {
          h.reset(body);
          return 0;

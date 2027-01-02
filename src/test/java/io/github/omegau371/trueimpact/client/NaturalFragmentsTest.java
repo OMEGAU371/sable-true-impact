@@ -13,6 +13,22 @@ import static org.junit.jupiter.api.Assertions.*;
 class NaturalFragmentsTest {
    private static final DeviceState EMPTY = DeviceState.EMPTY;
 
+   @Test void fastFruitBreaksStayWetAndTinyGrantsStillShowSeedsAndPulp() {
+      for (String path : new String[]{"melon", "pumpkin"}) {
+         assertTrue(fleshy(path));
+         var row = new HashSet<DebrisKind>();
+         for (int cell = -5; cell < -2; cell++) row.add(burstPiece(path, EMPTY, 0, 1, cell));
+         assertEquals(Set.of(NAT_RIND, NAT_PULP, NAT_SEED), row);
+         for (int i = 0; i < 5; i++) assertSame(piece(path, EMPTY, i), burstPiece(path, EMPTY, i, 5, 2));
+      }
+      assertTrue(fleshy("carved_pumpkin"));
+      assertTrue(fleshy("cactus"));
+      assertFalse(fleshy("bone_block"));
+      assertFalse(fleshy("dead_bush"));
+      assertSame(NAT_RIND, burstPiece("carved_pumpkin", EMPTY, 0, 1, 2));
+      assertNotEquals(tint("melon", EMPTY, NAT_PULP, 0), tint("pumpkin", EMPTY, NAT_PULP, 0));
+   }
+
    @Test void allNaturalBlocksHaveSpecificDebrisEvenAtOneSlot() {
       Set<String> paths = new HashSet<>(Arrays.asList("""
          acacia_sapling allium attached_melon_stem attached_pumpkin_stem azalea azure_bluet bamboo

@@ -69,7 +69,12 @@ public final class VoxelContactCallback implements BlockSubLevelCollisionCallbac
 
    @Override
    public CollisionResult sable$onCollision(BlockPos pos, BlockPos otherPos, Vector3d point, double speed) {
-      CollisionResult result = this.delegate != null ? this.delegate.sable$onCollision(pos, otherPos, point, speed) : CollisionResult.NONE;
+      // Sable's own fragile callback mutates the voxel collider while Rapier is
+      // still solving it. Never replace a third-party callback or a subclass.
+      CollisionResult result = delegate == null ? CollisionResult.NONE
+         : delegate == dev.ryanhcode.sable.physics.callback.FragileBlockCallback.INSTANCE
+            ? FragileContacts.capture(pos, point, speed)
+            : delegate.sable$onCollision(pos, otherPos, point, speed);
       if (result.removeCollision()) return result;
       boolean posLooksWorld = !TrueImpactBlockCallbackRegistry.isPlotSide(pos.getX(), pos.getZ());
       SableVictimCapture.captureCallbackBlock(blockId, pos.getX(), pos.getY(), pos.getZ(), posLooksWorld);

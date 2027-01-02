@@ -167,6 +167,7 @@ tasks.named('jar') {
     // via neoForge.runs (loaded straight from sourceSets.main, not this JAR) — see line ~52/57/70.
     // A packaged JAR never has that system property set, so shipping them is dead weight.
     exclude 'io/github/omegau371/trueimpact/gametest/**', 'io/github/omegau371/trueimpact/mixin/TestOriginMixin.class'
+    exclude 'io/github/omegau371/trueimpact/sable/FragileContactGameTest.class'
 }
 
 // ── Deploy task ───────────────────────────────────────────────────────────────
@@ -302,7 +303,7 @@ def maskSource = layout.projectDirectory.dir('src/main/resources/assets/true_imp
 def maskOutput = layout.buildDirectory.dir('generated/resources/materialMasks')
 def makeMaterialMasks = tasks.register('makeMaterialMasks') {
     def sprites = maskSource.asFileTree.matching {
-        include 'impact/sand_*.png', 'impact/rock_*.png', 'impact/powder_*.png'
+        include 'impact/sand_*.png', 'impact/rock_*.png', 'impact/powder_*.png', 'impact/spark_glow.png'
         ['brick', 'rubble', 'gel_cube', 'gel_bit', 'mas_sand', 'mas_fines'].each { name ->
             include "impact/debris/${name}.png"
         }

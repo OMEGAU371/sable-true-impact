@@ -1,13 +1,19 @@
 package io.github.omegau371.trueimpact.glue;
 
+import java.nio.ByteBuffer;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.util.List;
 
 /** An immutable quote. Equality includes the old coating on every actual contact, not just totals. */
-record GluePlan(int tube, boolean creative, boolean replace, int remaining, List<Face> contacts) {
-    static final int MAX_SIDE = 16;
-    static final int MAX_BLOCKS = 512;
+record GluePlan(int tube, boolean creative, boolean replace, int remaining, List<Face> contacts, GlueRule rule) {
+    static final int BATCH = 4096;
 
-    record Face(long pos, int direction, int previous, int firstState, int secondState) {}
+    record Face(long pos, int direction, int previous, int firstState, int secondState, GlueRule previousRule) {
+        Face(long pos, int direction, int previous, int firstState, int secondState) {
+            this(pos, direction, previous, firstState, secondState, GlueRule.DEFAULT);
+        }
+    }
     record Counts(int added, int replaced, int skipped, int cost) {
         int changes() { return added + replaced; }
     }
@@ -16,9 +22,46 @@ record GluePlan(int tube, boolean creative, boolean replace, int remaining, List
         contacts = List.copyOf(contacts);
     }
 
-    static boolean fits(long x, long y, long z) {
-        return x > 0 && x <= MAX_SIDE && y > 0 && y <= MAX_SIDE && z > 0 && z <= MAX_SIDE
-                && x * y * z <= MAX_BLOCKS;
+    GluePlan(int tube, boolean creative, boolean replace, int remaining, List<Face> contacts) {
+        this(tube, creative, replace, remaining, contacts, GlueRule.DEFAULT);
+    }
+
+    /** A fixed-size receipt for streamed boxes. Encode each field, including the full
+     * thresholds, before hashing. List.hashCode() can cancel edits to adjacent faces. */
+    byte[] receipt() {
+        MessageDigest digest;
+        try {
+            digest = MessageDigest.getInstance("SHA-256");
+        } catch (NoSuchAlgorithmException e) {
+            throw new AssertionError(e);
+        }
+        var bytes = ByteBuffer.allocate(40);
+        bytes.putInt(tube).put((byte) (creative ? 1 : 0)).put((byte) (replace ? 1 : 0))
+                .putInt(remaining).putInt(contacts.size());
+        putRule(bytes, rule);
+        digest.update(bytes.flip());
+        for (var face : contacts) {
+            bytes.clear().putLong(face.pos).putInt(face.direction).putInt(face.previous)
+                    .putInt(face.firstState).putInt(face.secondState);
+            putRule(bytes, face.previousRule);
+            digest.update(bytes.flip());
+        }
+        return digest.digest();
+    }
+
+    private static void putRule(ByteBuffer bytes, GlueRule rule) {
+        bytes.put((byte) (rule.unlimited() ? 1 : 0)).putLong(rule.joules()).putInt(rule.mask());
+    }
+
+    static boolean fits(int tube, long x, long y, long z) {
+        if (x <= 0 || y <= 0 || z <= 0) return false;
+        long limit = switch (tube) {
+            case 1 -> 9;
+            case 2 -> 16;
+            case 0, 3 -> Integer.MAX_VALUE;
+            default -> 0;
+        };
+        return x <= limit && y <= limit && z <= limit;
     }
 
     static boolean allowed(int tube, boolean creative) {
@@ -27,7 +70,8 @@ record GluePlan(int tube, boolean creative, boolean replace, int remaining, List
 
     boolean changes(Face face) {
         int old = face.previous;
-        if (!allowed(tube, creative) || old == tube || old == 3 && !creative) return false;
+        if (!allowed(tube, creative) || old == 3 && !creative) return false;
+        if (old == tube) return tube == 3 && !rule.equals(face.previousRule);
         return old == 0 || replace || tube == 0;
     }
 
@@ -40,7 +84,7 @@ record GluePlan(int tube, boolean creative, boolean replace, int remaining, List
             else replaced++;
         }
         int total = added + replaced;
-        return new Counts(added, replaced, contacts.size() - total, creative ? 0 : total);
+        return new Counts(added, replaced, contacts.size() - total, creative || total == 0 ? 0 : 1);
     }
 
     String status() {

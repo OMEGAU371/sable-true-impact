@@ -4,6 +4,7 @@ import dev.ryanhcode.sable.sublevel.ServerSubLevel;
 import io.github.omegau371.trueimpact.damage.DeferredSublevelDamageEvent;
 import io.github.omegau371.trueimpact.damage.DisguisedMaterialResolver;
 import io.github.omegau371.trueimpact.damage.ImpactRuntimeConfig;
+import io.github.omegau371.trueimpact.glue.GlueRule;
 import io.github.omegau371.trueimpact.network.ImpactBurst;
 import io.github.omegau371.trueimpact.network.ImpactFeedback;
 import net.minecraft.core.BlockPos;
@@ -33,15 +34,25 @@ public final class SableFeedback {
         }
     }
 
-    public static void clear() { ContactMotion.clear(); }
+    public static void finishFragile() { FragileContacts.apply(); }
+
+    public static void clear() {
+        ContactMotion.clear();
+        FragileContacts.clear();
+    }
 
     public static boolean destroy(ServerLevel level, ServerSubLevel body, BlockPos abs, BlockState material,
                                   DeferredSublevelDamageEvent hit, double energy, int flags) {
+        return destroy(level, body, abs, material, hit, energy, flags, GlueRule.DIRECT, energy);
+    }
+
+    public static boolean destroy(ServerLevel level, ServerSubLevel body, BlockPos abs, BlockState material,
+                                  DeferredSublevelDamageEvent hit, double energy, int flags, int type, double incidentJ) {
         if (hit != null && hit.fastImpact() && (flags & ImpactBurst.SHEAR) == 0) flags |= ImpactBurst.FAST_IMPACT;
         boolean removed = io.github.omegau371.trueimpact.network.ImpactBreak.destroy(level, abs, material,
             DamageBodies.worldCenter(body, abs), hit == null ? null : hit.motion(),
             hit == null ? 0 : -hit.impactDirX(), hit == null ? 1 : -hit.impactDirY(),
-            hit == null ? 0 : -hit.impactDirZ(), energy, flags, local -> {
+            hit == null ? 0 : -hit.impactDirZ(), energy, flags, type, incidentJ, local -> {
                 var v = body.logicalPose().transformNormal(new org.joml.Vector3d(local.x, local.y, local.z));
                 return new Vec3(v.x(), v.y(), v.z());
             });

@@ -16,16 +16,32 @@ public record GlueView(ResourceLocation dimension, int tube, BlockPos anchor, bo
                        String status, int added, int replaced, int skipped, int cost,
                        List<Mark> marks) implements CustomPacketPayload {
     static final int NEARBY = 192;
-    private static final int LIMIT = NEARBY + 3 * GluePlan.MAX_BLOCKS;
+    private static final int LIMIT = NEARBY + 1536; // Accept legacy snapshots. New boxes only need totals.
     static final Type<GlueView> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath("true_impact", "glue_view"));
     private static final StreamCodec<RegistryFriendlyByteBuf, GlueView> CODEC =
             StreamCodec.ofMember(GlueView::write, GlueView::read);
 
     public record Mark(BlockPos pos, Direction face, int kind, boolean pending) {}
 
-    public static boolean fits(BlockPos start, BlockPos end) {
-        return GluePlan.fits(Math.abs((long) start.getX() - end.getX()) + 1,
+    // The signed aim byte normally identifies a hovered seam. While selecting,
+    // legacy clients treat all negative values as "no seam" and send -1.
+    static int encodeFace(Direction face) {
+        return face == null ? -1 : -2 - face.get3DDataValue();
+    }
+
+    public Direction anchorFace() {
+        return anchor != null && aimed >= -7 && aimed <= -2 ? Direction.from3DDataValue(-2 - aimed) : null;
+    }
+
+    public static boolean fits(int tube, BlockPos start, BlockPos end) {
+        return GluePlan.fits(tube, Math.abs((long) start.getX() - end.getX()) + 1,
                 Math.abs((long) start.getY() - end.getY()) + 1, Math.abs((long) start.getZ() - end.getZ()) + 1);
+    }
+
+    public static boolean batched(BlockPos start, BlockPos end) {
+        long budget = GluePlan.BATCH / (Math.abs((long) start.getX() - end.getX()) + 1);
+        budget /= Math.abs((long) start.getY() - end.getY()) + 1;
+        return Math.abs((long) start.getZ() - end.getZ()) + 1 > budget;
     }
 
     public GlueView {

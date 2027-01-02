@@ -13,6 +13,14 @@ public final class Penetration {
          && structure + terrain + cost <= budget;
    }
 
+   /** Work incident on a projected footprint, for glue checks only. Each occupied column
+    * has one share. A striker cell can span several columns, a terrain cell only one. */
+   public static double incident(double budget, int columns, int covered, double priorInColumn, double remaining) {
+      if (columns <= 0 || covered <= 0 || !(budget > 0) || !(remaining > 0)) return 0;
+      double share = budget * Math.min(covered,columns) / columns;
+      return Math.clamp(share - priorInColumn, 0, remaining);
+   }
+
    public static Path approach(RigidMotion start, double nx, double ny, double nz) {
       if (start == null) return null;
       double norm = Math.sqrt(nx * nx + ny * ny + nz * nz);

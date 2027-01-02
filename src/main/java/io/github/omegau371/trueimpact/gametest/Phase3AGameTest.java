@@ -12,6 +12,7 @@ import io.github.omegau371.trueimpact.damage.ImpactRuntimeConfig;
 import io.github.omegau371.trueimpact.damage.MaterialThresholdProfile;
 import io.github.omegau371.trueimpact.damage.SublevelDamageAccumulator;
 import io.github.omegau371.trueimpact.sable.SableImpactCapture;
+import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.world.level.block.Blocks;
@@ -24,7 +25,7 @@ import org.joml.Vector3d;
  *
  * Run with: .\gradlew.bat runGameTestServer
  *
- * Template: sable:physicstest.gravity — Sable's built-in flat platform (stone floor + open space).
+ * Template: sable:physicstest.gravity — Sable's red and white wool platform with open space.
  *
  * Basic correctness:
  *   highImpact_sublevelBlockBreaks   — v=-120 m/s stone → block destroyed
@@ -33,7 +34,8 @@ import org.joml.Vector3d;
  *
  * Material threshold differentiation:
  *   materialBoundary_glassBrakes_stoneDoesNot  — v=-20 m/s: glass breaks (BRITTLE ~50J, mass 1.0kpg), stone survives (STONE ~490J, mass 2.0kpg)
- *   materialBoundary_ironBreaks_obsidianDoesNot — v=-60 m/s: iron_block breaks (METAL 1800J), obsidian survives (HIGH_STRENGTH 7500J)
+ *   materialBoundary_ironBreaks_obsidianDoesNot — v=-60 m/s on bedrock: iron breaks, obsidian survives
+ *   materialBoundary_woolYieldsUnderIron        — v=-60 m/s on wool: the floor breaks, iron survives
  *
  * Per-sublevel tracking (proves the multi-sublevel fix):
  *   multiSublevel_allBreakSimultaneously       — 3 stones at v=-120 m/s, all must break independently
@@ -210,18 +212,17 @@ private static void applyVelocity(ServerSubLevel sl, double vy) {
 
     // ── Material boundary: iron_block breaks, obsidian survives ──────────────
     //
-    // At -60 m/s (total ≈ -70 m/s after gravity):
-    //   iron_block kImpact ≈ 4500 J  > 1800 J (METAL)        → should break
-    //   obsidian   kImpact ≈ 1060 J  < 7500 J (HIGH_STRENGTH) → should survive
-    //
-    // Iron is ~4.25× heavier than stone in Sable (real density model), so
-    // iron kImpact at this velocity far exceeds the METAL 1800 J threshold.
-    // Obsidian (stone-like density) stays well below the HIGH_STRENGTH 7500 J limit.
-    // This proves the METAL → HIGH_STRENGTH threshold ladder is enforced correctly.
+    // The template floor is at y=0 in the NBT, one block above the GameTest origin.
+    // Use the same non-yielding surface under both loads to isolate striker strength.
 
     @GameTest(batch = "ti_structures", templateNamespace = TEMPLATE_NS, template = TEMPLATE, timeoutTicks = TIMEOUT)
     public static void materialBoundary_ironBreaks_obsidianDoesNot(GameTestHelper helper) {
         ImpactRuntimeConfig.ENABLE_BLOCK_BREAKING = true;
+        for (int x = 0; x < 5; x++) {
+            for (int z = 0; z < 5; z++) {
+                helper.setBlock(new BlockPos(x, 1, z), Blocks.BEDROCK.defaultBlockState());
+            }
+        }
 
         ServerSubLevelContainer container = (ServerSubLevelContainer)
                 SubLevelContainer.getContainer(helper.getLevel());
@@ -242,8 +243,31 @@ private static void applyVelocity(ServerSubLevel sl, double vy) {
                 boolean ironBroke     = hasBroken(slIron);
                 boolean obsidianBroke = hasBroken(slObsidian);
                 TrueImpactMod.LOGGER.info("[TI3A-BOUNDARY] iron={} obsidian={}", ironBroke, obsidianBroke);
-                if (!ironBroke)     helper.fail("iron_block should break at -60 m/s (METAL 1800 J) but didn't");
-                if (obsidianBroke)  helper.fail("obsidian should NOT break at -60 m/s (HIGH_STRENGTH 7500 J) but did");
+                if (!ironBroke)     helper.fail("iron_block should break on bedrock at -60 m/s");
+                if (obsidianBroke)  helper.fail("obsidian should survive bedrock at -60 m/s");
+            })
+            .thenSucceed();
+    }
+
+    @GameTest(batch = "ti_structures", templateNamespace = TEMPLATE_NS, template = TEMPLATE, timeoutTicks = TIMEOUT)
+    public static void materialBoundary_woolYieldsUnderIron(GameTestHelper helper) {
+        ImpactRuntimeConfig.ENABLE_BLOCK_BREAKING = true;
+        BlockPos target = new BlockPos(1, 1, 1);
+        if (!helper.getBlockState(target).is(Blocks.WHITE_WOOL)) {
+            helper.fail("Expected the original white wool directly below the iron block");
+        }
+        ServerSubLevelContainer container = SubLevelContainer.getContainer(helper.getLevel());
+        ServerSubLevel iron = SableTestHelper.spawnSingleBlockSubLevel(container,
+                SableTestHelper.absolutePosition(helper, new Vector3d(1.5, 6.5, 1.5)),
+                Blocks.IRON_BLOCK.defaultBlockState());
+        helper.startSequence()
+            .thenExecuteAfter(5, () -> applyVelocity(iron, -60.0))
+            .thenExecuteAfter(70, () -> {
+                boolean floorBroke = helper.getBlockState(target).isAir();
+                boolean ironBroke = hasBroken(iron);
+                TrueImpactMod.LOGGER.info("[TI3A-WOOL] wool={} iron={}", floorBroke, ironBroke);
+                if (!floorBroke) helper.fail("The -60 m/s iron block should break the wool directly below it");
+                if (ironBroke || iron.isRemoved()) helper.fail("The iron block should survive the yielding floor");
             })
             .thenSucceed();
     }

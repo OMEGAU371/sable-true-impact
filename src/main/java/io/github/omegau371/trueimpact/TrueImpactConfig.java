@@ -17,6 +17,7 @@ import net.neoforged.neoforge.common.ModConfigSpec.IntValue;
 
 public final class TrueImpactConfig {
    public static final ModConfigSpec SPEC;
+   public static final ModConfigSpec.LongValue GLUE_MIN_J, GLUE_MAX_J;
    public static final EnumValue<ModeOption> GAMEPLAY_MODE;
    public static final EnumValue<FailurePriority> FAILURE_PRIORITY;
    public static final BooleanValue ENABLE_DRIVING_PROTECTION;
@@ -596,6 +597,13 @@ public final class TrueImpactConfig {
          )
          .define("physicsStructureDamageVerbose", false);
       b.pop();
+      b.pop();
+      b.comment("Finite immunity thresholds available on new creative glue applications, in joules.")
+         .push("creativeGlue");
+      GLUE_MIN_J = b.comment("Weakest finite setting. Existing coatings keep their saved thresholds.")
+         .defineInRange("minJoules", 100L, 1L, 1_000_000_000_000L);
+      GLUE_MAX_J = b.comment("Strongest finite setting. Unlimited is a separate option.")
+         .defineInRange("maxJoules", 100_000_000L, 1L, 1_000_000_000_000L);
       b.pop();
       SPEC = b.build();
    }

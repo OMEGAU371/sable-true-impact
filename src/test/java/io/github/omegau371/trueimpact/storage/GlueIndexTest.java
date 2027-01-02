@@ -1,5 +1,6 @@
 package io.github.omegau371.trueimpact.storage;
 
+import io.github.omegau371.trueimpact.glue.GlueRule;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.Set;
@@ -25,7 +26,7 @@ class GlueIndexTest {
             assertEquals(0, index.get(high, axis));
         }
         var counts = new ArrayList<Integer>();
-        index.save((section, values) -> counts.add(values.length));
+        index.save((section, values, rules) -> counts.add(values.length));
         assertEquals(3, counts.size());
         assertTrue(counts.stream().allMatch(count -> count == 1));
     }
@@ -55,9 +56,10 @@ class GlueIndexTest {
         var far = CellAddress.at(DIM, null, 29_999_999, -64, -29_999_999);
         index.set(far, 2, 3);
         var restored = new GlueIndex(DIM);
-        index.save((key, faces) -> {
+        index.save((key, faces, rules) -> {
             assertEquals(DIM, key.dimension());
             assertEquals(key.body() == null ? 1 : 12288, faces.length);
+            assertEquals(0, rules.length);
             restored.restore(key.body(), key.x(), key.y(), key.z(), faces);
         });
         assertEquals(3, restored.get(far, 2));
@@ -91,6 +93,95 @@ class GlueIndexTest {
         index.destroy(body);
         index.set(earth, 0, 0);
         assertFalse(index.anyCreative());
+    }
+
+    @Test void customRulesAreKeyedByFaceAndSurviveReorderedSnapshots() {
+        var local = CellAddress.at(DIM, body, -1, -17, 15);
+        var full = new GlueRule(false, GlueRule.MAX_ENERGY, GlueRule.ALL);
+        var partial = new GlueRule(true, 0, GlueRule.SHOCK | GlueRule.WEIGHT);
+        var weakest = new GlueRule(false, 1, GlueRule.DIRECT);
+        var terrain = CellAddress.at(DIM, null, -1, -17, 15);
+        index.set(local, 0, 3, full);
+        index.set(local, 1, 3, partial);
+        index.set(local, 2, 3, weakest);
+        index.set(terrain, 0, 3, partial);
+        var reloaded = new GlueIndex(DIM);
+        index.save((key, faces, rules) -> {
+            assertEquals(faces.length, rules.length);
+            int first = faces[0];
+            faces[0] = faces[faces.length - 1];
+            faces[faces.length - 1] = first;
+            reloaded.restore(key.body(), key.x(), key.y(), key.z(), faces, rules);
+        });
+        assertEquals(full, reloaded.rule(local, 0));
+        assertEquals(partial, reloaded.rule(local, 1));
+        assertEquals(weakest, reloaded.rule(local, 2));
+        assertEquals(partial, reloaded.rule(terrain, 0));
+        assertTrue(reloaded.destroy(body));
+        assertEquals(GlueRule.DEFAULT, reloaded.rule(local, 1));
+        assertEquals(partial, reloaded.rule(terrain, 0));
+    }
+
+    @Test void repaintRollbackAndRemovalDoNotLeakRulesOrChangeCounts() {
+        var a = CellAddress.at(DIM, body, 15, 0, 0);
+        var b = CellAddress.at(DIM, body, 16, 0, 0);
+        var fromB = GlueIndex.lower(b, 0, false);
+        var old = new GlueRule(false, 100, GlueRule.DIRECT);
+        var next = new GlueRule(false, 100, GlueRule.SHEAR);
+        assertTrue(index.set(a, 0, 3, old));
+        assertFalse(index.set(fromB, 0, 3, old));
+        var saved = index.rule(fromB, 0);
+        assertTrue(index.set(fromB, 0, 3, next));
+        assertEquals(next, index.rule(a, 0));
+        assertTrue(index.set(a, 0, 3, saved));
+        assertEquals(old, index.rule(fromB, 0));
+        assertTrue(index.set(a, 0, 2, old));
+        assertEquals(GlueRule.DEFAULT, index.rule(fromB, 0));
+        assertFalse(index.anyCreative());
+        assertTrue(index.set(a, 0, 3, next));
+        assertTrue(index.set(a, 0, 3, GlueRule.DEFAULT));
+        index.save((key, faces, rules) -> assertEquals(0, rules.length));
+        assertTrue(index.set(a, 0, 0));
+        assertFalse(index.anyCreative());
+        assertTrue(index.bodies().isEmpty());
+    }
+
+    @Test void maximumPerChannelAndIndependentFlagsUseBothSidesOfSectionBoundaries() {
+        var left = CellAddress.at(DIM, body, -1, 0, 0);
+        var center = CellAddress.at(DIM, body, 0, 0, 0);
+        index.set(left, 0, 3, new GlueRule(false, 100, GlueRule.DIRECT | GlueRule.WEIGHT));
+        index.set(center, 2, 3, new GlueRule(false, 300, GlueRule.DIRECT | GlueRule.DETACH));
+        index.set(center, 1, 3, new GlueRule(true, 0, GlueRule.SHEAR));
+        assertTrue(index.protectedAt(body, 0, 0, 0, GlueRule.DIRECT, 300));
+        assertFalse(index.protectedAt(body, 0, 0, 0, GlueRule.DIRECT, 301));
+        assertTrue(index.protectedAt(body, 0, 0, 0, GlueRule.WEIGHT, 0));
+        assertTrue(index.protectedAt(body, 0, 0, 0, GlueRule.DETACH, 0));
+        assertTrue(index.protectedAt(body, 0, 1, 0, GlueRule.SHEAR, 1.0e20));
+        assertFalse(index.protectedAt(body, 0, 0, 0, GlueRule.SHOCK, 0));
+        assertFalse(index.protectedAt(body, -1, 0, 0, GlueRule.DIRECT, 300));
+        assertFalse(index.protectedAt(null, 0, 0, 0, GlueRule.DIRECT, 100));
+        index.set(center, 2, 0);
+        assertFalse(index.protectedAt(body, 0, 0, 0, GlueRule.DETACH, 0));
+        assertFalse(index.protectedAt(body, 0, 0, 0, GlueRule.DIRECT, 101));
+        assertTrue(index.protectedAt(body, 0, 0, 0, GlueRule.DIRECT, 100));
+    }
+
+    @Test void oldSavesAndInvalidRulesCannotMintASeamOrMigrateToAnOrdinaryOne() {
+        var at = CellAddress.at(DIM, null, 0, 0, 0);
+        int[] faces = {3 << 14, 2 << 14 | 1 << 12};
+        index.restore(null, 0, 0, 0, faces);
+        assertEquals(GlueRule.DEFAULT, index.rule(at, 0));
+        assertTrue(index.protectedAt(null, 0, 0, 0, GlueRule.DIRECT, 1.0e20));
+        long direct = 1L << 14;
+        long valid = direct | 10L << 20;
+        index.restore(null, 0, 0, 0, faces, direct, valid | 1L << 19, 1L << 20,
+                direct | (GlueRule.MAX_ENERGY + 1) << 20, valid | 1L << 12, valid | 2L << 12, -1L);
+        assertEquals(GlueRule.DEFAULT, index.rule(at, 0));
+        assertEquals(GlueRule.DEFAULT, index.rule(at, 1));
+        assertEquals(GlueRule.DEFAULT, index.rule(at, 2));
+        assertEquals(2, index.get(at, 1));
+        assertEquals(0, index.get(at, 2));
+        index.save((key, oldFaces, rules) -> assertEquals(0, rules.length));
     }
 
     @Test void malformedStorageCannotAliasAnExistingSectionOrCreateProtection() {

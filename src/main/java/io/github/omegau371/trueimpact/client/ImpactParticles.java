@@ -18,6 +18,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.particle.ParticleRenderType;
 import net.minecraft.client.particle.TerrainParticle;
+import net.minecraft.client.particle.TextureSheetParticle;
 import net.minecraft.client.renderer.BiomeColors;
 import net.minecraft.client.renderer.LevelRenderer;
 import net.minecraft.client.renderer.LightTexture;
@@ -56,6 +57,7 @@ public final class ImpactParticles {
    });
 
    private static TextureAtlasSprite sparkGlow;
+   private static TextureAtlasSprite sculkGlow;
    private static final TextureAtlasSprite[] detailed = new TextureAtlasSprite[DebrisKind.values().length];
    private static final TextureAtlasSprite[] neutral = new TextureAtlasSprite[DebrisKind.values().length];
    private static final TextureAtlasSprite[] pieces = new TextureAtlasSprite[DebrisKind.values().length];
@@ -77,6 +79,8 @@ public final class ImpactParticles {
       }
       var glow = atlas.getSprite(ResourceLocation.fromNamespaceAndPath("true_impact", "impact/spark_glow"));
       sparkGlow = glow.contents().name().equals(MissingTextureAtlasSprite.getLocation()) ? null : glow;
+      var halo = atlas.getSprite(ResourceLocation.fromNamespaceAndPath("true_impact", "neutral/impact/spark_glow"));
+      sculkGlow = halo.contents().name().equals(MissingTextureAtlasSprite.getLocation()) ? null : halo;
       for (var kind : DebrisKind.values()) {
          var sprite = atlas.getSprite(ResourceLocation.fromNamespaceAndPath("true_impact", kind.texture));
          pieces[kind.ordinal()] = sprite.contents().name().equals(MissingTextureAtlasSprite.getLocation()) ? null : sprite;
@@ -105,6 +109,9 @@ public final class ImpactParticles {
    private final CherryPalette cherry = new CherryPalette();
    private final FractureDust.Budget rockBudget = new FractureDust.Budget();
    private final FractureDust.Budget woodBudget = new FractureDust.Budget();
+   private final FractureDust.Budget glassBudget = new FractureDust.Budget();
+   private final FractureDust.Budget sculkBudget = new FractureDust.Budget();
+   private int sculkMotes;
    private int souls;
    private TextureAtlasSprite lastGlass;
    private int glassColor;
@@ -216,6 +223,7 @@ public final class ImpactParticles {
       }
       boolean scrape = !broken && (b.flags() & ImpactBurst.SCRAPE) != 0;
       boolean moving = (b.flags() & ImpactBurst.MOVING) != 0;
+      boolean sculk = broken && !custom && !mining && SculkBloom.matches(id.getNamespace(), id.getPath());
       double distance = camera.distanceToSqr(b.x(), b.y(), b.z());
       double power = Math.min(1.0, Math.sqrt(b.energy() / 1800.0));
       boolean wire = broken && state.is(Blocks.REDSTONE_WIRE);
@@ -289,6 +297,7 @@ public final class ImpactParticles {
       var dir = machine.direction();
       var ejection = dir.lengthSqr() > 0 ? new FragmentMotion.Spray(new FragmentMotion(dir.x, dir.y, dir.z).unitOrUp()) : null;
       boolean dry = !mining && !custom && !liquid && !bare && !scrape && !cake && !wire && fire == null
+         && !(natural && NaturalFragments.fleshy(id.getPath()))
          && family != DebrisKind.Family.FOLIAGE && family != DebrisKind.Family.SLIME && family != DebrisKind.Family.HONEY
          && family != DebrisKind.Family.WATER && family != DebrisKind.Family.LAVA && ImpactBurst.drySolid(state);
       DustProfile profile = custom || mining || scrape ? null : redstone ? DustProfile.REDSTONE : metal ? null : ImpactDust.profile(state);
@@ -302,13 +311,19 @@ public final class ImpactParticles {
          profile = DustProfile.ROCK;
       }
       if (!broken) profile = dry ? DustProfile.FINES : null;
+      else if (sculk) profile = DustProfile.FINES;
       else if (dry && profile == null) profile = DustProfile.FINES;
-      boolean gentle = !collapse && FractureDust.gentle(profile, broken, (b.flags() & ImpactBurst.FAST_IMPACT) != 0, b.energy());
+      boolean fast = (b.flags() & ImpactBurst.FAST_IMPACT) != 0;
+      boolean gentle = !collapse && FractureDust.gentle(profile, broken, fast, b.energy());
       double scale = profile == null || gentle || profile == DustProfile.WOOD ? 0 : ImpactCloud.scale(b, events, redstone);
       if (collapse && profile == DustProfile.DIRT && !moving) scale = Math.max(0.65, scale);
       if (profile == DustProfile.POWDER && !gentle) scale *= 0.52;
-      FractureDust plan = profile == null ? null : FractureDust.plan(profile, family, id.getPath(), material,
-         state.getBlock().defaultDestroyTime(), state.getBlock().getExplosionResistance(), b.energy(), scale);
+      FractureDust plan = profile == null ? null
+         : sculk ? new FractureDust(DustProfile.Size.MEDIUM, 0.18)
+         : broken && profile == DustProfile.FINES && family == DebrisKind.Family.GLASS
+            ? FractureDust.glass(fast, b.energy(), scale)
+            : FractureDust.plan(profile, family, id.getPath(), material,
+               state.getBlock().defaultDestroyTime(), state.getBlock().getExplosionResistance(), b.energy(), scale);
       if (plan == null && dry) {
          profile = DustProfile.FINES;
          plan = new FractureDust(DustProfile.Size.SMALL, 0);
@@ -316,7 +331,7 @@ public final class ImpactParticles {
       else if (gentle) plan = new FractureDust(DustProfile.Size.LARGE, plan.fraction());
       var lineOffset = wire ? normal.scaled(-0.5 + 1.0 / 32) : FragmentMotion.STILL;
       FragmentMotion face = FragmentMotion.STILL;
-      boolean partialSolid = dry && geometry != null && geometry.canSample() && !geometry.isCube();
+      boolean partialSolid = (dry || sculk) && geometry != null && geometry.canSample() && !geometry.isCube();
       if (profile != null) {
          // Terrain feedback uses the block centre. Moving and scrape contacts are already in world space.
          if (!wire && !moving && !scrape && !partialSolid) {
@@ -366,7 +381,8 @@ public final class ImpactParticles {
       int grains = 0;
       double crushed = 0;
       if (profile != null) {
-         var fines = profile == DustProfile.WOOD ? woodBudget : rockBudget;
+         var fines = sculk ? sculkBudget : profile == DustProfile.WOOD ? woodBudget
+            : family == DebrisKind.Family.GLASS ? glassBudget : rockBudget;
          int base = plan.amount(profile, fines, broken, gentle, count, extra, secondary, scale, collapse, events.size());
          if (dry && broken && profile != DustProfile.SNOW) {
             var strength = profile == DustProfile.WOOD ? MaterialClass.WOOD : metal ? MaterialClass.METAL : material;
@@ -388,6 +404,11 @@ public final class ImpactParticles {
       } else {
          count += extra;
       }
+      // The first soil fragment supplies the material colour. Keep it even at low density.
+      boolean soulSoil = !custom && SoulFlight.fromSoil(id.getNamespace(), id.getPath(), broken, count - effects, souls)
+         && pieces[DebrisKind.SOUL.ordinal()] != null;
+      var moteSprite = pieces[DebrisKind.SPARK.ordinal()];
+      int motes = sculk && moteSprite != null ? SculkBloom.motes(count - effects, sculkMotes, device != null) : 0;
       int seed = extra > 0 ? random.nextInt(64) : 0;
       boolean clothOrPaper = family == DebrisKind.Family.CARDBOARD || family == DebrisKind.Family.BOUND_BOARD
          || family == DebrisKind.Family.SAIL || family == DebrisKind.Family.ENVELOPE
@@ -444,13 +465,16 @@ public final class ImpactParticles {
          }
          powderColor = sampleColor(texture, 16, true, grains > 0 ? gritTexels : null);
          if (powderColor == -1) powderColor = 0xbabfc4;
+         if (sculk) powderColor = SculkBloom.mist(powderColor);
       }
       for (int i = 0; i < count; i++) {
          // The first dust frame lies on the tangent plane. Only chips get an outward offset.
          boolean plume = i >= count - puffs;
          DebrisKind kind = i >= count - effects || style == Style.VANILLA || (chain && !broken) ? null
+            : soulSoil && i == 1 ? DebrisKind.SOUL
             : hardware ? HardwareFragments.piece(id.getPath(), properties, i)
-            : natural ? NaturalFragments.piece(id.getPath(), properties, i)
+            : natural ? NaturalFragments.burstPiece(id.getPath(), properties, i, count - effects - grains,
+               position.getX() + position.getY() + position.getZ())
             : masonry ? MasonryFragments.piece(id.getPath(), properties, i)
             : device == null ? family.piece(id.getPath(), i) : device.piece(i);
          if (kind == DebrisKind.UTIL_CINDER && fire != null && fire.kind() == FireSource.Kind.CANDLE) {
@@ -479,11 +503,18 @@ public final class ImpactParticles {
          else offset = rotaryPart ? rotor.offset(random) : launch.sample(FragmentMotion.STILL, 0.14, plume ? 0 : 0.14, random);
          double x = b.x() + offset.x(), y = b.y() + offset.y(), z = b.z() + offset.z();
          if (i < count - effects) {
+            if (i >= count - effects - motes) {
+               var v = options.launch(source, basis.sample(source, 0.16 + power * 0.1, 0.11, random), normal);
+               mc.particleEngine.add(new SculkMote(level, x, y, z, v, moteSprite, sculkGlow, options, FRAGMENTS));
+               sculkMotes++;
+               chips++;
+               continue;
+            }
             var origin = source;
             if (family == DebrisKind.Family.BELT && kind == DebrisKind.RUBBER_STRIP) {
                origin = new FragmentMotion(source.x() + machine.belt().x, source.y() + machine.belt().y, source.z() + machine.belt().z);
             }
-            if (i >= count - effects - grains) {
+            if (i >= count - effects - grains && !(soulSoil && i == 1)) {
                // Retain the original part's motion, but sample one visible texel of the block.
                if (gritTexels.size == 0) continue;
                if (rotaryPart) origin = rotor.inherit(origin, offset);
@@ -499,9 +530,14 @@ public final class ImpactParticles {
             double chipSpray = !rotaryPart && kind != null && kind.floats() && !clothOrPaper
                && family != DebrisKind.Family.SNOW && family != DebrisKind.Family.FOLIAGE
                ? spray * 1.55 : spray;
+            boolean struck = broken && fast && !mining && !liquid && !wire && !rotaryPart && launch == basis
+               && (b.flags() & ImpactBurst.SHEAR) == 0 && WallFilm.of(kind) == null
+               && kind != DebrisKind.SOUL && (kind == null || kind.weight > 0);
+            boolean ricochet = (collapse || struck) && moving && launch == basis && (i & 1) == 0;
             FragmentMotion velocity = rotaryPart ? rotor.launch(origin, offset, spray, random, options, axis)
-               : collapse && moving && launch == basis && (i & 1) == 0
+               : ricochet
                   ? launch.scatter(origin, chipSpray, random)
+                  : struck ? launch.impact(origin, chipSpray, power, random)
                   : launch.sample(origin, chipSpray, random);
             if (!rotaryPart && material == MaterialClass.WOOD && !moving && state.hasProperty(BlockStateProperties.AXIS)) {
                // A terrain log has a known world grain. Do not interpret a rotating plot's local axis as world space.
@@ -511,6 +547,18 @@ public final class ImpactParticles {
                   velocity.y() + grain.choose(0, split, 0), velocity.z() + grain.choose(0, 0, split));
             }
             if (!rotaryPart) velocity = options.launch(origin, velocity, axis);
+            if (kind == DebrisKind.SOUL) {
+               var sprite = pieces[kind.ordinal()];
+               if (broken && souls < 2 && sprite != null) {
+                  var flight = SoulFlight.launch(velocity, random.nextDouble() * Math.TAU);
+                  mc.particleEngine.add(new Soul(level, x, y, z, sprite, flight, options));
+                  lastChip = flight.step(0);
+                  souls++;
+                  chips++;
+                  continue;
+               }
+               kind = family == DebrisKind.Family.SCULK ? DebrisKind.SCULK_CHIP : null;
+            }
             var piecePhysics = WallFilm.of(kind) != null ? FragmentPhysics.LIQUID : physics;
             boolean hot = fire != null && fire.burnsWood() && (kind == DebrisKind.UTIL_CHAR
                || kind == DebrisKind.UTIL_CINDER || kind == DebrisKind.UTIL_SOUL_CINDER);
@@ -557,10 +605,6 @@ public final class ImpactParticles {
                      : mc.getBlockRenderer().getBlockModelShaper().getParticleIcon(cover.defaultBlockState()));
                } else color = dustColor(chip.dustSprite());
             }
-            if (kind == DebrisKind.SOUL) {
-               if (!broken || souls >= 2) kind = null;
-               else souls++;
-            }
             if (kind != null && pieces[kind.ordinal()] != null) {
                boolean pane = (kind == DebrisKind.SHARD || kind == DebrisKind.SLIVER) && family != DebrisKind.Family.GLASS;
                int rgb = kind == DebrisKind.WATER_DROP ? waterTint : pane ? 0xaad1d7 : color;
@@ -600,6 +644,9 @@ public final class ImpactParticles {
                   chip.delayRelease(origin);
                }
             }
+            // Spread only the local impulse over the first four ticks. Inherited linear
+            // and angular velocity are immediate, and contact cancels any residual kick.
+            if (struck && !ricochet && options.physics() && chip.release == null) chip.delayRelease(origin);
             if (composter) chip.crop(3);
             else if (!hot && volume != FragmentVolume.FULL) chip.crop(volume.pixels());
             mc.particleEngine.add(chip);
@@ -713,6 +760,50 @@ public final class ImpactParticles {
          if (g.isFinite()) return new FragmentMotion(g.x, g.y, g.z).scaled(1.0 / (20 * 20));
       }
       return new FragmentMotion(0, -0.04, 0);
+   }
+
+   /** Sculk wisps share the fragment budget but never enter the solid landing or burial path. */
+   private static final class Soul extends TextureSheetParticle {
+      private final SoulFlight flight;
+
+      Soul(ClientLevel level, double x, double y, double z, TextureAtlasSprite sprite,
+           SoulFlight flight, ParticleSettings settings) {
+         super(level, x, y, z);
+         this.flight = flight;
+         setSprite(sprite);
+         quadSize = DebrisKind.SOUL.halfWidth();
+         lifetime = settings.ticks(32 + random.nextInt(13));
+         hasPhysics = false;
+      }
+
+      @Override public Optional<ParticleGroup> getParticleGroup() { return FRAGMENTS; }
+      @Override public ParticleRenderType getRenderType() { return ParticleRenderType.PARTICLE_SHEET_TRANSLUCENT; }
+
+      @Override public void tick() {
+         xo = x;
+         yo = y;
+         zo = z;
+         oRoll = roll;
+         if (++age >= lifetime) {
+            remove();
+            return;
+         }
+         var v = flight.step(age - 1);
+         // Clip the drift at walls and ceilings without a bounce or a second Sable impulse.
+         var step = Entity.collideBoundingBox(null, new Vec3(v.x(), v.y(), v.z()), getBoundingBox(), level, List.of());
+         setPos(x + step.x, y + step.y, z + step.z);
+         roll = (float)Math.sin(flight.phase() + age * 0.19) * 0.16F;
+      }
+
+      @Override public void render(VertexConsumer out, Camera camera, float partialTick) {
+         setAlpha(SoulFlight.opacity((age + partialTick) / lifetime));
+         super.render(out, camera, partialTick);
+      }
+
+      @Override protected int getLightColor(float partialTick) {
+         int packed = super.getLightColor(partialTick);
+         return LightTexture.pack(Math.max(9, LightTexture.block(packed)), LightTexture.sky(packed));
+      }
    }
 
    /** A cooled coal is still a solid fragment, with the same contact and burial rules as other chips. */
@@ -970,7 +1061,7 @@ public final class ImpactParticles {
          restitution = physics.bounce(kind);
          airLoss = physics.airLoss(kind);
          quadSize = kind.halfWidth();
-         roll = oRoll = kind.snowflake() || kind == DebrisKind.SOUL ? 0 : random.nextFloat() * 6.2831855F;
+         roll = oRoll = kind.snowflake() ? 0 : random.nextFloat() * 6.2831855F;
          spin = (random.nextBoolean() ? 1 : -1) * kind.spin * (0.7F + random.nextFloat() * 0.6F);
          if (kind.devicePart) {
             setTint(rgb);
@@ -1021,13 +1112,11 @@ public final class ImpactParticles {
          int tint = switch (kind) {
             case TWIG -> 0x9d7246;
             case PAPER -> 0xffefcf;
-            case SOUL -> 0xffffff;
             default -> rgb;
          };
          float light = switch (kind) {
             case SPLINTER -> 0.94F;
             case BARK -> 0.82F;
-            case SOUL -> 1.0F;
             case SHARD, SLIVER -> 1.03F;
             case CRYSTAL -> 1.20F;
             case VALVE_ARC, SHAVING, SAIL_CORNER, CANVAS_STRIP, ENVELOPE_PATCH, FRAME_JOINT, COPPER_CURL,
@@ -1067,7 +1156,7 @@ public final class ImpactParticles {
                cropWidth = 1 / 16F;
                quadSize = cropWidth / 2;
             }
-         } else if (pixels < kind.pixels() && WallFilm.of(kind) == null && kind != DebrisKind.SOUL) {
+         } else if (pixels < kind.pixels() && WallFilm.of(kind) == null) {
             int start = (kind.pixels() - pixels) / 2;
             // The centre of a curled thread is a hole.
             if (pixels == 2 && (kind == DebrisKind.FIBRE || kind == DebrisKind.SHAVING)) start = 1;
@@ -1100,8 +1189,7 @@ public final class ImpactParticles {
             int glow = glow(partialTick);
             if (glow > LightTexture.block(packed)) return LightTexture.pack(glow, LightTexture.sky(packed));
          }
-         if (kind != DebrisKind.SOUL) return packed;
-         return LightTexture.pack(Math.max(9, LightTexture.block(packed)), LightTexture.sky(packed));
+         return packed;
       }
 
       @Override
@@ -1304,7 +1392,7 @@ public final class ImpactParticles {
          double weight = kind != null && kind.snowflake() ? 0.38
             : kind != null && kind.leaf ? 0.40
             : kind != null && kind.floats() ? 0.46 + kind.weight * 0.45
-            : kind != null && (kind.weight == 0 || kind == DebrisKind.SOUL || kind == DebrisKind.SPARK
+            : kind != null && (kind.weight == 0 || kind == DebrisKind.SPARK
             || WallFilm.of(kind) != null) ? kind.weight : 1;
          double dx = xd + acceleration.x() * weight;
          double dy = yd + acceleration.y() * weight;
@@ -1317,11 +1405,7 @@ public final class ImpactParticles {
             if (age >= 4) release = null;
          }
          if (kind != null) {
-            if (kind == DebrisKind.SOUL) {
-               // A short curl after the inherited impulse. The wisp still falls and collides.
-               if (age <= 24) dy += 0.021 * (1 - age / 25.0);
-               roll = (float)Math.sin(age * 0.20 + spin * 130) * 0.18F;
-            } else roll += spin;
+            roll += spin;
             if (kind.floats() && !onGround) {
                double sway = Math.sin(age * 0.38 + roll) * (0.023 - kind.weight * 0.05);
                dx += sway;
@@ -1341,7 +1425,7 @@ public final class ImpactParticles {
          double air = Math.max(kind != null && kind.floats() ? 0.895 : 0.78, 1 - (1 - shapeDrag) * lossScale);
          spin *= onGround ? 0.5F : 0.99F;
          if (hit && WallFilm.of(kind) == null) {
-            collideSolid(before, step, dx, dy, dz, air);
+            collideSolid(before, step, dx, dy, dz, air, weight);
             return;
          }
          setBoundingBox(before.move(step));
@@ -1463,7 +1547,7 @@ public final class ImpactParticles {
          return true;
       }
 
-      private void collideSolid(AABB before, Vec3 step, double dx, double dy, double dz, double air) {
+      private void collideSolid(AABB before, Vec3 step, double dx, double dy, double dz, double air, double weight) {
          // Reconstruct vanilla's clipped faces in order. The Y contact can be on a different
          // material from the one underneath the final position after a fast horizontal move.
          FragmentSurface sx = null, sy = null, sz = null;
@@ -1488,13 +1572,18 @@ public final class ImpactParticles {
          }
          setBoundingBox(before.move(step));
          setLocationFromBoundingbox();
-         xd = response(dx, acceleration.x(), air, sx, sy, sz);
-         yd = response(dy, acceleration.y(), air, sy, sx, sz);
-         zd = response(dz, acceleration.z(), air, sz, sx, sy);
+         // The rebound cutoff must use the same one-tick acceleration that produced the incoming speed.
+         xd = response(dx, acceleration.x() * weight, air, sx, sy, sz);
+         yd = response(dy, acceleration.y() * weight, air, sy, sx, sz);
+         zd = response(dz, acceleration.z() * weight, air, sz, sx, sy);
          // Continue vanilla clipping every tick while gliding, so a change of floor,
          // a ledge or a wall takes effect without a second motion simulation.
          if (onGround && yd == 0 && age <= timeout && !sy.glides(xd, zd)) {
-            settle();
+            // Losing the normal component does not cancel tangential motion. Keep air drag
+            // during the short skid, including for a source with zero surface friction.
+            xd *= air;
+            zd *= air;
+            if (!sy.skids(xd, zd)) settle();
          } else if (!onGround && (sx != null || sz != null)) {
             // A hard wall redirects translation, but one tick of contact is not a landing.
             if (FragmentLanding.applies(kind)) {

@@ -1,6 +1,7 @@
 package io.github.omegau371.trueimpact.stress;
 
 import io.github.omegau371.trueimpact.damage.MaterialThresholdProfile.MaterialClass;
+import io.github.omegau371.trueimpact.glue.GlueRule;
 import io.github.omegau371.trueimpact.stress.SupportStress.Cell;
 
 /** Local, positive-axis seam lookup. The bare cell's strength and existing damage are never rewritten. */
@@ -14,8 +15,13 @@ public interface JointReinforcement extends SupportStress.Reinforcement {
          || kind(x,y,z,2) == 3 || kind(x,y,z-1,2) == 3;
    }
 
+   /** A plain kind-only lookup represents the original fully protected creative coating. */
+   default boolean protectedAt(int x, int y, int z, int type, double incidentJ) {
+      return protectedAt(x,y,z);
+   }
+
    @Override default boolean protects(Cell cell) {
-      return protectedAt(cell.x(), cell.y(), cell.z());
+      return protectedAt(cell.x(), cell.y(), cell.z(), GlueRule.WEIGHT, 0);
    }
 
    /** Inspection reports actual forces and capacities even at locked endpoints. */

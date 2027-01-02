@@ -1,6 +1,7 @@
 package io.github.omegau371.trueimpact;
 
 import io.github.omegau371.trueimpact.storage.GlueStore;
+import io.github.omegau371.trueimpact.glue.GlueRule;
 
 import dev.ryanhcode.sable.api.sublevel.KinematicContraption;
 import io.github.omegau371.trueimpact.diagnostic.ImpactPerformance;
@@ -118,7 +119,7 @@ final class ContraptionDamage {
             }
 
             BlockPos anchor = getContraptionAnchor(entity);
-            if (anchor == null || !level.hasChunkAt(anchor) || GlueStore.protectedAt(level, anchor)) continue;
+            if (anchor == null || !level.hasChunkAt(anchor) || GlueStore.protectedAt(level, anchor, GlueRule.DIRECT, event.kImpact())) continue;
             BlockState state = level.getBlockState(anchor);
             if (state.isAir()) continue;
             var assembly = assemblies.computeIfAbsent(entity, e -> readAssembly(level, e));
@@ -189,7 +190,7 @@ final class ContraptionDamage {
 
          for (int dy = 0; dy >= -2; dy--) {
             BlockPos candidate = foot.offset(0, dy, 0);
-            if (GlueStore.protectedAt(level, candidate)) break;
+            if (GlueStore.protectedAt(level, candidate, GlueRule.DIRECT, kImpact)) break;
             BlockState trackState = level.getBlockState(candidate);
             if (!trackState.isAir()) {
                try {

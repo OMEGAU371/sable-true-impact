@@ -6,6 +6,7 @@ import dev.ryanhcode.sable.companion.math.BoundingBox3i;
 import dev.ryanhcode.sable.sublevel.storage.SubLevelRemovalReason;
 import dev.ryanhcode.sable.sublevel.storage.serialization.SubLevelSerializer;
 import io.github.omegau371.trueimpact.glue.GlueContact;
+import io.github.omegau371.trueimpact.glue.GlueRule;
 import io.github.omegau371.trueimpact.network.ImpactBreak;
 import io.github.omegau371.trueimpact.sable.DamageBodies;
 import io.github.omegau371.trueimpact.storage.GlueStore;
@@ -61,10 +62,12 @@ public final class GlueGameTest {
         var level = helper.getLevel();
         var container = SubLevelContainer.getContainer(level);
         var base = helper.absolutePos(new BlockPos(2, 7, 2));
-        var column = List.of(base, base.above(), base.above(2));
+        var column = List.of(base, base.above(), base.above(2), base.above(3));
+        var rule = new GlueRule(false, 2500, GlueRule.SHEAR | GlueRule.DETACH);
         for (var p : column) level.setBlock(p, Blocks.OAK_PLANKS.defaultBlockState(), 2);
         GlueStore.set(level, base, Direction.UP, 1);
         GlueStore.set(level, base.above(), Direction.UP, 2);
+        GlueStore.set(level, base.above(3), Direction.DOWN, 3, rule);
         var parent = SubLevelAssemblyHelper.assembleBlocks(level, base, column, BoundingBox3i.from(column));
         helper.runAfterDelay(2, () -> {
             try {
@@ -72,17 +75,27 @@ public final class GlueGameTest {
                         && GlueStore.getLocal(parent, 0, 1, 0, 1) == 2
                         && GlueStore.get(level, base, Direction.UP) == 0, "Assembly lost or copied a seam");
                 var middle = DamageBodies.plotPos(parent, 0, 1, 0);
-                var pair = List.of(middle.above(), middle);
-                var child = SubLevelAssemblyHelper.assembleBlocks(level, pair.getFirst(), pair, BoundingBox3i.from(pair));
+                helper.assertTrue(GlueStore.rule(level, middle.above(), Direction.UP).equals(rule)
+                        && GlueStore.rule(level, base.above(2), Direction.UP).equals(GlueRule.DEFAULT),
+                        "The rule did not follow the assembled seam");
+                var upper = List.of(middle.above(), middle, middle.above(2));
+                var child = SubLevelAssemblyHelper.assembleBlocks(level, upper.getFirst(), upper, BoundingBox3i.from(upper));
                 var uuid = DamageBodies.id(child);
                 try {
-                    helper.assertTrue(!GlueStore.any(parent) && GlueStore.getLocal(child, 0, -1, 0, 1) == 2,
+                    helper.assertTrue(!GlueStore.any(parent) && !GlueStore.anyCreative(parent)
+                            && GlueStore.getLocal(child, 0, -1, 0, 1) == 2
+                            && GlueStore.rule(level, DamageBodies.plotPos(child, 0, 1, 0), Direction.DOWN).equals(rule),
                             "Split bridged the gap or lost the internal joint");
                     var data = SubLevelSerializer.toData(child, List.of());
                     container.removeSubLevel(child, SubLevelRemovalReason.UNLOADED);
                     var reloaded = SubLevelSerializer.fullyLoad(level, data);
                     helper.assertTrue(reloaded != null && uuid.equals(DamageBodies.id(reloaded))
-                            && GlueStore.getLocal(reloaded, 0, -1, 0, 1) == 2, "Reload lost the joint");
+                            && GlueStore.getLocal(reloaded, 0, -1, 0, 1) == 2
+                            && GlueStore.protectedLocal(reloaded, 0, 1, 0, GlueRule.SHEAR, 2500)
+                            && !GlueStore.protectedLocal(reloaded, 0, 0, 0, GlueRule.SHEAR, 2501)
+                            && !GlueStore.protectedLocal(reloaded, 0, 0, 0, GlueRule.DIRECT, 100)
+                            && GlueStore.protectedLocal(reloaded, 0, 0, 0, GlueRule.DETACH, 0),
+                            "Reload lost the joint or its protection settings");
                 } finally {
                     var live = DamageBodies.byId(level, uuid);
                     if (live != null) container.removeSubLevel(live, SubLevelRemovalReason.REMOVED);
@@ -112,7 +125,18 @@ public final class GlueGameTest {
                 && GlueStore.get(level, to, Direction.NORTH) == 2
                 && GlueStore.get(level, to, Direction.EAST) == 0
                 && GlueStore.get(level, from, Direction.EAST) == 0, "Rotated face has the wrong axis");
-        GlueStore.set(level, to, Direction.NORTH, 0);
+        var rule = new GlueRule(true, 0, GlueRule.SHOCK | GlueRule.WEIGHT);
+        GlueStore.set(level, to, Direction.NORTH, 3, rule);
+        var reverse = GlueStore.capture(level, List.of(to, to.north()));
+        level.removeBlock(to, false);
+        level.setBlock(from, Blocks.OAK_PLANKS.defaultBlockState(), 2);
+        GlueStore.restore(level, reverse, pos -> from.east(to.getZ() - pos.getZ()));
+        helper.assertTrue(GlueStore.get(level, from, Direction.EAST) == 3
+                && GlueStore.rule(level, from.east(), Direction.WEST).equals(rule)
+                && GlueStore.rule(level, to, Direction.NORTH).equals(GlueRule.DEFAULT)
+                && GlueStore.protectedAt(level, from, GlueRule.SHOCK, 1e12)
+                && !GlueStore.protectedAt(level, from, GlueRule.DIRECT, 1), "Rotation lost the custom rule");
+        GlueStore.set(level, from, Direction.EAST, 0);
         helper.succeed();
     }
 }

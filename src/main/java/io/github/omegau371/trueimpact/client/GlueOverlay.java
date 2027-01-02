@@ -14,7 +14,6 @@ import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.renderer.RenderType;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
-import net.minecraft.network.chat.Component;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
@@ -26,7 +25,6 @@ import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
-import net.neoforged.neoforge.client.event.RenderGuiEvent;
 import net.neoforged.neoforge.client.event.RenderHighlightEvent;
 import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
 import org.joml.Quaternionf;
@@ -34,8 +32,6 @@ import org.joml.Quaternionf;
 @EventBusSubscriber(modid = "true_impact", value = Dist.CLIENT)
 public final class GlueOverlay {
     private static final int[] COLORS = {0xff8577, 0x89ccff, 0xffae62, 0xff6fe0};
-    private static final String[] NAMES = {"empty_glue_tube", "construction_glue",
-            "advanced_construction_glue", "creative_construction_glue"};
     private static GlueView view;
     private static final GlueMotion MOTION = new GlueMotion();
     private static CreateGluePreview create;
@@ -54,7 +50,11 @@ public final class GlueOverlay {
             checkedCreate = true;
         }
         if (view != null && (view.tube() != snapshot.tube() || !view.dimension().equals(snapshot.dimension()))) clear();
-        if (view == null || !Objects.equals(view.anchor(), snapshot.anchor())) MOTION.reset();
+        if (view == null || !Objects.equals(view.anchor(), snapshot.anchor())) {
+            MOTION.reset();
+            if (create != null && snapshot.anchor() != null)
+                create.firstPoint(Minecraft.getInstance(), snapshot.anchor(), snapshot.anchorFace());
+        }
         view = snapshot;
         expires = 50;
         // Two-corner selection has just one box, even when coating an existing region.
@@ -148,45 +148,6 @@ public final class GlueOverlay {
         }
     }
 
-    @SubscribeEvent
-    static void hud(RenderGuiEvent.Post event) {
-        var mc = Minecraft.getInstance();
-        if (view == null || mc.player == null || mc.options.hideGui || mc.screen != null) return;
-        var stack = mc.player.getMainHandItem();
-        if (GlueContent.kind(stack) != view.tube()) stack = mc.player.getOffhandItem();
-        if (GlueContent.kind(stack) != view.tube()) return;
-        var graphics = event.getGuiGraphics();
-        int x = graphics.guiWidth() / 2;
-        int y = graphics.guiHeight() - 84;
-        var remaining = mc.player.isCreative() ? "∞" : (stack.getMaxDamage() - stack.getDamageValue()) + "/" + stack.getMaxDamage();
-        var first = stack.getHoverName().copy().append("  " + remaining);
-        if (view.aimed() > 0 && view.aimed() != view.tube()) {
-            first.append("  ·  ").append(Component.translatable("item.true_impact." + NAMES[view.aimed()])
-                    .withColor(COLORS[view.aimed()]));
-        }
-        if (view.anchor() == null && (view.aimed() < 0 || view.aimed() == view.tube())) {
-            graphics.drawCenteredString(mc.font, first, x, y, COLORS[view.tube()]);
-            return;
-        }
-        var mode = view.tube() == 0 ? "clear" : view.aimed() > 0 || view.replace() ? "replace" : "fill";
-        var label = Component.translatable("hud.true_impact.glue." + mode);
-        var text = switch (view.status()) {
-            case "large", "denied" -> Component.translatable("message.true_impact.glue." + view.status());
-            case "idle" -> Component.translatable("hud.true_impact.glue.cancel");
-            default -> Component.translatable("hud.true_impact.glue.counts", label,
-                    view.added(), view.replaced(), view.skipped(), view.cost());
-        };
-        // Keep the crosshair and the entire selection clear. Leave the vanilla action bar below.
-        int color = view.status().equals("short") ? COLORS[0] : COLORS[view.tube()];
-        var line = first.copy().append("  ·  ").append(text);
-        if (mc.font.width(line) + 8 <= graphics.guiWidth()) {
-            graphics.drawCenteredString(mc.font, line, x, y, color);
-        } else {
-            graphics.drawCenteredString(mc.font, first, x, y - 11, COLORS[view.tube()]);
-            graphics.drawCenteredString(mc.font, text, x, y, color);
-        }
-    }
-
     private static boolean visible(Minecraft mc) {
         return view != null && mc.level != null && mc.player != null && !mc.options.hideGui && mc.screen == null
                 && mc.level.dimension().location().equals(view.dimension())
@@ -252,7 +213,7 @@ public final class GlueOverlay {
     }
 
     private static boolean validPair(ClientLevel level, BlockPos start, BlockPos end) {
-        return GlueView.fits(start, end) && owner(level, start) == owner(level, end);
+        return GlueView.fits(view.tube(), start, end) && owner(level, start) == owner(level, end);
     }
 
     private static void selection(Minecraft mc, PoseStack pose, Vec3 camera) {

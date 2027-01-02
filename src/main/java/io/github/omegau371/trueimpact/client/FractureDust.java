@@ -8,6 +8,13 @@ import io.github.omegau371.trueimpact.damage.MaterialThresholdProfile.MaterialCl
 /** Client-side dust yield. These are visual ratios, not changes to break thresholds.
  * Fracturing solid rock makes fines. Loose grains already exist and only need lifting. */
 record FractureDust(DustProfile.Size size, double fraction) {
+   // A fast pane often reports only the small amount of work spent breaking it.
+   // Let speed/area reveal the fines without inflating that work or the pulverisation fraction.
+   static FractureDust glass(boolean fast, double energy, double area) {
+      boolean spray = fast || energy >= 180 || area >= 0.1;
+      return new FractureDust(spray ? Size.MEDIUM : Size.SMALL, spray ? 0.12 : 0);
+   }
+
    static FractureDust plan(DustProfile profile, Family family, String path, MaterialClass material,
                             float hardness, float resistance, double energy, double area) {
       if (profile == DustProfile.WOOD) return new FractureDust(profile.size(energy, 0), 0.095);
@@ -47,7 +54,15 @@ record FractureDust(DustProfile.Size size, double fraction) {
    int amount(DustProfile profile, Budget fines, boolean broken, boolean gentle, int count, int extra,
               int secondary, double scale, boolean collapse, int sources) {
       int grant = count + Math.min(12, extra / 6);
-      if (profile == DustProfile.FINES) return !broken || grant >= 3 ? 1 : 0;
+      if (profile == DustProfile.FINES) {
+         if (!broken) return 1;
+         if (fraction == 0) return grant >= 3 ? 1 : 0;
+         // If 48 glass cells share 48 slots, always reserving one shard per cell leaves
+         // the entire wall without dust. Spend a few of those slots across the batch.
+         if (grant <= 2 && sources > 1) return fines.take(grant, fraction, 1);
+         if (grant < 2) return 0;
+         return Math.clamp((int)Math.round(grant * fraction), 1, 2);
+      }
       if (profile == DustProfile.WOOD) {
          if (!broken || grant < 3) return 0;
          // Carry fractional puffs across a group of small grants without spending the rock remainder.
@@ -126,10 +141,14 @@ record FractureDust(DustProfile.Size size, double fraction) {
 
       int take(int granted, double fraction) {
          if (granted < 2) return 0;
+         return take(granted, fraction, granted / 2);
+      }
+
+      private int take(int granted, double fraction, int limit) {
          double exact = remainder + granted * fraction;
          int count = (int)exact;
          remainder = exact - count;
-         return Math.min(count, granted / 2);
+         return Math.min(count, limit);
       }
    }
 }

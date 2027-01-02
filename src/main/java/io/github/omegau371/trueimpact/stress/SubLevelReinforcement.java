@@ -26,9 +26,8 @@ public final class SubLevelReinforcement implements JointReinforcement {
       return GlueStore.getLocal(body, x, y, z, axis);
    }
 
-   @Override public boolean protectedAt(int x, int y, int z) {
-      return hasCreative && JointReinforcement.super.protectedAt(x,y,z)
-         && GlueStore.protectedAt(body.getLevel(), center.offset(x,y,z));
+   @Override public boolean protectedAt(int x, int y, int z, int type, double incidentJ) {
+      return hasCreative && GlueStore.protectedLocal(body,x,y,z,type,incidentJ);
    }
 
    @Override public double area(int x, int y, int z, int axis) {
